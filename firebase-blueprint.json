@@ -1,0 +1,226 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Automotive spare part stored in a seller's inventory catalog.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Spare part title shown to customers."
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed spare part description and specs."
+        },
+        "sku": {
+          "type": "string",
+          "description": "Part number, OEM code, or internal SKU."
+        },
+        "vehicleCompatibility": {
+          "type": "string",
+          "description": "Compatible vehicle makes, models, and years."
+        },
+        "costUsd": {
+          "type": "number",
+          "description": "Purchase/replacement cost per unit in USD."
+        },
+        "salePriceUsd": {
+          "type": "number",
+          "description": "Listing sale price per unit in USD."
+        },
+        "stock": {
+          "type": "integer",
+          "description": "Current available inventory quantity."
+        },
+        "lowStockThreshold": {
+          "type": "integer",
+          "description": "Threshold below which the item is flagged as low stock."
+        },
+        "channels": {
+          "type": "array",
+          "description": "Active marketplace channels: ML, FB, DIRECT."
+        },
+        "photoUrls": {
+          "type": "array",
+          "description": "Remote HTTPS image URLs (e.g. imported from Mercado Libre)."
+        },
+        "localPhotoIds": {
+          "type": "array",
+          "description": "Document IDs of compressed gallery photos stored in the photos subcollection."
+        },
+        "mlUrl": {
+          "type": "string",
+          "description": "Optional Mercado Libre Venezuela listing URL."
+        },
+        "fbUrl": {
+          "type": "string",
+          "description": "Optional Facebook Marketplace listing URL."
+        },
+        "mlItemId": {
+          "type": "string",
+          "description": "Optional Mercado Libre MLV item identifier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when product was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when product was last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "description",
+        "sku",
+        "vehicleCompatibility",
+        "costUsd",
+        "salePriceUsd",
+        "stock",
+        "lowStockThreshold",
+        "channels",
+        "photoUrls",
+        "localPhotoIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductPhoto": {
+      "title": "ProductPhoto",
+      "description": "Compressed gallery photo stored under a product document.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "productId": {
+          "type": "string",
+          "description": "Parent product document ID."
+        },
+        "imageBase64": {
+          "type": "string",
+          "description": "Compressed JPEG image encoded as Base64."
+        },
+        "orderIndex": {
+          "type": "integer",
+          "description": "Display order index."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when photo was added (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "productId",
+        "imageBase64",
+        "orderIndex",
+        "createdAt"
+      ]
+    },
+    "SaleRecord": {
+      "title": "SaleRecord",
+      "description": "Completed spare part sale with automated USD profit calculation.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "productId": {
+          "type": "string",
+          "description": "Sold product ID."
+        },
+        "productTitle": {
+          "type": "string",
+          "description": "Snapshot of product title at time of sale."
+        },
+        "productThumbUrl": {
+          "type": "string",
+          "description": "Optional remote thumbnail URL for display in sales history."
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Units sold in this transaction."
+        },
+        "unitCostUsd": {
+          "type": "number",
+          "description": "Unit cost in USD at time of sale."
+        },
+        "unitSalePriceUsd": {
+          "type": "number",
+          "description": "Unit sale price in USD at time of sale."
+        },
+        "totalRevenueUsd": {
+          "type": "number",
+          "description": "Total revenue (unitSalePriceUsd * quantity) in USD."
+        },
+        "totalProfitUsd": {
+          "type": "number",
+          "description": "Net USD profit ((unitSalePriceUsd - unitCostUsd) * quantity)."
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["ML", "FB", "DIRECT"],
+          "description": "Marketplace channel where the sale closed."
+        },
+        "dayKey": {
+          "type": "string",
+          "description": "Local Venezuela date key in YYYY-MM-DD format."
+        },
+        "customerNote": {
+          "type": "string",
+          "description": "Optional buyer or delivery note."
+        },
+        "soldAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the sale (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "productId",
+        "productTitle",
+        "quantity",
+        "unitCostUsd",
+        "unitSalePriceUsd",
+        "totalRevenueUsd",
+        "totalProfitUsd",
+        "channel",
+        "dayKey",
+        "soldAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/products/{productId}": {
+      "schema": {
+        "$ref": "#/entities/Product"
+      },
+      "description": "User-owned spare parts inventory catalog."
+    },
+    "/users/{userId}/products/{productId}/photos/{photoId}": {
+      "schema": {
+        "$ref": "#/entities/ProductPhoto"
+      },
+      "description": "User-picked compressed JPEG photos attached to a product."
+    },
+    "/users/{userId}/sales/{saleId}": {
+      "schema": {
+        "$ref": "#/entities/SaleRecord"
+      },
+      "description": "User-owned sales ledger with automated daily USD profits."
+    }
+  }
+}

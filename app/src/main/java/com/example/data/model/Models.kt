@@ -1,0 +1,139 @@
+package com.example.data.model
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+enum class SaleChannel(val code: String, val label: String, val shortLabel: String) {
+    ML("ML", "Mercado Libre", "ML"),
+    FB("FB", "Facebook Marketplace", "FB"),
+    DIRECT("DIRECT", "Directo / WhatsApp", "Directo");
+
+    companion object {
+        fun fromCode(raw: String?): SaleChannel =
+            entries.firstOrNull { it.code == raw } ?: DIRECT
+    }
+}
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}
+
+@Keep
+@IgnoreExtraProperties
+data class Product(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val description: String = "",
+    val sku: String = "",
+    val vehicleCompatibility: String = "",
+    val costUsd: Double = 0.0,
+    val salePriceUsd: Double = 0.0,
+    val stock: Long = 0L,
+    val lowStockThreshold: Long = 2L,
+    val channels: List<String> = emptyList(),
+    val photoUrls: List<String> = emptyList(),
+    val localPhotoIds: List<String> = emptyList(),
+    val mlUrl: String? = null,
+    val fbUrl: String? = null,
+    val mlItemId: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    @get:Exclude
+    val unitProfitUsd: Double
+        get() = salePriceUsd - costUsd
+
+    @get:Exclude
+    val marginPercent: Double
+        get() = if (salePriceUsd > 0.0) ((salePriceUsd - costUsd) / salePriceUsd) * 100.0 else 0.0
+
+    @get:Exclude
+    val isLowStock: Boolean
+        get() = stock in 1L..lowStockThreshold
+
+    @get:Exclude
+    val isOutOfStock: Boolean
+        get() = stock <= 0L
+
+    @get:Exclude
+    val hasMl: Boolean
+        get() = channels.contains(SaleChannel.ML.code) || !mlUrl.isNullOrBlank()
+
+    @get:Exclude
+    val hasFb: Boolean
+        get() = channels.contains(SaleChannel.FB.code) || !fbUrl.isNullOrBlank()
+
+    @get:Exclude
+    val totalPhotoCount: Int
+        get() = photoUrls.size + localPhotoIds.size
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ProductPhoto(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val productId: String = "",
+    val imageBase64: String = "",
+    val orderIndex: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SaleRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val productId: String = "",
+    val productTitle: String = "",
+    val productThumbUrl: String? = null,
+    val quantity: Long = 1L,
+    val unitCostUsd: Double = 0.0,
+    val unitSalePriceUsd: Double = 0.0,
+    val totalRevenueUsd: Double = 0.0,
+    val totalProfitUsd: Double = 0.0,
+    val channel: String = SaleChannel.ML.code,
+    val dayKey: String = "",
+    val customerNote: String? = null,
+    @ServerTimestamp val soldAt: Timestamp? = null
+) {
+    @get:Exclude
+    val saleChannel: SaleChannel
+        get() = SaleChannel.fromCode(channel)
+}
+
+data class ProductDraft(
+    val title: String = "",
+    val description: String = "",
+    val sku: String = "",
+    val vehicleCompatibility: String = "",
+    val costUsd: Double = 0.0,
+    val salePriceUsd: Double = 0.0,
+    val stock: Long = 1L,
+    val lowStockThreshold: Long = 2L,
+    val channels: List<String> = listOf(SaleChannel.ML.code, SaleChannel.FB.code),
+    val photoUrls: List<String> = emptyList(),
+    val mlUrl: String? = null,
+    val fbUrl: String? = null,
+    val mlItemId: String? = null
+)
+
+data class ImportedMlProduct(
+    val mlItemId: String,
+    val mlUrl: String,
+    val title: String,
+    val description: String,
+    val salePriceUsd: Double?,
+    val currencyNote: String?,
+    val sku: String,
+    val vehicleCompatibility: String,
+    val stock: Long,
+    val photoUrls: List<String>
+)

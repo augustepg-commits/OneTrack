@@ -1,0 +1,150 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidProduct(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.description is string && data.description.size() <= 5000 &&
+             data.sku is string && data.sku.size() <= 60 &&
+             data.vehicleCompatibility is string && data.vehicleCompatibility.size() <= 200 &&
+             data.costUsd is number && data.costUsd >= 0.0 && data.costUsd <= 1000000.0 &&
+             data.salePriceUsd is number && data.salePriceUsd >= 0.0 && data.salePriceUsd <= 1000000.0 &&
+             data.stock is int && data.stock >= 0 && data.stock <= 1000000 &&
+             data.lowStockThreshold is int && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 1000 &&
+             data.channels is list && data.channels.size() <= 5 && data.channels.hasOnly(['ML', 'FB', 'DIRECT']) &&
+             data.photoUrls is list && data.photoUrls.size() <= 10 &&
+             (data.photoUrls.size() == 0 || (data.photoUrls[0] is string && data.photoUrls[0].size() <= 800)) &&
+             data.localPhotoIds is list && data.localPhotoIds.size() <= 6 &&
+             (data.localPhotoIds.size() == 0 || (data.localPhotoIds[0] is string && data.localPhotoIds[0].size() <= 128)) &&
+             (!('mlUrl' in data) || (data.mlUrl is string && data.mlUrl.size() <= 600)) &&
+             (!('fbUrl' in data) || (data.fbUrl is string && data.fbUrl.size() <= 600)) &&
+             (!('mlItemId' in data) || (data.mlItemId is string && data.mlItemId.size() <= 64)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProductPhoto(data, userId, productId) {
+      return data.userId is string && data.userId == userId &&
+             data.productId is string && data.productId == productId &&
+             data.imageBase64 is string && data.imageBase64.size() >= 10 && data.imageBase64.size() <= 400000 &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 20 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidSaleRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+             data.productTitle is string && data.productTitle.size() >= 1 && data.productTitle.size() <= 160 &&
+             (!('productThumbUrl' in data) || (data.productThumbUrl is string && data.productThumbUrl.size() <= 800)) &&
+             data.quantity is int && data.quantity >= 1 && data.quantity <= 100000 &&
+             data.unitCostUsd is number && data.unitCostUsd >= 0.0 && data.unitCostUsd <= 1000000.0 &&
+             data.unitSalePriceUsd is number && data.unitSalePriceUsd >= 0.0 && data.unitSalePriceUsd <= 1000000.0 &&
+             data.totalRevenueUsd is number && data.totalRevenueUsd >= 0.0 && data.totalRevenueUsd <= 100000000.0 &&
+             data.totalProfitUsd is number && data.totalProfitUsd >= -100000000.0 && data.totalProfitUsd <= 100000000.0 &&
+             data.channel is string && data.channel in ['ML', 'FB', 'DIRECT'] &&
+             data.dayKey is string && data.dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             (!('customerNote' in data) || (data.customerNote is string && data.customerNote.size() <= 300)) &&
+             data.soldAt is timestamp && data.soldAt <= request.time;
+    }
+
+    match /users/{userId}/products/{productId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(productId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(productId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'description', 'sku', 'vehicleCompatibility',
+                         'costUsd', 'salePriceUsd', 'stock', 'lowStockThreshold',
+                         'channels', 'photoUrls', 'localPhotoIds', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'description', 'sku', 'vehicleCompatibility',
+                         'costUsd', 'salePriceUsd', 'stock', 'lowStockThreshold',
+                         'channels', 'photoUrls', 'localPhotoIds',
+                         'mlUrl', 'fbUrl', 'mlItemId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidProduct(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(productId) &&
+                       isValidProduct(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action: Stock update (e.g., sale deduction or quick restock)
+                         incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt']) ||
+                         // Action: Full or partial product details update
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'description', 'sku', 'vehicleCompatibility',
+                           'costUsd', 'salePriceUsd', 'stock', 'lowStockThreshold',
+                           'channels', 'photoUrls', 'localPhotoIds',
+                           'mlUrl', 'fbUrl', 'mlItemId', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(productId);
+
+      match /photos/{photoId} {
+        allow list: if isOwner(userId) && isValidId(productId);
+        allow get: if isOwner(userId) && isValidId(productId) && isValidId(photoId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(productId) &&
+                         isValidId(photoId) &&
+                         incoming().keys().hasAll(['userId', 'productId', 'imageBase64', 'orderIndex', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'productId', 'imageBase64', 'orderIndex', 'createdAt']) &&
+                         isValidProductPhoto(incoming(), userId, productId);
+
+        allow delete: if isOwner(userId) && isValidId(productId) && isValidId(photoId);
+      }
+    }
+
+    match /users/{userId}/sales/{saleId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(saleId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(saleId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'productId', 'productTitle', 'quantity',
+                         'unitCostUsd', 'unitSalePriceUsd', 'totalRevenueUsd',
+                         'totalProfitUsd', 'channel', 'dayKey', 'soldAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'productId', 'productTitle', 'productThumbUrl',
+                         'quantity', 'unitCostUsd', 'unitSalePriceUsd',
+                         'totalRevenueUsd', 'totalProfitUsd', 'channel', 'dayKey',
+                         'customerNote', 'soldAt'
+                       ]) &&
+                       isValidSaleRecord(incoming(), userId);
+
+      allow delete: if isOwner(userId) && isValidId(saleId);
+    }
+  }
+}
