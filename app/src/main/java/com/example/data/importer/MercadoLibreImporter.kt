@@ -29,23 +29,41 @@ class MercadoLibreImporter {
                     IllegalArgumentException("Ingresa un enlace válido de Mercado Libre Venezuela (https://articulo.mercadolibre.com.ve/...)")
                 )
 
-            // 1. Resolve redirects (handles shortened mercadolibre.com.ve links) & extract MLV ID
+            // 1. Resolve redirects (handles meli.la & shortened mercadolibre links) & extract MLV ID
             var resolvedUrl = normalizedUrl
             var mlItemId = extractMlvId(resolvedUrl)
 
             var htmlCache: String? = null
-            if (mlItemId == null) {
+            if (mlItemId == null || resolvedUrl.contains("meli.la", ignoreCase = true)) {
                 val htmlResponse = fetchHtmlWithFinalUrl(normalizedUrl)
                 if (htmlResponse != null) {
                     resolvedUrl = htmlResponse.first
                     htmlCache = htmlResponse.second
                     mlItemId = extractMlvId(resolvedUrl) ?: extractMlvId(htmlCache)
+
+                    // Follow meta refresh or JS redirect inside meli.la HTML if still not on mercadolibre.com.ve
+                    if (!resolvedUrl.contains("mercadolibre.com", ignoreCase = true)) {
+                        val embeddedTarget = extractRedirectTargetFromHtml(htmlCache)
+                        if (embeddedTarget != null) {
+                            val secondHop = fetchHtmlWithFinalUrl(embeddedTarget)
+                            if (secondHop != null) {
+                                resolvedUrl = secondHop.first
+                                htmlCache = secondHop.second
+                                mlItemId = extractMlvId(resolvedUrl) ?: extractMlvId(htmlCache) ?: mlItemId
+                            } else {
+                                resolvedUrl = embeddedTarget
+                                mlItemId = extractMlvId(resolvedUrl) ?: mlItemId
+                            }
+                        }
+                    }
                 }
             }
 
             if (mlItemId == null) {
                 return@withContext Result.failure(
-                    IllegalArgumentException("No se detectó un código MLV válido en ese enlace.")
+                    IllegalArgumentException(
+                        "No se pudo leer el código MLV desde ese enlace. Mercado Libre protege enlaces cortos (meli.la); usa \"Importar desde captura de pantalla (IA)\" justo abajo."
+                    )
                 )
             }
 
@@ -60,8 +78,12 @@ class MercadoLibreImporter {
                 return@withContext Result.success(apiResult)
             }
 
-            // 3. Fallback: Parse JSON-LD / OpenGraph / Preloaded State from page HTML
-            val html = htmlCache ?: fetchHtmlWithFinalUrl(resolvedUrl)?.second
+            // 3. Fallback: Parse JSON-LD / Preloaded State / OpenGraph from page HTML
+            val html = if (htmlCache != null && resolvedUrl.contains("mercadolibre.com", ignoreCase = true)) {
+                htmlCache
+            } else {
+                fetchHtmlWithFinalUrl(resolvedUrl)?.second
+            }
             if (!html.isNullOrBlank()) {
                 val parsedHtml = parseFromHtml(mlItemId, resolvedUrl, html)
                 if (parsedHtml != null) {
@@ -71,7 +93,7 @@ class MercadoLibreImporter {
 
             Result.failure(
                 IllegalStateException(
-                    "Mercado Libre bloqueó la lectura automática del enlace ($mlItemId). Usa \"Importar con captura de pantalla (IA)\" o completa los datos manualmente."
+                    "Mercado Libre bloqueó la lectura automática de $mlItemId. Toca \"Importar desde captura de pantalla (IA)\" para extraer título, precio USD y foto automáticamente."
                 )
             )
         } catch (e: Exception) {
@@ -104,6 +126,27 @@ class MercadoLibreImporter {
     internal fun extractMlvId(text: String): String? {
         val match = Regex("MLV-?(\\d{6,14})", RegexOption.IGNORE_CASE).find(text) ?: return null
         return "MLV${match.groupValues[1]}"
+    }
+
+    internal fun extractTitleSlugFromUrl(rawUrl: String): String {
+        val match = Regex("MLV-?\\d{6,14}-([^?#]+?)(?:-_JM)?(?:[?#]|$)", RegexOption.IGNORE_CASE)
+            .find(rawUrl) ?: return ""
+        return match.groupValues[1]
+            .replace('-', ' ')
+            .trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { word ->
+                word.replaceFirstChar { c -> c.titlecase(Locale.ROOT) }
+            }
+    }
+
+    private fun extractRedirectTargetFromHtml(html: String): String? {
+        val mlUrlRegex = Regex(
+            "https://(?:articulo|www|producto)\\.mercadolibre\\.com\\.ve/[^\"'<>\\s]+",
+            RegexOption.IGNORE_CASE
+        )
+        return mlUrlRegex.find(html)?.value?.let { decodeHtmlEntities(it) }
     }
 
     private fun fetchFromPublicApi(itemId: String, originalUrl: String): ImportedMlProduct? {
@@ -264,9 +307,12 @@ class MercadoLibreImporter {
             .url(url)
             .header(
                 "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
             )
-            .header("Accept-Language", "es-VE,es;q=0.9,en;q=0.8")
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
+            .header("Accept-Language", "es-VE,es-419;q=0.9,es;q=0.8,en;q=0.7")
+            .header("Referer", "https://www.mercadolibre.com.ve/")
+            .header("Upgrade-Insecure-Requests", "1")
             .build()
 
         return client.newCall(req).execute().use { resp ->
@@ -342,11 +388,23 @@ class MercadoLibreImporter {
         val ogImg = extractMetaContent(html, "og:image")
         addPhotoIfValid(photos, ogImg)
 
-        // 3. Extract high-res mlstatic image URLs embedded in HTML if few photos found
+        // 3. Extract price from embedded JSON / Preloaded State if offers missing
+        if (salePriceUsd == null) {
+            val usdMatch = Regex(
+                "\"price\"\\s*:\\s*\\{\"amount\"\\s*:\\s*(\\d+(?:\\.\\d+)?)[^}]*\"currency_id\"\\s*:\\s*\"USD\"",
+                RegexOption.IGNORE_CASE
+            ).find(html) ?: Regex(
+                "\"currency_id\"\\s*:\\s*\"USD\"[^}]*\"price\"\\s*:\\s*(\\d+(?:\\.\\d+)?)",
+                RegexOption.IGNORE_CASE
+            ).find(html)
+            salePriceUsd = usdMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.takeIf { it > 0.0 }
+        }
+
+        // 4. Extract high-res mlstatic image URLs embedded in HTML if few photos found
         if (photos.size < 4) {
-            val imgRegex = Regex("https://http2\\.mlstatic\\.com/D_NQ_NP_[^\"'\\\\\\s]+\\.jpg")
+            val imgRegex = Regex("https://http2\\.mlstatic\\.com/D_NQ_NP_[^\"'\\\\\\s]+\\.(?:jpg|jpeg|webp)")
             imgRegex.findAll(html).forEach { match ->
-                val url = match.value
+                val url = upgradeMlThumbnailUrl(match.value)
                 if (!url.contains("-T.") && !url.contains("-I.") && photos.size < 8) {
                     addPhotoIfValid(photos, url)
                 }

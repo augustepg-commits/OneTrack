@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,6 +61,7 @@ fun PhotoStudioDialog(
     onEnhanceLocal: (whitenBackground: Boolean) -> Unit,
     onEnhanceAi: () -> Unit,
     onApplyEnhanced: (Uri) -> Unit,
+    onOpenGeminiKeySetup: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var whitenBackground by remember { mutableStateOf(true) }
@@ -180,12 +182,25 @@ fun PhotoStudioDialog(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.errorContainer
                     ) {
-                        Text(
-                            text = studioState.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(10.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = studioState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            OutlinedButton(
+                                onClick = onOpenGeminiKeySetup,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Configurar clave Gemini de tu cuenta")
+                            }
+                        }
                     }
                 }
 

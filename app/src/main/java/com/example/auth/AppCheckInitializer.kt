@@ -8,6 +8,9 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "AppCheckInit"
 
@@ -15,6 +18,8 @@ private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
 private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
+
+private val isAppCheckInstalled = AtomicBoolean(false)
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
@@ -37,7 +42,12 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
+            isAppCheckInstalled.set(true)
             Log.d(TAG, "DebugAppCheckProviderFactory installed with intent debug token.")
+            return
+        }
+
+        if (!isAppCheckInstalled.compareAndSet(false, true)) {
             return
         }
 
@@ -61,9 +71,25 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             )
             Log.w(TAG, "recaptcha_site_key missing; falling back to DebugAppCheckProviderFactory.")
         } else {
+            isAppCheckInstalled.set(false)
             Log.e(TAG, "recaptcha_site_key string resource not found or blank.")
         }
     } catch (e: Exception) {
+        isAppCheckInstalled.set(false)
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
+}
+
+/**
+ * Probes App Check token acquisition when an opaque AI error occurs,
+ * returning a short diagnostic string if App Check / reCAPTCHA failed, or null if token succeeded.
+ */
+suspend fun diagnoseAppCheckFailure(): String? = try {
+    withTimeout(4_000L) {
+        val result = FirebaseAppCheck.getInstance().getAppCheckToken(false).await()
+        if (result.token.isBlank()) "App Check devolvió un token vacío." else null
+    }
+} catch (e: Exception) {
+    val root = generateSequence<Throwable>(e) { it.cause }.last()
+    "App Check/reCAPTCHA (${root.javaClass.simpleName}): ${root.message ?: e.message ?: "error de verificación"}"
 }

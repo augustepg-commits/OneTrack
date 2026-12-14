@@ -2,14 +2,18 @@ package com.example.data.ai
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.auth.diagnoseAppCheckFailure
 import com.example.data.model.AiLabelSuggestion
 import com.example.data.model.ImportedMlProduct
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseStoppedException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.SerializationException
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
@@ -20,7 +24,9 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 
 data class ScreenshotListingProposal(
     val imported: ImportedMlProduct,
@@ -30,7 +36,10 @@ data class ScreenshotListingProposal(
     val photoXMax: Int?
 )
 
-class PartLabelAiAnalyzer {
+class PartLabelAiAnalyzer(
+    private val userApiKeyProvider: () -> String? = { null },
+    private val devApiClient: GeminiDeveloperApiClient = GeminiDeveloperApiClient()
+) {
 
     private val labelSchema = Schema.obj(
         properties = mapOf(
@@ -66,15 +75,16 @@ class PartLabelAiAnalyzer {
         optionalProperties = listOf("sku", "brand", "vehicleCompatibility", "searchQueries")
     )
 
+    private val systemPromptText =
+        "Eres un especialista experto en repuestos automotrices y maquinaria diésel en Venezuela " +
+            "(marcas frecuentes como Toyota, Chevrolet, Isuzu, Mitsubishi, Cummins, PAI, Denso, Bosch, ACDelco, etc.). " +
+            "Analizas fotografías de etiquetas, códigos de barras, cajas o piezas de repuestos. " +
+            "Responde SIEMPRE en español natural comercial venezolano, sé preciso con los códigos impresos en la etiqueta " +
+            "y estima un precio justo de mercado en dólares USD para Venezuela. Si algún dato no aparece claramente en la etiqueta, " +
+            "dedúcelo solo si es estándar para ese número de parte exacto o déjalo breve sin inventar compatibilidades falsas."
+
     private val systemPrompt = content {
-        text(
-            "Eres un especialista experto en repuestos automotrices y maquinaria diésel en Venezuela " +
-                "(marcas frecuentes como Toyota, Chevrolet, Isuzu, Mitsubishi, Cummins, PAI, Denso, Bosch, ACDelco, etc.). " +
-                "Analizas fotografías de etiquetas, códigos de barras, cajas o piezas de repuestos. " +
-                "Responde SIEMPRE en español natural comercial venezolano, sé preciso con los códigos impresos en la etiqueta " +
-                "y estima un precio justo de mercado en dólares USD para Venezuela. Si algún dato no aparece claramente en la etiqueta, " +
-                "dedúcelo solo si es estándar para ese número de parte exacto o déjalo breve sin inventar compatibilidades falsas."
-        )
+        text(systemPromptText)
     }
 
     private fun buildModel(modelName: String, level: ThinkingLevel): GenerativeModel =
@@ -100,33 +110,38 @@ class PartLabelAiAnalyzer {
     }
 
     suspend fun analyzeLabelBitmap(bitmap: Bitmap): AiLabelSuggestion {
-        val scaledBitmap = scaleBitmapForVision(bitmap, maxSide = 1280)
+        val scaledBitmap = scaleBitmapForVision(bitmap, maxSide = 1024)
         try {
-            val jsonString = runWithFallback { model ->
+            val userPromptText =
+                "Analiza esta etiqueta o empaque de repuesto. Identifica qué repuesto es, lee el número de parte/SKU y marca, " +
+                    "redacta un título comercial atractivo, sugiere un precio de venta en USD realista para Venezuela con su rango estimado, " +
+                    "indica los vehículos compatibles si los conoces, redacta una descripción lista para compartir al cliente, " +
+                    "y propone 1 o 2 consultas cortas para buscar fotos de referencia del producto."
+
+            val personalApiKey = userApiKeyProvider()?.trim()?.takeIf { it.isNotEmpty() }
+            val jsonString = if (personalApiKey != null) {
+                devApiClient.generateStructuredJsonWithImage(
+                    apiKey = personalApiKey,
+                    bitmap = scaledBitmap,
+                    systemInstruction = systemPromptText,
+                    userPrompt = userPromptText,
+                    responseSchemaJson = labelRestSchemaJson()
+                )
+            } else {
                 val prompt = content {
                     image(scaledBitmap)
-                    text(
-                        "Analiza esta etiqueta o empaque de repuesto. Identifica qué repuesto es, lee el número de parte/SKU y marca, " +
-                            "redacta un título comercial atractivo, sugiere un precio de venta en USD realista para Venezuela con su rango estimado, " +
-                            "indica los vehículos compatibles si los conoces, redacta una descripción lista para compartir al cliente, " +
-                            "y propone 1 o 2 consultas cortas para buscar fotos de referencia del producto."
-                    )
+                    text(userPromptText)
                 }
-                val buffer = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        buffer.append(delta)
-                    }
+                runWithFallback { model ->
+                    generateStructuredJson(model, prompt)
                 }
-                buffer.toString()
             }
 
             if (jsonString.isBlank()) {
                 throw IllegalStateException("La IA no devolvió respuesta. Intenta tomar una foto más nítida de la etiqueta.")
             }
 
-            val json = JSONObject(jsonString)
+            val json = JSONObject(jsonString.trim())
             val queriesArr = json.optJSONArray("searchQueries")
             val queries = buildList {
                 if (queriesArr != null) {
@@ -178,16 +193,16 @@ class PartLabelAiAnalyzer {
                 description = "Descripción comercial clara armada con la información visible en la captura."
             ),
             "photoYMin" to Schema.integer(
-                description = "Coordenada normalizada 0..1000 del borde superior de la foto principal del producto dentro de la captura."
+                description = "Coordenada normalizada 0..1000 del borde superior ajustado SOLO al repuesto físico dentro de la foto principal (excluye menús, títulos, precios, botones, miniaturas laterales y texto de la página)."
             ),
             "photoXMin" to Schema.integer(
-                description = "Coordenada normalizada 0..1000 del borde izquierdo de la foto principal del producto dentro de la captura."
+                description = "Coordenada normalizada 0..1000 del borde izquierdo ajustado SOLO al repuesto físico dentro de la foto principal (excluye la barra lateral de miniaturas pequeñas de la galería)."
             ),
             "photoYMax" to Schema.integer(
-                description = "Coordenada normalizada 0..1000 del borde inferior de la foto principal del producto dentro de la captura."
+                description = "Coordenada normalizada 0..1000 del borde inferior ajustado SOLO al repuesto físico dentro de la foto principal (excluye títulos o secciones inferiores como Características)."
             ),
             "photoXMax" to Schema.integer(
-                description = "Coordenada normalizada 0..1000 del borde derecho de la foto principal del producto dentro de la captura."
+                description = "Coordenada normalizada 0..1000 del borde derecho ajustado SOLO al repuesto físico dentro de la foto principal (excluye la columna derecha de precio, título y botón Comprar)."
             )
         ),
         optionalProperties = listOf(
@@ -224,36 +239,45 @@ class PartLabelAiAnalyzer {
     }
 
     suspend fun analyzeListingScreenshot(bitmap: Bitmap): ScreenshotListingProposal {
-        val scaledBitmap = scaleBitmapForVision(bitmap, maxSide = 1440)
+        val scaledBitmap = scaleBitmapForVision(bitmap, maxSide = 1024)
         try {
-            val jsonString = runWithFallback(
-                primary = primaryScreenshotModel,
-                fallback = fallbackScreenshotModel
-            ) { model ->
+            val userPromptText =
+                "Analiza esta captura de pantalla de una publicación de venta de repuestos (por ejemplo Mercado Libre Venezuela o Marketplace). " +
+                    "Extrae exactamente el título del producto, el precio en dólares USD (si está en Bolívares pon salePriceUsd=0 e indícalo en currencyNote), " +
+                    "código/SKU o marca si es visible y una descripción útil para clientes. " +
+                    "MUY IMPORTANTE para las coordenadas (photoYMin, photoXMin, photoYMax, photoXMax en escala 0..1000): " +
+                    "distingue entre la interfaz de la página (barra izquierda de miniaturas pequeñas, botones, corazones, título, precio, Comprar ahora, textos o líneas divisoras) " +
+                    "y la fotografía principal del producto (normalmente sobre fondo blanco). " +
+                    "Enmarca ÚNICAMENTE la pieza/repuesto físico completo dentro de la foto principal (si el repuesto es un kit de varias piezas en esa foto principal, inclúyelas todas juntas) " +
+                    "con un pequeño margen blanco limpio alrededor, dejando fuera TODA la UI de la página."
+
+            val personalApiKey = userApiKeyProvider()?.trim()?.takeIf { it.isNotEmpty() }
+            val jsonString = if (personalApiKey != null) {
+                devApiClient.generateStructuredJsonWithImage(
+                    apiKey = personalApiKey,
+                    bitmap = scaledBitmap,
+                    systemInstruction = systemPromptText,
+                    userPrompt = userPromptText,
+                    responseSchemaJson = screenshotRestSchemaJson()
+                )
+            } else {
                 val prompt = content {
                     image(scaledBitmap)
-                    text(
-                        "Analiza esta captura de pantalla de una publicación de venta de repuestos (por ejemplo Mercado Libre Venezuela o Marketplace). " +
-                            "Extrae exactamente el título del producto, el precio en dólares USD (si está en Bolívares pon salePriceUsd=0 e indícalo en currencyNote), " +
-                            "código/SKU o marca si es visible, una descripción útil para clientes, " +
-                            "y las coordenadas normalizadas 0..1000 (photoYMin, photoXMin, photoYMax, photoXMax) que enmarcan la fotografía principal del producto en la captura."
-                    )
+                    text(userPromptText)
                 }
-                val buffer = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        buffer.append(delta)
-                    }
+                runWithFallback(
+                    primary = primaryScreenshotModel,
+                    fallback = fallbackScreenshotModel
+                ) { model ->
+                    generateStructuredJson(model, prompt)
                 }
-                buffer.toString()
             }
 
             if (jsonString.isBlank()) {
                 throw IllegalStateException("La IA no pudo leer los datos de la captura. Intenta con una captura más clara.")
             }
 
-            val json = JSONObject(jsonString)
+            val json = JSONObject(jsonString.trim())
             val title = json.optString("title", "").trim()
                 .ifBlank { "Repuesto importado de captura" }
             val priceUsd = json.optDouble("salePriceUsd", 0.0).let { if (it > 0.0) it else null }
@@ -289,6 +313,33 @@ class PartLabelAiAnalyzer {
         }
     }
 
+    private suspend fun generateStructuredJson(model: GenerativeModel, prompt: Content): String {
+        return try {
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                }
+            }
+            val streamed = buffer.toString()
+            if (streamed.isNotBlank()) {
+                streamed
+            } else {
+                model.generateContent(prompt).text.orEmpty()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isNonRetryableClientOrAppCheckError(e)) {
+                throw e
+            }
+            Log.w(TAG, "Streaming failed (${e.javaClass.simpleName}), retrying unary generateContent on same model", e)
+            currentCoroutineContext().ensureActive()
+            model.generateContent(prompt).text.orEmpty()
+        }
+    }
+
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel = primaryModel,
         fallback: GenerativeModel = fallbackModel,
@@ -305,43 +356,154 @@ class PartLabelAiAnalyzer {
             if (!isTransientAiFailure(e)) {
                 throw e
             }
-            Log.w(TAG, "Primary AI model hit transient error; falling back", e)
+            Log.w(TAG, "Primary AI model hit transient/stream error; falling back", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
+    private fun isNonRetryableClientOrAppCheckError(e: Throwable): Boolean {
+        if (e is ResponseStoppedException) return true
+        val chain = generateSequence<Throwable>(e) { it.cause }.toList()
+        for (item in chain) {
+            val cls = item.javaClass.simpleName.lowercase()
+            val msg = item.message.orEmpty().lowercase()
+            if ("invalidapikey" in cls || "promptblocked" in cls || "recaptcha" in cls) {
+                return true
+            }
+            if ("app check" in msg || "appcheck" in msg || "recaptcha" in msg || "attestation" in msg ||
+                "api key" in msg || "permission_denied" in msg || "permission denied" in msg ||
+                NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
+        if (isNonRetryableClientOrAppCheckError(e)) {
+            return false
+        }
+        if (e is RequestTimeoutException || e is QuotaExceededException || e is SerializationException) {
             return true
         }
         if (e is ServerException) {
             val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
             return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
                 TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
         }
-        return false
+        // Fallback for transient stream/transport UnknownException (never triggered for 400/401/403/AppCheck)
+        val cls = e.javaClass.simpleName.lowercase()
+        val msg = e.message.orEmpty().lowercase()
+        return "unknown" in cls || "unexpected" in msg || e.cause is IOException
     }
 
     private fun scaleBitmapForVision(source: Bitmap, maxSide: Int): Bitmap {
         val w = source.width
         val h = source.height
-        if (w <= maxSide && h <= maxSide) return source
-        val ratio = minOf(maxSide.toFloat() / w.toFloat(), maxSide.toFloat() / h.toFloat())
+        val needsScale = w > maxSide || h > maxSide
+        val needsConfig = source.config != Bitmap.Config.ARGB_8888
+        if (!needsScale && !needsConfig) return source
+
+        val ratio = if (needsScale) {
+            minOf(maxSide.toFloat() / w.toFloat(), maxSide.toFloat() / h.toFloat())
+        } else {
+            1f
+        }
         val targetW = (w * ratio).toInt().coerceAtLeast(1)
         val targetH = (h * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+        val scaled = if (needsScale) {
+            Bitmap.createScaledBitmap(source, targetW, targetH, true)
+        } else {
+            source.copy(Bitmap.Config.ARGB_8888, false)
+        }
+        if (scaled.config == Bitmap.Config.ARGB_8888) {
+            return scaled
+        }
+        val argb = scaled.copy(Bitmap.Config.ARGB_8888, false)
+        if (scaled !== source) scaled.recycle()
+        return argb
     }
 
-    private companion object {
-        const val TAG = "PartLabelAiAnalyzer"
-        const val PRIMARY_TIMEOUT_MS = 25_000L
-        const val FALLBACK_TIMEOUT_MS = 35_000L
-        val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
-        val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
-        val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    private fun labelRestSchemaJson(): JSONObject = JSONObject().apply {
+        put("type", "OBJECT")
+        put(
+            "properties",
+            JSONObject()
+                .put("whatIsIt", JSONObject().put("type", "STRING"))
+                .put("suggestedTitle", JSONObject().put("type", "STRING"))
+                .put("sku", JSONObject().put("type", "STRING"))
+                .put("brand", JSONObject().put("type", "STRING"))
+                .put("vehicleCompatibility", JSONObject().put("type", "STRING"))
+                .put("suggestedPriceUsd", JSONObject().put("type", "NUMBER"))
+                .put("priceRangeNote", JSONObject().put("type", "STRING"))
+                .put("description", JSONObject().put("type", "STRING"))
+                .put(
+                    "searchQueries",
+                    JSONObject()
+                        .put("type", "ARRAY")
+                        .put("items", JSONObject().put("type", "STRING"))
+                )
+        )
+        put(
+            "required",
+            JSONArray(listOf("whatIsIt", "suggestedTitle", "suggestedPriceUsd", "priceRangeNote", "description"))
+        )
+    }
+
+    private fun screenshotRestSchemaJson(): JSONObject = JSONObject().apply {
+        put("type", "OBJECT")
+        put(
+            "properties",
+            JSONObject()
+                .put("title", JSONObject().put("type", "STRING"))
+                .put("salePriceUsd", JSONObject().put("type", "NUMBER"))
+                .put("currencyNote", JSONObject().put("type", "STRING"))
+                .put("sku", JSONObject().put("type", "STRING"))
+                .put("vehicleCompatibility", JSONObject().put("type", "STRING"))
+                .put("description", JSONObject().put("type", "STRING"))
+                .put(
+                    "photoYMin",
+                    JSONObject().put("type", "INTEGER").put(
+                        "description",
+                        "Coordenada normalizada 0..1000 del borde superior ajustado SOLO al repuesto físico dentro de la foto principal (excluye menús, títulos, precios, botones, miniaturas laterales y texto de la página)."
+                    )
+                )
+                .put(
+                    "photoXMin",
+                    JSONObject().put("type", "INTEGER").put(
+                        "description",
+                        "Coordenada normalizada 0..1000 del borde izquierdo ajustado SOLO al repuesto físico dentro de la foto principal (excluye la barra lateral de miniaturas pequeñas de la galería)."
+                    )
+                )
+                .put(
+                    "photoYMax",
+                    JSONObject().put("type", "INTEGER").put(
+                        "description",
+                        "Coordenada normalizada 0..1000 del borde inferior ajustado SOLO al repuesto físico dentro de la foto principal (excluye títulos o secciones inferiores como Características)."
+                    )
+                )
+                .put(
+                    "photoXMax",
+                    JSONObject().put("type", "INTEGER").put(
+                        "description",
+                        "Coordenada normalizada 0..1000 del borde derecho ajustado SOLO al repuesto físico dentro de la foto principal (excluye la columna derecha de precio, título y botón Comprar)."
+                    )
+                )
+        )
+        put(
+            "required",
+            JSONArray(listOf("title", "salePriceUsd", "description"))
+        )
+    }
+
+    companion object {
+        private const val TAG = "PartLabelAiAnalyzer"
+        private const val PRIMARY_TIMEOUT_MS = 25_000L
+        private const val FALLBACK_TIMEOUT_MS = 35_000L
+        private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+        private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+        private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
             "unavailable",
             "overloaded",
             "high demand",
@@ -352,5 +514,53 @@ class PartLabelAiAnalyzer {
             "too many requests",
             "deadline exceeded"
         )
+
+        suspend fun formatUserFriendlyAiError(
+            e: Throwable,
+            fallbackMessage: String
+        ): String {
+            if (e is GeminiApiKeyException) {
+                return e.message ?: fallbackMessage
+            }
+
+            val chain = generateSequence<Throwable>(e) { it.cause }.toList()
+            val detailSummary = chain.mapNotNull { item ->
+                val cls = item.javaClass.simpleName
+                val msg = item.message?.trim().orEmpty()
+                if (msg.isNotEmpty()) "$cls: $msg" else cls
+            }.distinct().joinToString(" -> ")
+
+            val combinedLower = detailSummary.lowercase()
+            if ("app check" in combinedLower || "appcheck" in combinedLower ||
+                "recaptcha" in combinedLower || "403" in combinedLower || "attestation" in combinedLower
+            ) {
+                return "Error de verificación Firebase App Check / reCAPTCHA al conectar con la IA.\nDetalle: $detailSummary"
+            }
+
+            if (chain.any { it is IOException } || "unknownhost" in combinedLower ||
+                "failed to connect" in combinedLower || "timeout" in combinedLower
+            ) {
+                return "Error de red al conectar con el servicio de IA. Verifica tu internet e intenta de nuevo.\nDetalle: $detailSummary"
+            }
+
+            if (e is QuotaExceededException || "429" in combinedLower || "quota" in combinedLower) {
+                return "Se alcanzó el límite temporal de consultas de IA. Espera unos segundos e intenta nuevamente."
+            }
+
+            if (e is ResponseStoppedException) {
+                return "La IA detuvo el análisis antes de completarlo. Intenta con una imagen más clara."
+            }
+
+            val isOpaqueUnknown = "something unexpected happened" in combinedLower ||
+                e.javaClass.simpleName.contains("Unknown", ignoreCase = true)
+            if (isOpaqueUnknown) {
+                val appCheckDiag = diagnoseAppCheckFailure()
+                if (appCheckDiag != null) {
+                    return "La verificación de seguridad (App Check) falló en este teléfono al llamar a la IA.\n$appCheckDiag\nDetalle: $detailSummary"
+                }
+            }
+
+            return "$fallbackMessage\nDetalle: $detailSummary"
+        }
     }
 }

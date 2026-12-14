@@ -75,6 +75,7 @@ import com.example.data.model.UiState
 import com.example.ui.screens.AiPrefillPayload
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CatalogScreen
+import com.example.ui.screens.GeminiAccountKeyDialog
 import com.example.ui.screens.ImportMlSheet
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProductFormSheet
@@ -228,7 +229,8 @@ private fun AuthenticatedRepuestoApp(
                 InventoryViewModel(
                     repository = dataSource,
                     mlImporter = MercadoLibreImporter(),
-                    currentUserId = currentUserId
+                    currentUserId = currentUserId,
+                    appContext = app
                 )
             }
         }
@@ -262,6 +264,8 @@ private fun AuthenticatedRepuestoApp(
     val importState by inventoryViewModel.importState.collectAsStateWithLifecycle()
     val aiScanState by inventoryViewModel.aiScanState.collectAsStateWithLifecycle()
     val photoStudioState by inventoryViewModel.photoStudioState.collectAsStateWithLifecycle()
+    val maskedUserGeminiKey by inventoryViewModel.maskedUserGeminiKey.collectAsStateWithLifecycle()
+    val geminiKeyUiState by inventoryViewModel.geminiKeyUiState.collectAsStateWithLifecycle()
     val isSaving by inventoryViewModel.isSaving.collectAsStateWithLifecycle()
     val isSharing by inventoryViewModel.isSharing.collectAsStateWithLifecycle()
 
@@ -291,6 +295,7 @@ private fun AuthenticatedRepuestoApp(
     var showImportMlSheet by remember { mutableStateOf(false) }
     var showScanLabelSheet by remember { mutableStateOf(false) }
     var showProductFormSheet by remember { mutableStateOf(false) }
+    var showGeminiKeyDialog by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var prefilledFromMl by remember { mutableStateOf<ImportedMlProduct?>(null) }
     var prefilledFromAi by remember { mutableStateOf<AiPrefillPayload?>(null) }
@@ -464,6 +469,11 @@ private fun AuthenticatedRepuestoApp(
                                 onConnectGoogleClick = onConnectGoogle,
                                 onSignOutClick = {
                                     signOutUser(credentialManager, scope)
+                                },
+                                maskedGeminiKey = maskedUserGeminiKey,
+                                onOpenGeminiKeySetup = {
+                                    inventoryViewModel.resetGeminiKeyUiState()
+                                    showGeminiKeyDialog = true
                                 }
                             )
                             MainTab.SALES -> SalesProfitScreen(
@@ -499,6 +509,11 @@ private fun AuthenticatedRepuestoApp(
                 prefilledFromAi = payload
                 showProductFormSheet = true
             },
+            maskedGeminiKey = maskedUserGeminiKey,
+            onOpenGeminiKeySetup = {
+                inventoryViewModel.resetGeminiKeyUiState()
+                showGeminiKeyDialog = true
+            },
             onDismiss = {
                 showScanLabelSheet = false
                 inventoryViewModel.resetAiScanState()
@@ -526,12 +541,34 @@ private fun AuthenticatedRepuestoApp(
             onCreateManualWithUrl = { rawUrl ->
                 showImportMlSheet = false
                 inventoryViewModel.resetImportState()
+                val importer = MercadoLibreImporter()
+                val cleanUrl = importer.normalizeUrl(rawUrl) ?: rawUrl
+                val slugTitle = importer.extractTitleSlugFromUrl(cleanUrl)
+                val mlvId = importer.extractMlvId(cleanUrl)
                 editingProduct = null
                 prefilledFromAi = null
-                prefilledFromMl = null
+                prefilledFromMl = if (slugTitle.isNotBlank() || !mlvId.isNullOrBlank()) {
+                    ImportedMlProduct(
+                        mlItemId = mlvId.orEmpty(),
+                        mlUrl = cleanUrl,
+                        title = slugTitle,
+                        description = "",
+                        salePriceUsd = null,
+                        currencyNote = "Completa el precio en USD y fotos (Mercado Libre bloqueó la lectura web directa).",
+                        sku = mlvId.orEmpty(),
+                        vehicleCompatibility = "",
+                        stock = 1L,
+                        photoUrls = emptyList()
+                    )
+                } else null
                 prefilledCroppedPhotoUri = null
-                prefilledManualUrl = rawUrl
+                prefilledManualUrl = cleanUrl
                 showProductFormSheet = true
+            },
+            maskedGeminiKey = maskedUserGeminiKey,
+            onOpenGeminiKeySetup = {
+                inventoryViewModel.resetGeminiKeyUiState()
+                showGeminiKeyDialog = true
             },
             onDismiss = {
                 showImportMlSheet = false
@@ -566,6 +603,10 @@ private fun AuthenticatedRepuestoApp(
                 inventoryViewModel.enhancePhotoWithAi(context, sourceUri, remoteUrl)
             },
             onResetPhotoStudio = inventoryViewModel::resetPhotoStudio,
+            onOpenGeminiKeySetup = {
+                inventoryViewModel.resetGeminiKeyUiState()
+                showGeminiKeyDialog = true
+            },
             onSave = { draft, keepIds, newUris, removedIds ->
                 inventoryViewModel.saveProduct(
                     context = context,
@@ -611,6 +652,24 @@ private fun AuthenticatedRepuestoApp(
                 }
             },
             onDismiss = { sellingProduct = null }
+        )
+    }
+
+    if (showGeminiKeyDialog) {
+        GeminiAccountKeyDialog(
+            userEmail = userEmail,
+            maskedCurrentKey = maskedUserGeminiKey,
+            keyUiState = geminiKeyUiState,
+            onVerifyAndSave = { key ->
+                inventoryViewModel.verifyAndSaveGeminiKey(context, key)
+            },
+            onRemoveKey = {
+                inventoryViewModel.clearUserGeminiKey(context)
+            },
+            onDismiss = {
+                inventoryViewModel.resetGeminiKeyUiState()
+                showGeminiKeyDialog = false
+            }
         )
     }
 }

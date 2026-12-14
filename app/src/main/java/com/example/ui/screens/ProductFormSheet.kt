@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -121,6 +122,7 @@ fun ProductFormSheet(
     onEnhancePhotoLocal: (sourceUri: Uri?, remoteUrl: String?, whitenBackground: Boolean) -> Unit = { _, _, _ -> },
     onEnhancePhotoAi: (sourceUri: Uri?, remoteUrl: String?) -> Unit = { _, _ -> },
     onResetPhotoStudio: () -> Unit = {},
+    onOpenGeminiKeySetup: () -> Unit = {},
     onSave: (
         draft: ProductDraft,
         keepLocalPhotoIds: List<String>,
@@ -398,21 +400,28 @@ fun ProductFormSheet(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedButton(
                     onClick = {
                         val uri = ShareListingHelper.createCameraCaptureUri(context)
                         pendingCameraUri = uri
                         cameraLauncher.launch(uri)
                     },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(0.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .height(52.dp)
                         .testTag("take_form_photo_button")
                 ) {
-                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Cámara", maxLines = 1)
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoCamera,
+                        contentDescription = "Tomar foto con cámara",
+                        modifier = Modifier.size(26.dp)
+                    )
                 }
                 OutlinedButton(
                     onClick = {
@@ -420,25 +429,33 @@ fun ProductFormSheet(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(0.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .height(52.dp)
                         .testTag("pick_gallery_photos_button")
                 ) {
-                    Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Galería", maxLines = 1)
+                    Icon(
+                        imageVector = Icons.Rounded.AddPhotoAlternate,
+                        contentDescription = "Elegir fotos de galería",
+                        modifier = Modifier.size(26.dp)
+                    )
                 }
                 OutlinedButton(
                     onClick = { showAddPhotoUrlDialog = true },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(0.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .height(52.dp)
                         .testTag("add_photo_url_button")
                 ) {
-                    Icon(Icons.Rounded.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("URL", maxLines = 1)
+                    Icon(
+                        imageVector = Icons.Rounded.AddLink,
+                        contentDescription = "Agregar foto por URL",
+                        modifier = Modifier.size(26.dp)
+                    )
                 }
             }
 
@@ -756,6 +773,7 @@ fun ProductFormSheet(
                 onResetPhotoStudio()
                 activeStudioTarget = null
             },
+            onOpenGeminiKeySetup = onOpenGeminiKeySetup,
             onDismiss = {
                 onResetPhotoStudio()
                 activeStudioTarget = null

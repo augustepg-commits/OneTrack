@@ -6,8 +6,10 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.RepuestoDataSource
+import com.example.data.ai.GeminiDeveloperApiClient
 import com.example.data.ai.PartLabelAiAnalyzer
 import com.example.data.ai.PhotoStudioProcessor
+import com.example.data.ai.UserGeminiKeyStore
 import com.example.data.importer.MercadoLibreImporter
 import com.example.data.model.AiLabelSuggestion
 import com.example.data.model.ImportedMlProduct
@@ -72,13 +74,39 @@ sealed interface PhotoStudioState {
     data class Error(val message: String) : PhotoStudioState
 }
 
+sealed interface GeminiKeyUiState {
+    data object Idle : GeminiKeyUiState
+    data object Validating : GeminiKeyUiState
+    data class Saved(val message: String) : GeminiKeyUiState
+    data class Error(val message: String) : GeminiKeyUiState
+}
+
 class InventoryViewModel(
     private val repository: RepuestoDataSource,
     private val mlImporter: MercadoLibreImporter,
     val currentUserId: String,
-    private val labelAnalyzer: PartLabelAiAnalyzer = PartLabelAiAnalyzer(),
-    private val photoStudioProcessor: PhotoStudioProcessor = PhotoStudioProcessor()
+    appContext: Context? = null,
+    private val devApiClient: GeminiDeveloperApiClient = GeminiDeveloperApiClient(),
+    labelAnalyzerOverride: PartLabelAiAnalyzer? = null,
+    photoStudioProcessorOverride: PhotoStudioProcessor? = null
 ) : ViewModel() {
+
+    @Volatile
+    private var activeUserGeminiKey: String? = appContext?.let {
+        UserGeminiKeyStore.getApiKey(it, currentUserId)
+    }
+
+    private val labelAnalyzer: PartLabelAiAnalyzer = labelAnalyzerOverride
+        ?: PartLabelAiAnalyzer(
+            userApiKeyProvider = { activeUserGeminiKey },
+            devApiClient = devApiClient
+        )
+
+    private val photoStudioProcessor: PhotoStudioProcessor = photoStudioProcessorOverride
+        ?: PhotoStudioProcessor(
+            userApiKeyProvider = { activeUserGeminiKey },
+            devApiClient = devApiClient
+        )
 
     val productsState: StateFlow<UiState<List<Product>>> = repository.observeProducts(currentUserId)
         .map<List<Product>, UiState<List<Product>>> { UiState.Success(it) }
@@ -162,6 +190,12 @@ class InventoryViewModel(
     private val _photoStudioState = MutableStateFlow<PhotoStudioState>(PhotoStudioState.Idle)
     val photoStudioState: StateFlow<PhotoStudioState> = _photoStudioState.asStateFlow()
 
+    private val _maskedUserGeminiKey = MutableStateFlow(UserGeminiKeyStore.maskKey(activeUserGeminiKey))
+    val maskedUserGeminiKey: StateFlow<String?> = _maskedUserGeminiKey.asStateFlow()
+
+    private val _geminiKeyUiState = MutableStateFlow<GeminiKeyUiState>(GeminiKeyUiState.Idle)
+    val geminiKeyUiState: StateFlow<GeminiKeyUiState> = _geminiKeyUiState.asStateFlow()
+
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
 
@@ -170,6 +204,51 @@ class InventoryViewModel(
 
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
+
+    fun verifyAndSaveGeminiKey(context: Context, rawKey: String) {
+        val cleaned = rawKey.trim()
+        if (cleaned.isEmpty()) {
+            _geminiKeyUiState.value = GeminiKeyUiState.Error("Pega tu clave API de Google AI Studio.")
+            return
+        }
+        viewModelScope.launch {
+            _geminiKeyUiState.value = GeminiKeyUiState.Validating
+            try {
+                val res = devApiClient.validateApiKey(cleaned)
+                UserGeminiKeyStore.saveApiKey(context, currentUserId, cleaned)
+                activeUserGeminiKey = cleaned
+                _maskedUserGeminiKey.value = UserGeminiKeyStore.maskKey(cleaned)
+                val imgNote = if (res.imageModel != null) {
+                    " y edición Studio (${res.imageModel})"
+                } else {
+                    ""
+                }
+                _geminiKeyUiState.value = GeminiKeyUiState.Saved(
+                    "Clave verificada y activa (${res.textModel}$imgNote)."
+                )
+                _snackbarEvents.tryEmit("Gemini conectado con la clave de tu cuenta.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Gemini key validation failed", e)
+                _geminiKeyUiState.value = GeminiKeyUiState.Error(
+                    e.message ?: "No se pudo verificar la clave con Google AI Studio."
+                )
+            }
+        }
+    }
+
+    fun clearUserGeminiKey(context: Context) {
+        UserGeminiKeyStore.clearApiKey(context, currentUserId)
+        activeUserGeminiKey = null
+        _maskedUserGeminiKey.value = null
+        _geminiKeyUiState.value = GeminiKeyUiState.Idle
+        _snackbarEvents.tryEmit("Se quitó tu clave personal; ahora usa Firebase por defecto.")
+    }
+
+    fun resetGeminiKeyUiState() {
+        _geminiKeyUiState.value = GeminiKeyUiState.Idle
+    }
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
@@ -229,7 +308,7 @@ class InventoryViewModel(
                     proposal.photoYMax != null &&
                     proposal.photoXMax != null
                 ) {
-                    ShareListingHelper.cropNormalizedBoxToUri(
+                    ShareListingHelper.cropIsolatedSquareProductToUri(
                         context = context,
                         sourceBitmap = bitmap,
                         ymin = proposal.photoYMin,
@@ -252,7 +331,10 @@ class InventoryViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Screenshot analysis failed", e)
                 _importState.value = MlImportState.Error(
-                    e.localizedMessage ?: "No se pudo leer la captura con IA."
+                    PartLabelAiAnalyzer.formatUserFriendlyAiError(
+                        e = e,
+                        fallbackMessage = "No se pudo leer la captura con IA."
+                    )
                 )
             } finally {
                 bitmap?.recycle()
@@ -305,7 +387,10 @@ class InventoryViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "AI label analysis failed", e)
                 _aiScanState.value = AiScanState.Error(
-                    message = e.localizedMessage ?: "No se pudo analizar la etiqueta con IA.",
+                    message = PartLabelAiAnalyzer.formatUserFriendlyAiError(
+                        e = e,
+                        fallbackMessage = "No se pudo analizar la etiqueta con IA."
+                    ),
                     capturedUri = imageUri
                 )
             } finally {
@@ -388,7 +473,10 @@ class InventoryViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "AI studio failed", e)
                 _photoStudioState.value = PhotoStudioState.Error(
-                    e.localizedMessage ?: "Error en Estudio IA. Verifica Firebase App Check/Blaze o usa Mejora rápida."
+                    PartLabelAiAnalyzer.formatUserFriendlyAiError(
+                        e = e,
+                        fallbackMessage = "Error en Estudio IA. Verifica tu conexión/plan Blaze o usa Mejora rápida."
+                    )
                 )
             } finally {
                 sourceBitmap?.recycle()
@@ -574,12 +662,17 @@ class InventoryViewModel(
         viewModelScope.launch {
             _isSharing.value = true
             try {
+                val cached = _localPhotosByProduct.value[product.id]
+                val cachedIds = cached?.map { it.id }?.toSet() ?: emptySet()
                 val localPhotos = if (selectedLocalIds.isNotEmpty()) {
-                    _localPhotosByProduct.value[product.id]
-                        ?: repository.getProductPhotosOnce(currentUserId, product.id).getOrDefault(emptyList())
+                    if (cached != null && selectedLocalIds.all { it in cachedIds }) {
+                        cached
+                    } else {
+                        repository.getProductPhotosOnce(currentUserId, product.id).getOrDefault(emptyList())
                             .also { fetched ->
                                 _localPhotosByProduct.update { it + (product.id to fetched) }
                             }
+                    }
                 } else {
                     emptyList()
                 }

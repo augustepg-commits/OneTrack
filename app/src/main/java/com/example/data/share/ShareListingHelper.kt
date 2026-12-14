@@ -36,15 +36,9 @@ object ShareListingHelper {
     fun buildCustomerShareText(product: Product, includeLinks: Boolean = false): String {
         val sb = StringBuilder()
         sb.append("*").append(product.title.trim()).append("*\n")
-        sb.append("Precio: ").append(formatUsd(product.salePriceUsd)).append(" USD\n")
+        sb.append("Precio: ").append(formatUsd(product.salePriceUsd)).append(" USD")
         if (product.vehicleCompatibility.isNotBlank()) {
-            sb.append("Aplica para: ").append(product.vehicleCompatibility.trim()).append("\n")
-        }
-        if (product.sku.isNotBlank()) {
-            sb.append("Código / Nro. Parte: ").append(product.sku.trim()).append("\n")
-        }
-        if (product.description.isNotBlank()) {
-            sb.append("\n").append(product.description.trim())
+            sb.append("\nAplica para: ").append(product.vehicleCompatibility.trim())
         }
         if (includeLinks) {
             if (!product.mlUrl.isNullOrBlank()) {
@@ -112,6 +106,193 @@ object ShareListingHelper {
             FileProvider.getUriForFile(context, authority, file)
         } catch (_: Exception) {
             null
+        }
+    }
+
+    suspend fun cropIsolatedSquareProductToUri(
+        context: Context,
+        sourceBitmap: Bitmap,
+        ymin: Int,
+        xmin: Int,
+        ymax: Int,
+        xmax: Int,
+        squareSizePx: Int = 800
+    ): Uri? = withContext(Dispatchers.IO) {
+        var region: Bitmap? = null
+        var tight: Bitmap? = null
+        var cleaned: Bitmap? = null
+        var square: Bitmap? = null
+        try {
+            val cy1 = ymin.coerceIn(0, 999)
+            val cx1 = xmin.coerceIn(0, 999)
+            val cy2 = ymax.coerceIn(cy1 + 10, 1000)
+            val cx2 = xmax.coerceIn(cx1 + 10, 1000)
+
+            val w = sourceBitmap.width
+            val h = sourceBitmap.height
+            val left = (cx1 * w / 1000f).toInt().coerceIn(0, (w - 2).coerceAtLeast(0))
+            val top = (cy1 * h / 1000f).toInt().coerceIn(0, (h - 2).coerceAtLeast(0))
+            val right = (cx2 * w / 1000f).toInt().coerceIn(left + 1, w)
+            val bottom = (cy2 * h / 1000f).toInt().coerceIn(top + 1, h)
+            val cropW = (right - left).coerceAtLeast(1)
+            val cropH = (bottom - top).coerceAtLeast(1)
+            if (cropW < 40 || cropH < 40) return@withContext null
+
+            region = Bitmap.createBitmap(sourceBitmap, left, top, cropW, cropH)
+            val rw = region.width
+            val rh = region.height
+            val pixels = IntArray(rw * rh)
+            region.getPixels(pixels, 0, rw, 0, 0, rw, rh)
+
+            // Sample background brightness from corners of the detected region
+            val cornerCoords = listOf(
+                2 to 2, (rw - 3).coerceAtLeast(0) to 2,
+                2 to (rh - 3).coerceAtLeast(0), (rw - 3).coerceAtLeast(0) to (rh - 3).coerceAtLeast(0)
+            )
+            var bgR = 0
+            var bgG = 0
+            var bgB = 0
+            for ((sx, sy) in cornerCoords) {
+                val c = pixels[sy * rw + sx]
+                bgR += android.graphics.Color.red(c)
+                bgG += android.graphics.Color.green(c)
+                bgB += android.graphics.Color.blue(c)
+            }
+            bgR /= cornerCoords.size
+            bgG /= cornerCoords.size
+            bgB /= cornerCoords.size
+
+            // Ignore outer 2px edge in case the box grazed a thin UI divider line
+            val rimX = if (rw > 60) 3 else 0
+            val rimY = if (rh > 60) 3 else 0
+            val rowCounts = IntArray(rh)
+            val colCounts = IntArray(rw)
+
+            for (y in rimY until (rh - rimY)) {
+                val rowOff = y * rw
+                for (x in rimX until (rw - rimX)) {
+                    val c = pixels[rowOff + x]
+                    val r = android.graphics.Color.red(c)
+                    val g = android.graphics.Color.green(c)
+                    val b = android.graphics.Color.blue(c)
+                    val maxCh = maxOf(r, maxOf(g, b))
+                    val minCh = minOf(r, minOf(g, b))
+                    val isNearWhiteNeutral = r > 236 && g > 236 && b > 236 && (maxCh - minCh) < 18
+                    val dr = r - bgR
+                    val dg = g - bgG
+                    val db = b - bgB
+                    val distSq = dr * dr + dg * dg + db * db
+                    if (!isNearWhiteNeutral && distSq > 24 * 24) {
+                        rowCounts[y]++
+                        colCounts[x]++
+                    }
+                }
+            }
+
+            val minRowHits = (rw / 90).coerceAtLeast(2)
+            val minColHits = (rh / 90).coerceAtLeast(2)
+            var fgTop = rimY
+            var fgBottom = rh - rimY - 1
+            var fgLeft = rimX
+            var fgRight = rw - rimX - 1
+
+            while (fgTop < fgBottom && rowCounts[fgTop] < minRowHits) fgTop++
+            while (fgBottom > fgTop && rowCounts[fgBottom] < minRowHits) fgBottom--
+            while (fgLeft < fgRight && colCounts[fgLeft] < minColHits) fgLeft++
+            while (fgRight > fgLeft && colCounts[fgRight] < minColHits) fgRight--
+
+            val tightW = fgRight - fgLeft + 1
+            val tightH = fgBottom - fgTop + 1
+            val useTight = tightW >= 32 && tightH >= 32 &&
+                tightW >= rw * 0.14f && tightH >= rh * 0.14f
+
+            tight = if (useTight) {
+                Bitmap.createBitmap(region, fgLeft, fgTop, tightW, tightH)
+            } else {
+                region.also { region = null }
+            }
+
+            // Whiten edge-connected light backdrop to pure #FFFFFF so page off-whites disappear cleanly
+            val tw = tight.width
+            val th = tight.height
+            val tTotal = tw * th
+            val tPixels = IntArray(tTotal)
+            tight.getPixels(tPixels, 0, tw, 0, 0, tw, th)
+            val visited = BooleanArray(tTotal)
+            val isBg = BooleanArray(tTotal)
+            val queue = IntArray(tTotal)
+            var qHead = 0
+            var qTail = 0
+
+            fun isLightNeutralBackdrop(c: Int): Boolean {
+                val r = android.graphics.Color.red(c)
+                val g = android.graphics.Color.green(c)
+                val b = android.graphics.Color.blue(c)
+                val maxCh = maxOf(r, maxOf(g, b))
+                val minCh = minOf(r, minOf(g, b))
+                return r > 228 && g > 228 && b > 228 && (maxCh - minCh) < 20
+            }
+
+            fun enqueueIfBg(idx: Int) {
+                if (visited[idx]) return
+                visited[idx] = true
+                if (isLightNeutralBackdrop(tPixels[idx])) {
+                    isBg[idx] = true
+                    queue[qTail++] = idx
+                }
+            }
+
+            for (x in 0 until tw) {
+                enqueueIfBg(x)
+                enqueueIfBg((th - 1) * tw + x)
+            }
+            for (y in 0 until th) {
+                enqueueIfBg(y * tw)
+                enqueueIfBg(y * tw + (tw - 1))
+            }
+            while (qHead < qTail) {
+                val curr = queue[qHead++]
+                val cx = curr % tw
+                val cy = curr / tw
+                if (cx > 0) enqueueIfBg(curr - 1)
+                if (cx < tw - 1) enqueueIfBg(curr + 1)
+                if (cy > 0) enqueueIfBg(curr - tw)
+                if (cy < th - 1) enqueueIfBg(curr + tw)
+            }
+
+            val bgFraction = qTail.toFloat() / tTotal.toFloat()
+            if (bgFraction in 0.03f..0.95f) {
+                for (i in tPixels.indices) {
+                    if (isBg[i]) tPixels[i] = android.graphics.Color.WHITE
+                }
+            }
+
+            cleaned = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888).apply {
+                setPixels(tPixels, 0, tw, 0, 0, tw, th)
+            }
+
+            // Compose zoomed-in square #FFFFFF thumbnail (86% fill, 7% clean white breathing margin)
+            square = Bitmap.createBitmap(squareSizePx, squareSizePx, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(square)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            val margin = squareSizePx * 0.07f
+            val avail = squareSizePx - margin * 2f
+            val scale = minOf(avail / tw.toFloat(), avail / th.toFloat())
+            val drawW = tw * scale
+            val drawH = th * scale
+            val drawLeft = (squareSizePx - drawW) / 2f
+            val drawTop = (squareSizePx - drawH) / 2f
+            val destRect = android.graphics.RectF(drawLeft, drawTop, drawLeft + drawW, drawTop + drawH)
+            canvas.drawBitmap(cleaned, null, destRect, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+
+            saveBitmapToCacheUri(context, square, prefix = "ml_thumb_sq")
+        } catch (_: Exception) {
+            null
+        } finally {
+            region?.takeIf { it !== sourceBitmap }?.recycle()
+            tight?.takeIf { it !== sourceBitmap }?.recycle()
+            cleaned?.recycle()
+            square?.recycle()
         }
     }
 
@@ -266,7 +447,11 @@ object ShareListingHelper {
                 // 1. Export selected remote photo URLs
                 selectedRemoteUrls.forEachIndexed { idx, url ->
                     try {
-                        val req = Request.Builder().url(url).build()
+                        val req = Request.Builder()
+                            .url(url)
+                            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+                            .header("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
+                            .build()
                         httpClient.newCall(req).execute().use { resp ->
                             if (resp.isSuccessful) {
                                 val bytes = resp.body?.bytes()
@@ -295,12 +480,23 @@ object ShareListingHelper {
             }
 
             val shareText = buildCustomerShareText(product, includeLinks)
+            val sharedClipData = if (uris.isNotEmpty()) {
+                ClipData.newUri(context.contentResolver, product.title, uris.first()).apply {
+                    for (i in 1 until uris.size) {
+                        addItem(ClipData.Item(uris[i]))
+                    }
+                }
+            } else {
+                null
+            }
+
             val intent = when {
                 uris.size > 1 -> Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                     type = "image/jpeg"
                     putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                     putExtra(Intent.EXTRA_TEXT, shareText)
                     putExtra(Intent.EXTRA_SUBJECT, product.title)
+                    clipData = sharedClipData
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 uris.size == 1 -> Intent(Intent.ACTION_SEND).apply {
@@ -308,6 +504,7 @@ object ShareListingHelper {
                     putExtra(Intent.EXTRA_STREAM, uris.first())
                     putExtra(Intent.EXTRA_TEXT, shareText)
                     putExtra(Intent.EXTRA_SUBJECT, product.title)
+                    clipData = sharedClipData
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 else -> Intent(Intent.ACTION_SEND).apply {
@@ -319,6 +516,9 @@ object ShareListingHelper {
 
             val chooser = Intent.createChooser(intent, "Enviar repuesto al cliente").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (uris.isNotEmpty()) {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             }
             context.startActivity(chooser)
             Result.success(Unit)

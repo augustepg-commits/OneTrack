@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material3.Button
@@ -68,6 +69,8 @@ fun ImportMlSheet(
     onImportScreenshot: (Uri) -> Unit,
     onImportedReady: (ImportedMlProduct, Uri?) -> Unit,
     onCreateManualWithUrl: (String) -> Unit,
+    maskedGeminiKey: String? = null,
+    onOpenGeminiKeySetup: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -248,17 +251,59 @@ fun ImportMlSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
+                        Button(
+                            onClick = {
+                                screenshotLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isLoading,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CobaltPrimary,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Screenshot, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Usar captura de pantalla (IA)")
+                        }
                         if (urlInput.isNotBlank()) {
                             OutlinedButton(
                                 onClick = { onCreateManualWithUrl(urlInput.trim()) },
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Continuar guardando el enlace manualmente")
+                                Text("Continuar con datos del enlace")
                             }
+                        }
+                        OutlinedButton(
+                            onClick = onOpenGeminiKeySetup,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                if (maskedGeminiKey != null) "Cambiar clave Gemini ($maskedGeminiKey)"
+                                else "Usar clave Gemini de tu cuenta"
+                            )
                         }
                     }
                 }
+            }
+
+            androidx.compose.material3.TextButton(
+                onClick = onOpenGeminiKeySetup,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    if (maskedGeminiKey != null) "IA usando tu clave ($maskedGeminiKey)"
+                    else "Vincular clave Gemini de tu cuenta Google"
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))

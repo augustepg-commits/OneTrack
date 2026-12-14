@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -84,6 +85,8 @@ fun ScanLabelSheet(
     scanState: AiScanState,
     onAnalyzePhoto: (Uri) -> Unit,
     onUseSuggestion: (AiPrefillPayload) -> Unit,
+    maskedGeminiKey: String? = null,
+    onOpenGeminiKeySetup: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -286,12 +289,25 @@ fun ScanLabelSheet(
                             if (scanState.capturedUri != null) {
                                 OutlinedButton(
                                     onClick = { onAnalyzePhoto(scanState.capturedUri) },
-                                    shape = RoundedCornerShape(10.dp)
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Reintentar análisis")
                                 }
+                            }
+                            OutlinedButton(
+                                onClick = onOpenGeminiKeySetup,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (maskedGeminiKey != null) "Cambiar clave Gemini ($maskedGeminiKey)"
+                                    else "Usar clave Gemini de tu cuenta"
+                                )
                             }
                         }
                     }
@@ -502,7 +518,19 @@ fun ScanLabelSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            androidx.compose.material3.TextButton(
+                onClick = onOpenGeminiKeySetup,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    if (maskedGeminiKey != null) "IA usando tu clave ($maskedGeminiKey)"
+                    else "Vincular clave Gemini de tu cuenta Google"
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }

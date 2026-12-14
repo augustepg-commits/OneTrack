@@ -26,7 +26,10 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-class PhotoStudioProcessor {
+class PhotoStudioProcessor(
+    private val userApiKeyProvider: () -> String? = { null },
+    private val devApiClient: GeminiDeveloperApiClient = GeminiDeveloperApiClient()
+) {
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -65,25 +68,34 @@ class PhotoStudioProcessor {
     }
 
     /**
-     * Uses Gemini image editing (gemini-nano-banana-2.1) to remove the cluttered background,
-     * place the automotive part on a pure #FFFFFF white studio background with soft contact shadow,
-     * balanced studio lighting, and enhanced sharpness/clarity.
-     * Fails visibly on error (never returns procedural fallback graphics).
+     * Uses Gemini image editing (user's Google AI Studio key if configured, or Firebase AI Logic)
+     * to remove the cluttered background, place the part on #FFFFFF, and enhance studio lighting.
      */
     suspend fun enhanceWithAiStudio(sourceBitmap: Bitmap): Bitmap {
         val input = scaleToMaxSide(sourceBitmap, maxSide = 1024)
+        val studioPrompt =
+            "Professional commercial e-commerce product photography of this exact automotive spare part. " +
+                "Completely remove the original background and place the spare part centered on a clean pure solid #FFFFFF white studio background. " +
+                "Keep every real physical detail, shape, printed SKU/part numbers, brand markings, and proportions faithfully unchanged. " +
+                "Enhance sharpness and image quality, apply bright balanced softbox studio lighting with clean highlights and shadow detail, " +
+                "and add only a very subtle natural soft contact shadow directly beneath the part."
         try {
+            val personalKey = userApiKeyProvider()?.trim()?.takeIf { it.isNotEmpty() }
+            if (personalKey != null) {
+                return withTimeout(60_000L) {
+                    devApiClient.editImageToStudioWhite(
+                        apiKey = personalKey,
+                        bitmap = input,
+                        prompt = studioPrompt
+                    )
+                }
+            }
+
             val response = withTimeout(60_000L) {
                 imageStudioModel.generateContent(
                     content {
                         image(input)
-                        text(
-                            "Professional commercial e-commerce product photography of this exact automotive spare part. " +
-                                "Completely remove the original background and place the spare part centered on a clean pure solid #FFFFFF white studio background. " +
-                                "Keep every real physical detail, shape, printed SKU/part numbers, brand markings, and proportions faithfully unchanged. " +
-                                "Enhance sharpness and image quality, apply bright balanced softbox studio lighting with clean highlights and shadow detail, " +
-                                "and add only a very subtle natural soft contact shadow directly beneath the part."
-                        )
+                        text(studioPrompt)
                     }
                 )
             }

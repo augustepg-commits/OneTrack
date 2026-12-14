@@ -129,8 +129,8 @@ fun ProductDetailScreen(
     val selectedRemoteUrls = remember(product.id, product.photoUrls) {
         mutableStateListOf<String>().apply { addAll(product.photoUrls) }
     }
-    val selectedLocalIds = remember(product.id, localPhotos) {
-        mutableStateListOf<String>().apply { addAll(localPhotos.map { it.id }) }
+    val selectedLocalIds = remember(product.id, product.localPhotoIds) {
+        mutableStateListOf<String>().apply { addAll(product.localPhotoIds) }
     }
 
     Scaffold(

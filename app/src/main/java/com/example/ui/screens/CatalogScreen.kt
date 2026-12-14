@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PointOfSale
@@ -117,6 +118,8 @@ fun CatalogScreen(
     onOpenSalesTab: () -> Unit,
     onConnectGoogleClick: () -> Unit,
     onSignOutClick: () -> Unit,
+    maskedGeminiKey: String? = null,
+    onOpenGeminiKeySetup: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var fabExpanded by remember { mutableStateOf(false) }
@@ -213,6 +216,30 @@ fun CatalogScreen(
                             },
                             onClick = { showAccountMenu = false },
                             enabled = false
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text("Gemini de tu cuenta Google")
+                                    Text(
+                                        text = maskedGeminiKey ?: "Toca para vincular clave personal",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (maskedGeminiKey != null) ProfitEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Key,
+                                    contentDescription = null,
+                                    tint = if (maskedGeminiKey != null) ProfitEmerald else CobaltPrimary
+                                )
+                            },
+                            onClick = {
+                                showAccountMenu = false
+                                onOpenGeminiKeySetup()
+                            },
+                            modifier = Modifier.testTag("gemini_key_menu_item")
                         )
                         if (isLocalMode) {
                             DropdownMenuItem(
