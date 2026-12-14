@@ -56,10 +56,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Giulia-Modisteria.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Marauno.apk
           if gh release view apk-actual > /dev/null 2>&1; then
-            gh release upload apk-actual Giulia-Modisteria.apk --clobber
+            gh release upload apk-actual Marauno.apk --clobber
           else
-            gh release create apk-actual Giulia-Modisteria.apk --title "Giulia Modisteria APK" --notes "Instalador APK generado automaticamente."
+            gh release create apk-actual Marauno.apk --title "Marauno apk" --notes "Instalador APK generado automaticamente."
           fi
         
