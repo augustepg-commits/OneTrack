@@ -137,3 +137,23 @@ data class ImportedMlProduct(
     val stock: Long,
     val photoUrls: List<String>
 )
+
+data class MlMarketLookupResult(
+    val photoUrls: List<String> = emptyList(),
+    val priceReferenceNote: String? = null,
+    val medianUsdPrice: Double? = null
+)
+
+data class AiLabelSuggestion(
+    val whatIsIt: String,
+    val suggestedTitle: String,
+    val sku: String,
+    val brand: String,
+    val vehicleCompatibility: String,
+    val suggestedPriceUsd: Double,
+    val priceRangeNote: String,
+    val description: String,
+    val searchQueries: List<String> = emptyList(),
+    val suggestedPhotoUrls: List<String> = emptyList(),
+    val mlPriceReferenceNote: String? = null
+)

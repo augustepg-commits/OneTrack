@@ -6,7 +6,9 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.RepuestoDataSource
+import com.example.data.ai.PartLabelAiAnalyzer
 import com.example.data.importer.MercadoLibreImporter
+import com.example.data.model.AiLabelSuggestion
 import com.example.data.model.ImportedMlProduct
 import com.example.data.model.Product
 import com.example.data.model.ProductDraft
@@ -16,6 +18,7 @@ import com.example.data.model.UiState
 import com.example.data.share.ShareListingHelper
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -53,10 +56,18 @@ sealed interface MlImportState {
     data class Error(val message: String) : MlImportState
 }
 
+sealed interface AiScanState {
+    data object Idle : AiScanState
+    data class Loading(val capturedUri: Uri) : AiScanState
+    data class Success(val suggestion: AiLabelSuggestion, val capturedUri: Uri) : AiScanState
+    data class Error(val message: String, val capturedUri: Uri? = null) : AiScanState
+}
+
 class InventoryViewModel(
     private val repository: RepuestoDataSource,
     private val mlImporter: MercadoLibreImporter,
-    val currentUserId: String
+    val currentUserId: String,
+    private val labelAnalyzer: PartLabelAiAnalyzer = PartLabelAiAnalyzer()
 ) : ViewModel() {
 
     val productsState: StateFlow<UiState<List<Product>>> = repository.observeProducts(currentUserId)
@@ -135,6 +146,9 @@ class InventoryViewModel(
     private val _importState = MutableStateFlow<MlImportState>(MlImportState.Idle)
     val importState: StateFlow<MlImportState> = _importState.asStateFlow()
 
+    private val _aiScanState = MutableStateFlow<AiScanState>(AiScanState.Idle)
+    val aiScanState: StateFlow<AiScanState> = _aiScanState.asStateFlow()
+
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
 
@@ -186,6 +200,60 @@ class InventoryViewModel(
 
     fun resetImportState() {
         _importState.value = MlImportState.Idle
+    }
+
+    fun analyzeLabelPhoto(context: Context, imageUri: Uri) {
+        viewModelScope.launch {
+            _aiScanState.value = AiScanState.Loading(imageUri)
+            var bitmap: android.graphics.Bitmap? = null
+            try {
+                bitmap = ShareListingHelper.decodeUprightBitmapFromUri(context, imageUri, maxSide = 1280)
+                if (bitmap == null) {
+                    _aiScanState.value = AiScanState.Error(
+                        message = "No se pudo leer la foto capturada. Intenta tomarla nuevamente.",
+                        capturedUri = imageUri
+                    )
+                    return@launch
+                }
+
+                val aiResult = labelAnalyzer.analyzeLabelBitmap(bitmap)
+                val marketLookup = mlImporter.searchReferenceData(
+                    sku = aiResult.sku,
+                    queries = aiResult.searchQueries
+                )
+                val finalPrice = if (aiResult.suggestedPriceUsd > 0.0) {
+                    aiResult.suggestedPriceUsd
+                } else {
+                    marketLookup.medianUsdPrice ?: 0.0
+                }
+                val enriched = aiResult.copy(
+                    suggestedPriceUsd = finalPrice,
+                    suggestedPhotoUrls = marketLookup.photoUrls,
+                    mlPriceReferenceNote = marketLookup.priceReferenceNote
+                )
+                _aiScanState.value = AiScanState.Success(enriched, imageUri)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "AI label analysis timed out", e)
+                _aiScanState.value = AiScanState.Error(
+                    message = "El análisis de IA tardó demasiado. Verifica tu conexión e inténtalo de nuevo.",
+                    capturedUri = imageUri
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI label analysis failed", e)
+                _aiScanState.value = AiScanState.Error(
+                    message = e.localizedMessage ?: "No se pudo analizar la etiqueta con IA.",
+                    capturedUri = imageUri
+                )
+            } finally {
+                bitmap?.recycle()
+            }
+        }
+    }
+
+    fun resetAiScanState() {
+        _aiScanState.value = AiScanState.Idle
     }
 
     fun saveProduct(

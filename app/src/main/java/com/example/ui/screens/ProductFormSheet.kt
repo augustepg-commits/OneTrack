@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -85,6 +86,7 @@ fun ProductFormSheet(
     existingLocalPhotos: List<ProductPhoto>,
     prefilledFromMl: ImportedMlProduct?,
     prefilledManualUrl: String?,
+    prefilledFromAi: AiPrefillPayload? = null,
     isSaving: Boolean,
     onSave: (
         draft: ProductDraft,
@@ -97,20 +99,42 @@ fun ProductFormSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var title by remember(editingProduct, prefilledFromMl) {
-        mutableStateOf(editingProduct?.title ?: prefilledFromMl?.title ?: "")
+    var title by remember(editingProduct, prefilledFromMl, prefilledFromAi) {
+        mutableStateOf(
+            editingProduct?.title
+                ?: prefilledFromMl?.title
+                ?: prefilledFromAi?.suggestion?.suggestedTitle
+                ?: ""
+        )
     }
-    var description by remember(editingProduct, prefilledFromMl) {
-        mutableStateOf(editingProduct?.description ?: prefilledFromMl?.description ?: "")
+    var description by remember(editingProduct, prefilledFromMl, prefilledFromAi) {
+        mutableStateOf(
+            editingProduct?.description
+                ?: prefilledFromMl?.description
+                ?: prefilledFromAi?.suggestion?.description
+                ?: ""
+        )
     }
-    var sku by remember(editingProduct, prefilledFromMl) {
-        mutableStateOf(editingProduct?.sku ?: prefilledFromMl?.sku ?: "")
+    var sku by remember(editingProduct, prefilledFromMl, prefilledFromAi) {
+        mutableStateOf(
+            editingProduct?.sku
+                ?: prefilledFromMl?.sku
+                ?: prefilledFromAi?.suggestion?.sku
+                ?: ""
+        )
     }
-    var vehicleCompatibility by remember(editingProduct, prefilledFromMl) {
-        mutableStateOf(editingProduct?.vehicleCompatibility ?: prefilledFromMl?.vehicleCompatibility ?: "")
+    var vehicleCompatibility by remember(editingProduct, prefilledFromMl, prefilledFromAi) {
+        mutableStateOf(
+            editingProduct?.vehicleCompatibility
+                ?: prefilledFromMl?.vehicleCompatibility
+                ?: prefilledFromAi?.suggestion?.vehicleCompatibility
+                ?: ""
+        )
     }
-    var salePriceText by remember(editingProduct, prefilledFromMl) {
-        val initial = editingProduct?.salePriceUsd ?: prefilledFromMl?.salePriceUsd
+    var salePriceText by remember(editingProduct, prefilledFromMl, prefilledFromAi) {
+        val initial = editingProduct?.salePriceUsd
+            ?: prefilledFromMl?.salePriceUsd
+            ?: prefilledFromAi?.suggestion?.suggestedPriceUsd
         mutableStateOf(if (initial != null && initial > 0.0) initial.toString() else "")
     }
     var costText by remember(editingProduct) {
@@ -128,20 +152,41 @@ fun ProductFormSheet(
         mutableStateOf(editingProduct?.mlUrl ?: prefilledFromMl?.mlUrl ?: prefilledManualUrl ?: "")
     }
 
-    val remotePhotoUrls = remember(editingProduct, prefilledFromMl) {
+    val remotePhotoUrls = remember(editingProduct, prefilledFromMl, prefilledFromAi) {
         mutableStateListOf<String>().apply {
-            addAll(editingProduct?.photoUrls ?: prefilledFromMl?.photoUrls ?: emptyList())
+            addAll(
+                editingProduct?.photoUrls
+                    ?: prefilledFromMl?.photoUrls
+                    ?: prefilledFromAi?.selectedRemoteUrls
+                    ?: emptyList()
+            )
         }
     }
     val keptLocalPhotos = remember(existingLocalPhotos) {
         mutableStateListOf<ProductPhoto>().apply { addAll(existingLocalPhotos) }
     }
     val removedLocalPhotoIds = remember { mutableStateListOf<String>() }
-    val newPickedUris = remember { mutableStateListOf<Uri>() }
+    val newPickedUris = remember(prefilledFromAi) {
+        mutableStateListOf<Uri>().apply {
+            val captured = prefilledFromAi?.capturedPhotoUri
+            if (captured != null) add(captured)
+        }
+    }
 
     var showAddPhotoUrlDialog by remember { mutableStateOf(false) }
     var photoUrlInput by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf<String?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val captured = pendingCameraUri
+        val totalLocal = keptLocalPhotos.size + newPickedUris.size
+        if (success && captured != null && totalLocal < 6) {
+            newPickedUris.add(captured)
+        }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 6)
@@ -172,6 +217,7 @@ fun ProductFormSheet(
             Text(
                 text = when {
                     editingProduct != null -> "Editar repuesto"
+                    prefilledFromAi != null -> "Revisar repuesto escaneado"
                     prefilledFromMl != null -> "Revisar repuesto importado"
                     else -> "Nuevo repuesto"
                 },
@@ -189,6 +235,27 @@ fun ProductFormSheet(
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(10.dp)
                     )
+                }
+            }
+
+            if (prefilledFromAi != null) {
+                val note = listOfNotNull(
+                    prefilledFromAi.suggestion.priceRangeNote.takeIf { it.isNotBlank() },
+                    prefilledFromAi.suggestion.mlPriceReferenceNote
+                ).joinToString("\n")
+                if (note.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ProfitEmeraldContainer.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
                 }
             }
 
@@ -244,6 +311,21 @@ fun ProductFormSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
+                        val uri = ShareListingHelper.createCameraCaptureUri(context)
+                        pendingCameraUri = uri
+                        cameraLauncher.launch(uri)
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("take_form_photo_button")
+                ) {
+                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Cámara", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
                         photoPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
@@ -254,8 +336,8 @@ fun ProductFormSheet(
                         .testTag("pick_gallery_photos_button")
                 ) {
                     Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Galería")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Galería", maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = { showAddPhotoUrlDialog = true },
@@ -265,8 +347,8 @@ fun ProductFormSheet(
                         .testTag("add_photo_url_button")
                 ) {
                     Icon(Icons.Rounded.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("URL Foto")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("URL", maxLines = 1)
                 }
             }
 

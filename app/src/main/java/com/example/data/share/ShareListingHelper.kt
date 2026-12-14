@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Base64
 import androidx.core.content.FileProvider
@@ -61,26 +63,85 @@ object ShareListingHelper {
         clipboard.setPrimaryClip(ClipData.newPlainText(product.title, text))
     }
 
-    suspend fun compressUriToBase64(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+    fun createCameraCaptureUri(context: Context): Uri {
+        val captureDir = File(context.cacheDir, "camera_captures").apply {
+            if (!exists()) mkdirs()
+        }
+        val cutoff = System.currentTimeMillis() - 86_400_000L
+        captureDir.listFiles()?.forEach { file ->
+            if (file.lastModified() < cutoff) file.delete()
+        }
+        val photoFile = File(captureDir, "capture_${System.currentTimeMillis()}.jpg")
+        val authority = "${context.packageName}.fileprovider"
+        return FileProvider.getUriForFile(context, authority, photoFile)
+    }
+
+    suspend fun decodeUprightBitmapFromUri(
+        context: Context,
+        uri: Uri,
+        maxSide: Int = 1280
+    ): Bitmap? = withContext(Dispatchers.IO) {
         try {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: return@withContext null
-            val original = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sampleSize = 1
+            while ((bounds.outWidth / sampleSize) > maxSide * 2 || (bounds.outHeight / sampleSize) > maxSide * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val rawBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
                 ?: return@withContext null
 
-            val maxSide = 720
+            val orientation = try {
+                bytes.inputStream().use { stream ->
+                    ExifInterface(stream).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                }
+            } catch (_: Exception) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+
+            val rotationDegrees = when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+
+            val upright = if (rotationDegrees != 0f) {
+                val matrix = Matrix().apply { postRotate(rotationDegrees) }
+                Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
+                    .also { if (it !== rawBitmap) rawBitmap.recycle() }
+            } else {
+                rawBitmap
+            }
+
             val ratio = minOf(
-                maxSide.toFloat() / original.width.toFloat(),
-                maxSide.toFloat() / original.height.toFloat(),
+                maxSide.toFloat() / upright.width.toFloat(),
+                maxSide.toFloat() / upright.height.toFloat(),
                 1f
             )
-            val targetW = (original.width * ratio).toInt().coerceAtLeast(1)
-            val targetH = (original.height * ratio).toInt().coerceAtLeast(1)
-            val scaled = if (targetW != original.width || targetH != original.height) {
-                Bitmap.createScaledBitmap(original, targetW, targetH, true)
+            if (ratio < 1f) {
+                val targetW = (upright.width * ratio).toInt().coerceAtLeast(1)
+                val targetH = (upright.height * ratio).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(upright, targetW, targetH, true)
+                    .also { if (it !== upright) upright.recycle() }
             } else {
-                original
+                upright
             }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun compressUriToBase64(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+        try {
+            val scaled = decodeUprightBitmapFromUri(context, uri, maxSide = 720)
+                ?: return@withContext null
 
             var quality = 76
             var encodedBytes: ByteArray
@@ -91,8 +152,7 @@ object ShareListingHelper {
                 quality -= 12
             } while (encodedBytes.size > 110_000 && quality >= 35)
 
-            if (scaled !== original) scaled.recycle()
-            original.recycle()
+            scaled.recycle()
 
             Base64.encodeToString(encodedBytes, Base64.NO_WRAP)
         } catch (_: Exception) {

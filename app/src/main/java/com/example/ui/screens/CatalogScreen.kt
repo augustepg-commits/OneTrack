@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -80,6 +81,7 @@ import com.example.data.model.UiState
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.ProductThumbnailImage
 import com.example.ui.components.StockBadge
+import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -110,6 +112,7 @@ fun CatalogScreen(
     onShareClick: (Product) -> Unit,
     onSellClick: (Product) -> Unit,
     onOpenImportMl: () -> Unit,
+    onOpenScanLabel: () -> Unit,
     onOpenAddManual: () -> Unit,
     onOpenSalesTab: () -> Unit,
     onConnectGoogleClick: () -> Unit,
@@ -151,26 +154,50 @@ fun CatalogScreen(
                     )
                 }
 
-                Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Surface(
-                        onClick = { showAccountMenu = true },
+                        onClick = onOpenScanLabel,
                         shape = CircleShape,
-                        color = CobaltContainer,
-                        border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.25f)),
+                        color = BrandOrange.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, BrandOrange.copy(alpha = 0.3f)),
                         modifier = Modifier
                             .size(44.dp)
                             .minimumInteractiveComponentSize()
-                            .testTag("account_menu_button")
+                            .testTag("header_scan_label_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            val initial = userEmail?.firstOrNull()?.uppercaseChar()?.toString() ?: "R"
-                            Text(
-                                text = initial,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = CobaltPrimary
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoCamera,
+                                contentDescription = "Escanear etiqueta con IA",
+                                tint = BrandOrange,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
+
+                    Box {
+                        Surface(
+                            onClick = { showAccountMenu = true },
+                            shape = CircleShape,
+                            color = CobaltContainer,
+                            border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .size(44.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("account_menu_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                val initial = userEmail?.firstOrNull()?.uppercaseChar()?.toString() ?: "R"
+                                Text(
+                                    text = initial,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = CobaltPrimary
+                                )
+                            }
+                        }
 
                     DropdownMenu(
                         expanded = showAccountMenu,
@@ -214,6 +241,7 @@ fun CatalogScreen(
                         }
                     }
                 }
+            }
             }
 
             // Search bar
@@ -311,6 +339,7 @@ fun CatalogScreen(
                     val allItems = productsState.data
                     if (allItems.isEmpty()) {
                         EmptyCatalogState(
+                            onScanLabel = onOpenScanLabel,
                             onImportMl = onOpenImportMl,
                             onAddManual = onOpenAddManual,
                             modifier = Modifier.fillMaxSize()
@@ -403,6 +432,35 @@ fun CatalogScreen(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.White,
+                            shadowElevation = 2.dp,
+                            border = BorderStroke(1.dp, SlateBorder)
+                        ) {
+                            Text(
+                                text = "Escanear etiqueta (IA)",
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                        SmallFloatingActionButton(
+                            onClick = {
+                                fabExpanded = false
+                                onOpenScanLabel()
+                            },
+                            containerColor = BrandOrange,
+                            contentColor = Color.White,
+                            modifier = Modifier.testTag("fab_scan_label")
+                        ) {
+                            Icon(Icons.Rounded.PhotoCamera, contentDescription = "Escanear etiqueta con IA")
+                        }
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -711,6 +769,7 @@ private fun ProductCatalogCard(
 
 @Composable
 private fun EmptyCatalogState(
+    onScanLabel: () -> Unit,
     onImportMl: () -> Unit,
     onAddManual: () -> Unit,
     modifier: Modifier = Modifier
@@ -746,11 +805,25 @@ private fun EmptyCatalogState(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Empieza importando una publicación desde Mercado Libre Venezuela o agrega un repuesto manualmente con sus fotos.",
+                    text = "Toma foto a la etiqueta con IA para identificar el repuesto, importa desde Mercado Libre o agrega uno manualmente.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(18.dp))
+                Button(
+                    onClick = onScanLabel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("empty_scan_label_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
+                ) {
+                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Escanear etiqueta con cámara (IA)")
+                }
+                Spacer(modifier = Modifier.height(10.dp))
                 Button(
                     onClick = onImportMl,
                     modifier = Modifier

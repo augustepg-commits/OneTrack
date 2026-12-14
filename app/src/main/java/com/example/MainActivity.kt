@@ -56,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.authStateFlow
+import com.example.auth.configureAppCheck
 import com.example.auth.signOutUser
 import com.example.data.RepuestoDataSource
 import com.example.data.firebase.RepuestoRepository
@@ -66,6 +67,7 @@ import com.example.data.local.RepuestoDatabase
 import com.example.data.model.ImportedMlProduct
 import com.example.data.model.Product
 import com.example.data.model.UiState
+import com.example.ui.screens.AiPrefillPayload
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CatalogScreen
 import com.example.ui.screens.ImportMlSheet
@@ -73,6 +75,7 @@ import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProductFormSheet
 import com.example.ui.screens.RegisterSaleSheet
 import com.example.ui.screens.SalesProfitScreen
+import com.example.ui.screens.ScanLabelSheet
 import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
@@ -95,6 +98,7 @@ private const val KEY_LOCAL_MODE = "local_mode_enabled"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             RepuestoTrackTheme {
@@ -238,6 +242,7 @@ private fun AuthenticatedRepuestoApp(
     val catalogSummary by inventoryViewModel.catalogSummary.collectAsStateWithLifecycle()
     val localPhotosByProduct by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
     val importState by inventoryViewModel.importState.collectAsStateWithLifecycle()
+    val aiScanState by inventoryViewModel.aiScanState.collectAsStateWithLifecycle()
     val isSaving by inventoryViewModel.isSaving.collectAsStateWithLifecycle()
     val isSharing by inventoryViewModel.isSharing.collectAsStateWithLifecycle()
 
@@ -265,9 +270,11 @@ private fun AuthenticatedRepuestoApp(
     var selectedProductId by remember { mutableStateOf<String?>(null) }
 
     var showImportMlSheet by remember { mutableStateOf(false) }
+    var showScanLabelSheet by remember { mutableStateOf(false) }
     var showProductFormSheet by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var prefilledFromMl by remember { mutableStateOf<ImportedMlProduct?>(null) }
+    var prefilledFromAi by remember { mutableStateOf<AiPrefillPayload?>(null) }
     var prefilledManualUrl by remember { mutableStateOf<String?>(null) }
     var sellingProduct by remember { mutableStateOf<Product?>(null) }
 
@@ -293,6 +300,7 @@ private fun AuthenticatedRepuestoApp(
             onEditClick = {
                 editingProduct = selectedProduct
                 prefilledFromMl = null
+                prefilledFromAi = null
                 prefilledManualUrl = null
                 showProductFormSheet = true
             },
@@ -419,9 +427,14 @@ private fun AuthenticatedRepuestoApp(
                                     inventoryViewModel.resetImportState()
                                     showImportMlSheet = true
                                 },
+                                onOpenScanLabel = {
+                                    inventoryViewModel.resetAiScanState()
+                                    showScanLabelSheet = true
+                                },
                                 onOpenAddManual = {
                                     editingProduct = null
                                     prefilledFromMl = null
+                                    prefilledFromAi = null
                                     prefilledManualUrl = null
                                     showProductFormSheet = true
                                 },
@@ -448,6 +461,28 @@ private fun AuthenticatedRepuestoApp(
         }
     }
 
+    if (showScanLabelSheet) {
+        ScanLabelSheet(
+            scanState = aiScanState,
+            onAnalyzePhoto = { uri ->
+                inventoryViewModel.analyzeLabelPhoto(context, uri)
+            },
+            onUseSuggestion = { payload ->
+                showScanLabelSheet = false
+                inventoryViewModel.resetAiScanState()
+                editingProduct = null
+                prefilledFromMl = null
+                prefilledManualUrl = null
+                prefilledFromAi = payload
+                showProductFormSheet = true
+            },
+            onDismiss = {
+                showScanLabelSheet = false
+                inventoryViewModel.resetAiScanState()
+            }
+        )
+    }
+
     if (showImportMlSheet) {
         ImportMlSheet(
             importState = importState,
@@ -456,6 +491,7 @@ private fun AuthenticatedRepuestoApp(
                 showImportMlSheet = false
                 inventoryViewModel.resetImportState()
                 editingProduct = null
+                prefilledFromAi = null
                 prefilledFromMl = imported
                 prefilledManualUrl = null
                 showProductFormSheet = true
@@ -464,6 +500,7 @@ private fun AuthenticatedRepuestoApp(
                 showImportMlSheet = false
                 inventoryViewModel.resetImportState()
                 editingProduct = null
+                prefilledFromAi = null
                 prefilledFromMl = null
                 prefilledManualUrl = rawUrl
                 showProductFormSheet = true
@@ -487,6 +524,7 @@ private fun AuthenticatedRepuestoApp(
             existingLocalPhotos = existingPhotos,
             prefilledFromMl = prefilledFromMl,
             prefilledManualUrl = prefilledManualUrl,
+            prefilledFromAi = prefilledFromAi,
             isSaving = isSaving,
             onSave = { draft, keepIds, newUris, removedIds ->
                 inventoryViewModel.saveProduct(
@@ -500,6 +538,7 @@ private fun AuthenticatedRepuestoApp(
                     showProductFormSheet = false
                     editingProduct = null
                     prefilledFromMl = null
+                    prefilledFromAi = null
                     prefilledManualUrl = null
                 }
             },
@@ -507,6 +546,7 @@ private fun AuthenticatedRepuestoApp(
                 showProductFormSheet = false
                 editingProduct = null
                 prefilledFromMl = null
+                prefilledFromAi = null
                 prefilledManualUrl = null
             }
         )

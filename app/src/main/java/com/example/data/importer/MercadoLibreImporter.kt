@@ -1,12 +1,15 @@
 package com.example.data.importer
 
 import com.example.data.model.ImportedMlProduct
+import com.example.data.model.MlMarketLookupResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
@@ -321,5 +324,109 @@ class MercadoLibreImporter {
         if (clean.startsWith("https://") && clean !in target && target.size < 8) {
             target.add(clean)
         }
+    }
+
+    suspend fun searchReferenceData(
+        sku: String,
+        queries: List<String>
+    ): MlMarketLookupResult = withContext(Dispatchers.IO) {
+        val candidateQueries = buildList {
+            if (sku.isNotBlank()) add(sku.trim())
+            queries.forEach { q ->
+                val clean = q.trim()
+                if (clean.isNotBlank() && clean !in this) add(clean)
+            }
+        }.take(2)
+
+        if (candidateQueries.isEmpty()) return@withContext MlMarketLookupResult()
+
+        val photos = mutableListOf<String>()
+        val usdPrices = mutableListOf<Double>()
+
+        for (query in candidateQueries) {
+            if (photos.size >= 6) break
+            try {
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                val req = Request.Builder()
+                    .url("https://api.mercadolibre.com/sites/MLV/search?q=$encoded&limit=8")
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "RepuestoTrack-Android/1.0")
+                    .build()
+
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body?.string() ?: return@use
+                        val root = JSONObject(body)
+                        val results = root.optJSONArray("results") ?: JSONArray()
+                        for (i in 0 until results.length()) {
+                            val item = results.optJSONObject(i) ?: continue
+                            val currency = item.optString("currency_id", "")
+                            val price = item.optDouble("price", -1.0)
+                            if (currency.equals("USD", true) && price > 0.0) {
+                                usdPrices.add(price)
+                            }
+                            val rawThumb = item.optString("thumbnail", "")
+                                .replaceFirst("http://", "https://")
+                            val highRes = upgradeMlThumbnailUrl(rawThumb)
+                            if (highRes.isNotBlank() && highRes !in photos && photos.size < 6) {
+                                photos.add(highRes)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Best-effort lookup; fallback below
+            }
+
+            if (photos.isEmpty()) {
+                try {
+                    val slug = query.lowercase(Locale.ROOT)
+                        .replace(Regex("[^a-z0-9]+"), "-")
+                        .trim('-')
+                    if (slug.isNotBlank()) {
+                        val html = fetchHtmlWithFinalUrl("https://listado.mercadolibre.com.ve/$slug")?.second
+                        if (!html.isNullOrBlank()) {
+                            val imgRegex = Regex("https://http2\\.mlstatic\\.com/D_NQ_NP_[^\"'\\\\\\s]+\\.(?:jpg|webp)")
+                            imgRegex.findAll(html).forEach { match ->
+                                val url = upgradeMlThumbnailUrl(match.value)
+                                if (!url.contains("-T.") && url !in photos && photos.size < 6) {
+                                    photos.add(url)
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Best-effort HTML fallback
+                }
+            }
+        }
+
+        val sortedPrices = usdPrices.sorted()
+        val medianPrice = if (sortedPrices.isNotEmpty()) {
+            sortedPrices[sortedPrices.size / 2]
+        } else null
+        val priceNote = if (sortedPrices.isNotEmpty()) {
+            val minP = String.format(Locale.US, "$%.2f", sortedPrices.first())
+            val maxP = String.format(Locale.US, "$%.2f", sortedPrices.last())
+            if (sortedPrices.size == 1) {
+                "Referencia actual en Mercado Libre VE: $minP USD (1 publicación)"
+            } else {
+                "Referencia actual en Mercado Libre VE: $minP - $maxP USD (${sortedPrices.size} publicaciones)"
+            }
+        } else null
+
+        MlMarketLookupResult(
+            photoUrls = photos,
+            priceReferenceNote = priceNote,
+            medianUsdPrice = medianPrice
+        )
+    }
+
+    private fun upgradeMlThumbnailUrl(raw: String): String {
+        val clean = raw.trim().replaceFirst("http://", "https://")
+        if (!clean.startsWith("https://")) return ""
+        return clean
+            .replace(Regex("-I\\.(jpg|jpeg|webp)$", RegexOption.IGNORE_CASE), "-O.$1")
+            .replace(Regex("-V\\.(jpg|jpeg|webp)$", RegexOption.IGNORE_CASE), "-O.$1")
     }
 }
