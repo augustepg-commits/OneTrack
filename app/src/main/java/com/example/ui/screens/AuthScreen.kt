@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -40,7 +41,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,9 +64,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.IceBackground
@@ -83,6 +91,20 @@ fun AuthScreen(
     var isAutoSigningIn by remember { mutableStateOf(true) }
     var isButtonLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showErrorDialog by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && Firebase.auth.currentUser != null) {
+                isAutoSigningIn = false
+                isButtonLoading = false
+                onAuthSuccess()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -214,11 +236,30 @@ fun AuthScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(18.dp))
+
+                if (errorMessage != null) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = errorMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
 
                 Button(
                     onClick = {
                         errorMessage = null
+                        showErrorDialog = false
                         isButtonLoading = true
                         onGoogleSignInClicked(
                             context = context,
@@ -230,11 +271,13 @@ fun AuthScreen(
                             onAuthError = { msg ->
                                 isButtonLoading = false
                                 errorMessage = msg
+                                showErrorDialog = true
                             },
                             scope = scope,
                             onAuthCancelled = {
                                 isButtonLoading = false
-                                errorMessage = "No se completó el acceso con Google. Vuelve a intentarlo o continúa en modo local."
+                                errorMessage = "Google cerró o rechazó el selector de cuenta (posible huella SHA-1 distinta en este APK o cancelación). Puedes reintentar o continuar en modo local."
+                                showErrorDialog = true
                             }
                         )
                     },
@@ -274,23 +317,6 @@ fun AuthScreen(
                     }
                 }
 
-                if (errorMessage != null) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer
-                    ) {
-                        Text(
-                            text = errorMessage!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                }
-
                 Spacer(modifier = Modifier.height(10.dp))
 
                 OutlinedButton(
@@ -324,6 +350,29 @@ fun AuthScreen(
                 )
             }
         }
+    }
+
+    if (showErrorDialog && errorMessage != null) {
+        AlertDialog(
+            onDismissRequest = { showErrorDialog = false },
+            title = { Text("Error al iniciar con Google") },
+            text = { Text(errorMessage!!) },
+            confirmButton = {
+                Button(onClick = { showErrorDialog = false }) {
+                    Text("Entendido")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showErrorDialog = false
+                        onContinueWithoutAccount()
+                    }
+                ) {
+                    Text("Usar modo local")
+                }
+            }
+        )
     }
 }
 
