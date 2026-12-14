@@ -122,22 +122,25 @@ jobs:
           echo "Compilando versionName=$VERSION_NAME (versionCode=$VERSION_CODE)"
           gradle assembleDebug --no-daemon --no-build-cache -PappVersionCode="$VERSION_CODE" -PappVersionName="$VERSION_NAME"
 
+      - name: Preparar archivo RepuestoTrack.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk RepuestoTrack.apk
+
       - name: Subir APK como artefacto
         uses: actions/upload-artifact@v4
         with:
           name: RepuestoTrack-v${{ steps.build_apk.outputs.version_name }}-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: RepuestoTrack.apk
 
       - name: Publicar APK en Releases
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk RepuestoTrack.apk
           NOTES="Instalador APK generado automaticamente - Version ${{ steps.build_apk.outputs.version_name }} (codigo ${{ steps.build_apk.outputs.version_code }})."
           if gh release view apk-actual > /dev/null 2>&1; then
+            gh release delete-asset apk-actual Giulia-Modisteria.apk -y || true
             gh release upload apk-actual RepuestoTrack.apk --clobber
-            gh release edit apk-actual --notes "$NOTES"
+            gh release edit apk-actual --title "RepuestoTrack APK" --notes "$NOTES"
           else
             gh release create apk-actual RepuestoTrack.apk --title "RepuestoTrack APK" --notes "$NOTES"
           fi
