@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.RepuestoDataSource
 import com.example.data.ai.PartLabelAiAnalyzer
+import com.example.data.ai.PhotoStudioProcessor
 import com.example.data.importer.MercadoLibreImporter
 import com.example.data.model.AiLabelSuggestion
 import com.example.data.model.ImportedMlProduct
@@ -16,6 +17,7 @@ import com.example.data.model.ProductPhoto
 import com.example.data.model.SaleChannel
 import com.example.data.model.UiState
 import com.example.data.share.ShareListingHelper
+import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -51,8 +53,8 @@ data class CatalogSummary(
 
 sealed interface MlImportState {
     data object Idle : MlImportState
-    data object Loading : MlImportState
-    data class Success(val result: ImportedMlProduct) : MlImportState
+    data class Loading(val isScreenshot: Boolean = false) : MlImportState
+    data class Success(val result: ImportedMlProduct, val croppedPhotoUri: Uri? = null) : MlImportState
     data class Error(val message: String) : MlImportState
 }
 
@@ -63,11 +65,19 @@ sealed interface AiScanState {
     data class Error(val message: String, val capturedUri: Uri? = null) : AiScanState
 }
 
+sealed interface PhotoStudioState {
+    data object Idle : PhotoStudioState
+    data class Processing(val isAiMode: Boolean) : PhotoStudioState
+    data class Success(val enhancedUri: Uri, val usedAi: Boolean) : PhotoStudioState
+    data class Error(val message: String) : PhotoStudioState
+}
+
 class InventoryViewModel(
     private val repository: RepuestoDataSource,
     private val mlImporter: MercadoLibreImporter,
     val currentUserId: String,
-    private val labelAnalyzer: PartLabelAiAnalyzer = PartLabelAiAnalyzer()
+    private val labelAnalyzer: PartLabelAiAnalyzer = PartLabelAiAnalyzer(),
+    private val photoStudioProcessor: PhotoStudioProcessor = PhotoStudioProcessor()
 ) : ViewModel() {
 
     val productsState: StateFlow<UiState<List<Product>>> = repository.observeProducts(currentUserId)
@@ -149,6 +159,9 @@ class InventoryViewModel(
     private val _aiScanState = MutableStateFlow<AiScanState>(AiScanState.Idle)
     val aiScanState: StateFlow<AiScanState> = _aiScanState.asStateFlow()
 
+    private val _photoStudioState = MutableStateFlow<PhotoStudioState>(PhotoStudioState.Idle)
+    val photoStudioState: StateFlow<PhotoStudioState> = _photoStudioState.asStateFlow()
+
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
 
@@ -189,12 +202,61 @@ class InventoryViewModel(
 
     fun importFromMercadoLibre(url: String) {
         viewModelScope.launch {
-            _importState.value = MlImportState.Loading
+            _importState.value = MlImportState.Loading(isScreenshot = false)
             val result = mlImporter.importFromUrl(url)
             _importState.value = result.fold(
-                onSuccess = { MlImportState.Success(it) },
+                onSuccess = { MlImportState.Success(it, croppedPhotoUri = null) },
                 onFailure = { MlImportState.Error(it.message ?: "No se pudo importar la publicación.") }
             )
+        }
+    }
+
+    fun importFromScreenshot(context: Context, screenshotUri: Uri) {
+        viewModelScope.launch {
+            _importState.value = MlImportState.Loading(isScreenshot = true)
+            var bitmap: android.graphics.Bitmap? = null
+            try {
+                bitmap = ShareListingHelper.decodeUprightBitmapFromUri(context, screenshotUri, maxSide = 1440)
+                if (bitmap == null) {
+                    _importState.value = MlImportState.Error("No se pudo abrir la captura de pantalla.")
+                    return@launch
+                }
+
+                val proposal = labelAnalyzer.analyzeListingScreenshot(bitmap)
+                val croppedUri = if (
+                    proposal.photoYMin != null &&
+                    proposal.photoXMin != null &&
+                    proposal.photoYMax != null &&
+                    proposal.photoXMax != null
+                ) {
+                    ShareListingHelper.cropNormalizedBoxToUri(
+                        context = context,
+                        sourceBitmap = bitmap,
+                        ymin = proposal.photoYMin,
+                        xmin = proposal.photoXMin,
+                        ymax = proposal.photoYMax,
+                        xmax = proposal.photoXMax
+                    )
+                } else {
+                    null
+                }
+                _importState.value = MlImportState.Success(
+                    result = proposal.imported,
+                    croppedPhotoUri = croppedUri
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Screenshot analysis timed out", e)
+                _importState.value = MlImportState.Error("El análisis de la captura tardó demasiado. Verifica tu conexión e intenta de nuevo.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Screenshot analysis failed", e)
+                _importState.value = MlImportState.Error(
+                    e.localizedMessage ?: "No se pudo leer la captura con IA."
+                )
+            } finally {
+                bitmap?.recycle()
+            }
         }
     }
 
@@ -254,6 +316,140 @@ class InventoryViewModel(
 
     fun resetAiScanState() {
         _aiScanState.value = AiScanState.Idle
+    }
+
+    fun enhancePhotoLocally(
+        context: Context,
+        sourceUri: Uri?,
+        remoteUrl: String?,
+        whitenBackground: Boolean
+    ) {
+        viewModelScope.launch {
+            _photoStudioState.value = PhotoStudioState.Processing(isAiMode = false)
+            var sourceBitmap: android.graphics.Bitmap? = null
+            var resultBitmap: android.graphics.Bitmap? = null
+            try {
+                sourceBitmap = loadStudioSourceBitmap(context, sourceUri, remoteUrl)
+                if (sourceBitmap == null) {
+                    _photoStudioState.value = PhotoStudioState.Error("No se pudo cargar la imagen para mejorarla.")
+                    return@launch
+                }
+                resultBitmap = photoStudioProcessor.enhanceLocally(sourceBitmap, whitenBackground)
+                val savedUri = ShareListingHelper.saveBitmapToCacheUri(context, resultBitmap, prefix = "studio_fast")
+                if (savedUri != null) {
+                    _photoStudioState.value = PhotoStudioState.Success(savedUri, usedAi = false)
+                } else {
+                    _photoStudioState.value = PhotoStudioState.Error("No se pudo guardar la foto mejorada.")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Local photo enhancement failed", e)
+                _photoStudioState.value = PhotoStudioState.Error(
+                    e.localizedMessage ?: "Error al mejorar la iluminación y nitidez."
+                )
+            } finally {
+                sourceBitmap?.recycle()
+                resultBitmap?.recycle()
+            }
+        }
+    }
+
+    fun enhancePhotoWithAi(
+        context: Context,
+        sourceUri: Uri?,
+        remoteUrl: String?
+    ) {
+        viewModelScope.launch {
+            _photoStudioState.value = PhotoStudioState.Processing(isAiMode = true)
+            var sourceBitmap: android.graphics.Bitmap? = null
+            var resultBitmap: android.graphics.Bitmap? = null
+            try {
+                sourceBitmap = loadStudioSourceBitmap(context, sourceUri, remoteUrl)
+                if (sourceBitmap == null) {
+                    _photoStudioState.value = PhotoStudioState.Error("No se pudo leer la imagen para el Estudio IA.")
+                    return@launch
+                }
+                resultBitmap = photoStudioProcessor.enhanceWithAiStudio(sourceBitmap)
+                val savedUri = ShareListingHelper.saveBitmapToCacheUri(context, resultBitmap, prefix = "studio_ai")
+                if (savedUri != null) {
+                    _photoStudioState.value = PhotoStudioState.Success(savedUri, usedAi = true)
+                } else {
+                    _photoStudioState.value = PhotoStudioState.Error("No se pudo guardar la foto generada por el Estudio IA.")
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "AI studio timed out", e)
+                _photoStudioState.value = PhotoStudioState.Error("El Estudio IA tardó más de 60s. Intenta nuevamente o usa Mejora rápida.")
+            } catch (e: QuotaExceededException) {
+                Log.e(TAG, "AI studio quota exceeded", e)
+                _photoStudioState.value = PhotoStudioState.Error("Cuota de Estudio IA agotada o requiere plan Blaze. Usa Mejora rápida.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI studio failed", e)
+                _photoStudioState.value = PhotoStudioState.Error(
+                    e.localizedMessage ?: "Error en Estudio IA. Verifica Firebase App Check/Blaze o usa Mejora rápida."
+                )
+            } finally {
+                sourceBitmap?.recycle()
+                resultBitmap?.recycle()
+            }
+        }
+    }
+
+    fun autoEnhanceUrisLocally(
+        context: Context,
+        uris: List<Uri>,
+        whitenBackground: Boolean,
+        onDone: (List<Uri>) -> Unit
+    ) {
+        if (uris.isEmpty()) {
+            onDone(emptyList())
+            return
+        }
+        viewModelScope.launch {
+            val out = mutableListOf<Uri>()
+            for (uri in uris) {
+                var src: android.graphics.Bitmap? = null
+                var res: android.graphics.Bitmap? = null
+                try {
+                    src = ShareListingHelper.decodeUprightBitmapFromUri(context, uri, maxSide = 1200)
+                    if (src != null) {
+                        res = photoStudioProcessor.enhanceLocally(src, whitenBackground)
+                        val saved = ShareListingHelper.saveBitmapToCacheUri(context, res, prefix = "auto_studio")
+                        out.add(saved ?: uri)
+                    } else {
+                        out.add(uri)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    out.add(uri)
+                } finally {
+                    src?.recycle()
+                    res?.recycle()
+                }
+            }
+            onDone(out)
+        }
+    }
+
+    fun resetPhotoStudio() {
+        _photoStudioState.value = PhotoStudioState.Idle
+    }
+
+    private suspend fun loadStudioSourceBitmap(
+        context: Context,
+        sourceUri: Uri?,
+        remoteUrl: String?
+    ): android.graphics.Bitmap? {
+        if (sourceUri != null) {
+            return ShareListingHelper.decodeUprightBitmapFromUri(context, sourceUri, maxSide = 1280)
+        }
+        if (!remoteUrl.isNullOrBlank()) {
+            return photoStudioProcessor.loadBitmapFromUrl(remoteUrl, maxSide = 1280)
+        }
+        return null
     }
 
     fun saveProduct(

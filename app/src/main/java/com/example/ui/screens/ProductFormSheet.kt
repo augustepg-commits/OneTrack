@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Save
@@ -36,8 +37,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +44,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,15 +71,40 @@ import com.example.data.model.ImportedMlProduct
 import com.example.data.model.Product
 import com.example.data.model.ProductDraft
 import com.example.data.model.ProductPhoto
-import com.example.data.model.SaleChannel
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.Base64Image
+import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ProfitEmerald
 import com.example.ui.theme.ProfitEmeraldContainer
 import com.example.ui.theme.SlateBorder
-import com.example.ui.theme.SlateSurfaceVariant
+import com.example.ui.viewmodel.PhotoStudioState
+import kotlinx.coroutines.launch
+
+private sealed interface StudioTarget {
+    val previewModel: Any
+    val sourceUri: Uri?
+    val remoteUrl: String?
+
+    data class LocalUri(val uri: Uri) : StudioTarget {
+        override val previewModel: Any get() = uri
+        override val sourceUri: Uri get() = uri
+        override val remoteUrl: String? get() = null
+    }
+
+    data class RemoteUrl(val url: String) : StudioTarget {
+        override val previewModel: Any get() = url
+        override val sourceUri: Uri? get() = null
+        override val remoteUrl: String get() = url
+    }
+
+    data class ExistingLocal(val photo: ProductPhoto, val cacheUri: Uri) : StudioTarget {
+        override val previewModel: Any get() = cacheUri
+        override val sourceUri: Uri get() = cacheUri
+        override val remoteUrl: String? get() = null
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,7 +114,13 @@ fun ProductFormSheet(
     prefilledFromMl: ImportedMlProduct?,
     prefilledManualUrl: String?,
     prefilledFromAi: AiPrefillPayload? = null,
+    prefilledCroppedPhotoUri: Uri? = null,
+    photoStudioState: PhotoStudioState = PhotoStudioState.Idle,
     isSaving: Boolean,
+    onAutoEnhanceNewPhotos: (uris: List<Uri>, whitenBackground: Boolean, onDone: (List<Uri>) -> Unit) -> Unit = { uris, _, onDone -> onDone(uris) },
+    onEnhancePhotoLocal: (sourceUri: Uri?, remoteUrl: String?, whitenBackground: Boolean) -> Unit = { _, _, _ -> },
+    onEnhancePhotoAi: (sourceUri: Uri?, remoteUrl: String?) -> Unit = { _, _ -> },
+    onResetPhotoStudio: () -> Unit = {},
     onSave: (
         draft: ProductDraft,
         keepLocalPhotoIds: List<String>,
@@ -97,6 +130,7 @@ fun ProductFormSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var title by remember(editingProduct, prefilledFromMl, prefilledFromAi) {
@@ -166,10 +200,13 @@ fun ProductFormSheet(
         mutableStateListOf<ProductPhoto>().apply { addAll(existingLocalPhotos) }
     }
     val removedLocalPhotoIds = remember { mutableStateListOf<String>() }
-    val newPickedUris = remember(prefilledFromAi) {
+    val newPickedUris = remember(prefilledFromAi, prefilledCroppedPhotoUri) {
         mutableStateListOf<Uri>().apply {
             val captured = prefilledFromAi?.capturedPhotoUri
             if (captured != null) add(captured)
+            if (prefilledCroppedPhotoUri != null && prefilledCroppedPhotoUri != captured) {
+                add(prefilledCroppedPhotoUri)
+            }
         }
     }
 
@@ -177,23 +214,40 @@ fun ProductFormSheet(
     var photoUrlInput by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf<String?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var autoEnhanceOnAdd by remember { mutableStateOf(true) }
+    var isAutoEnhancing by remember { mutableStateOf(false) }
+    var activeStudioTarget by remember { mutableStateOf<StudioTarget?>(null) }
+
+    val addIncomingUris: (List<Uri>) -> Unit = { incoming ->
+        val totalLocal = keptLocalPhotos.size + newPickedUris.size
+        val remaining = (6 - totalLocal).coerceAtLeast(0)
+        val trimmed = incoming.take(remaining)
+        if (trimmed.isNotEmpty()) {
+            if (autoEnhanceOnAdd) {
+                isAutoEnhancing = true
+                onAutoEnhanceNewPhotos(trimmed, true) { enhanced ->
+                    newPickedUris.addAll(enhanced)
+                    isAutoEnhancing = false
+                }
+            } else {
+                newPickedUris.addAll(trimmed)
+            }
+        }
+    }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
         val captured = pendingCameraUri
-        val totalLocal = keptLocalPhotos.size + newPickedUris.size
-        if (success && captured != null && totalLocal < 6) {
-            newPickedUris.add(captured)
+        if (success && captured != null) {
+            addIncomingUris(listOf(captured))
         }
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 6)
     ) { uris ->
-        val totalLocal = keptLocalPhotos.size + newPickedUris.size
-        val remaining = (6 - totalLocal).coerceAtLeast(0)
-        newPickedUris.addAll(uris.take(remaining))
+        addIncomingUris(uris)
     }
 
     val parsedCost = costText.replace(",", ".").toDoubleOrNull() ?: 0.0
@@ -260,17 +314,40 @@ fun ProductFormSheet(
             }
 
             // Photos Section
-            Text(
-                text = "Fotos del producto (${remotePhotoUrls.size + keptLocalPhotos.size + newPickedUris.size})",
-                style = MaterialTheme.typography.titleSmall
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Fotos del producto (${remotePhotoUrls.size + keptLocalPhotos.size + newPickedUris.size})",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                if (isAutoEnhancing) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = "Mejorando luz y fondo...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CobaltPrimary
+                        )
+                    }
+                }
+            }
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(remotePhotoUrls) { url ->
                     RemovableThumbBox(
-                        onRemove = { remotePhotoUrls.remove(url) }
+                        onRemove = { remotePhotoUrls.remove(url) },
+                        onOpenStudio = {
+                            onResetPhotoStudio()
+                            activeStudioTarget = StudioTarget.RemoteUrl(url)
+                        }
                     ) {
                         AsyncImage(
                             model = url,
@@ -285,6 +362,15 @@ fun ProductFormSheet(
                         onRemove = {
                             keptLocalPhotos.remove(photo)
                             removedLocalPhotoIds.add(photo.id)
+                        },
+                        onOpenStudio = {
+                            scope.launch {
+                                val tempUri = ShareListingHelper.saveBase64ToCacheUri(context, photo.imageBase64)
+                                if (tempUri != null) {
+                                    onResetPhotoStudio()
+                                    activeStudioTarget = StudioTarget.ExistingLocal(photo, tempUri)
+                                }
+                            }
                         }
                     ) {
                         Base64Image(
@@ -296,7 +382,11 @@ fun ProductFormSheet(
                 }
                 items(newPickedUris) { uri ->
                     RemovableThumbBox(
-                        onRemove = { newPickedUris.remove(uri) }
+                        onRemove = { newPickedUris.remove(uri) },
+                        onOpenStudio = {
+                            onResetPhotoStudio()
+                            activeStudioTarget = StudioTarget.LocalUri(uri)
+                        }
                     ) {
                         AsyncImage(
                             model = uri,
@@ -349,6 +439,43 @@ fun ProductFormSheet(
                     Icon(Icons.Rounded.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("URL", maxLines = 1)
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = CobaltContainer.copy(alpha = 0.28f),
+                border = BorderStroke(1.dp, SlateBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoFixHigh,
+                        contentDescription = null,
+                        tint = CobaltPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Estudio automático al agregar fotos",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Text(
+                            text = "Aumenta nitidez, iluminación y limpia bordes a blanco; toca \"Estudio\" en cada foto para quitar el fondo con IA.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = autoEnhanceOnAdd,
+                        onCheckedChange = { autoEnhanceOnAdd = it },
+                        colors = SwitchDefaults.colors(checkedTrackColor = CobaltPrimary),
+                        modifier = Modifier.testTag("auto_enhance_photos_switch")
+                    )
                 }
             }
 
@@ -594,18 +721,60 @@ fun ProductFormSheet(
             }
         )
     }
+
+    val studioTarget = activeStudioTarget
+    if (studioTarget != null) {
+        PhotoStudioDialog(
+            originalModel = studioTarget.previewModel,
+            studioState = photoStudioState,
+            onEnhanceLocal = { whitenBg ->
+                onEnhancePhotoLocal(studioTarget.sourceUri, studioTarget.remoteUrl, whitenBg)
+            },
+            onEnhanceAi = {
+                onEnhancePhotoAi(studioTarget.sourceUri, studioTarget.remoteUrl)
+            },
+            onApplyEnhanced = { enhancedUri ->
+                when (studioTarget) {
+                    is StudioTarget.LocalUri -> {
+                        val idx = newPickedUris.indexOf(studioTarget.uri)
+                        if (idx >= 0) {
+                            newPickedUris[idx] = enhancedUri
+                        } else {
+                            newPickedUris.add(0, enhancedUri)
+                        }
+                    }
+                    is StudioTarget.RemoteUrl -> {
+                        remotePhotoUrls.remove(studioTarget.url)
+                        newPickedUris.add(0, enhancedUri)
+                    }
+                    is StudioTarget.ExistingLocal -> {
+                        keptLocalPhotos.remove(studioTarget.photo)
+                        removedLocalPhotoIds.add(studioTarget.photo.id)
+                        newPickedUris.add(0, enhancedUri)
+                    }
+                }
+                onResetPhotoStudio()
+                activeStudioTarget = null
+            },
+            onDismiss = {
+                onResetPhotoStudio()
+                activeStudioTarget = null
+            }
+        )
+    }
 }
 
 @Composable
 private fun RemovableThumbBox(
     onRemove: () -> Unit,
+    onOpenStudio: () -> Unit,
     content: @Composable () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(84.dp)
+            .size(96.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(SlateSurfaceVariant)
+            .background(Color.White)
     ) {
         content()
         Surface(
@@ -623,6 +792,31 @@ private fun RemovableThumbBox(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Quitar foto",
                     modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+        Surface(
+            onClick = onOpenStudio,
+            shape = RoundedCornerShape(8.dp),
+            color = CobaltPrimary.copy(alpha = 0.90f),
+            contentColor = Color.White,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoFixHigh,
+                    contentDescription = "Abrir Estudio Fotográfico",
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    text = "Estudio",
+                    style = MaterialTheme.typography.labelSmall
                 )
             }
         }

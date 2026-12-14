@@ -216,23 +216,6 @@ fun AuthScreen(
 
                 Spacer(modifier = Modifier.height(22.dp))
 
-                if (errorMessage != null) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer
-                    ) {
-                        Text(
-                            text = errorMessage!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                }
-
                 Button(
                     onClick = {
                         errorMessage = null
@@ -251,6 +234,7 @@ fun AuthScreen(
                             scope = scope,
                             onAuthCancelled = {
                                 isButtonLoading = false
+                                errorMessage = "No se completó el acceso con Google. Vuelve a intentarlo o continúa en modo local."
                             }
                         )
                     },
@@ -286,6 +270,23 @@ fun AuthScreen(
                         Text(
                             text = "Continuar con Google",
                             style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+
+                if (errorMessage != null) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Text(
+                            text = errorMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 }

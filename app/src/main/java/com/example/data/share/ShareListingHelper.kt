@@ -76,6 +76,81 @@ object ShareListingHelper {
         return FileProvider.getUriForFile(context, authority, photoFile)
     }
 
+    suspend fun saveBitmapToCacheUri(
+        context: Context,
+        bitmap: Bitmap,
+        prefix: String = "studio"
+    ): Uri? = withContext(Dispatchers.IO) {
+        try {
+            val captureDir = File(context.cacheDir, "camera_captures").apply {
+                if (!exists()) mkdirs()
+            }
+            val file = File(captureDir, "${prefix}_${System.currentTimeMillis()}.jpg")
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            val authority = "${context.packageName}.fileprovider"
+            FileProvider.getUriForFile(context, authority, file)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun saveBase64ToCacheUri(
+        context: Context,
+        base64: String
+    ): Uri? = withContext(Dispatchers.IO) {
+        try {
+            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            if (bytes.isEmpty()) return@withContext null
+            val captureDir = File(context.cacheDir, "camera_captures").apply {
+                if (!exists()) mkdirs()
+            }
+            val file = File(captureDir, "local_${System.currentTimeMillis()}.jpg")
+            FileOutputStream(file).use { it.write(bytes) }
+            val authority = "${context.packageName}.fileprovider"
+            FileProvider.getUriForFile(context, authority, file)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun cropNormalizedBoxToUri(
+        context: Context,
+        sourceBitmap: Bitmap,
+        ymin: Int,
+        xmin: Int,
+        ymax: Int,
+        xmax: Int
+    ): Uri? = withContext(Dispatchers.IO) {
+        try {
+            val cy1 = ymin.coerceIn(0, 999)
+            val cx1 = xmin.coerceIn(0, 999)
+            val cy2 = ymax.coerceIn(cy1 + 10, 1000)
+            val cx2 = xmax.coerceIn(cx1 + 10, 1000)
+
+            val w = sourceBitmap.width
+            val h = sourceBitmap.height
+            val left = (cx1 * w / 1000f).toInt().coerceIn(0, (w - 2).coerceAtLeast(0))
+            val top = (cy1 * h / 1000f).toInt().coerceIn(0, (h - 2).coerceAtLeast(0))
+            val right = (cx2 * w / 1000f).toInt().coerceIn(left + 1, w)
+            val bottom = (cy2 * h / 1000f).toInt().coerceIn(top + 1, h)
+            val cropW = (right - left).coerceAtLeast(1)
+            val cropH = (bottom - top).coerceAtLeast(1)
+
+            if (cropW < 40 || cropH < 40) return@withContext null
+
+            val cropped = Bitmap.createBitmap(sourceBitmap, left, top, cropW, cropH)
+            try {
+                saveBitmapToCacheUri(context, cropped, prefix = "ml_crop")
+            } finally {
+                if (cropped !== sourceBitmap) cropped.recycle()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun decodeUprightBitmapFromUri(
         context: Context,
         uri: Uri,

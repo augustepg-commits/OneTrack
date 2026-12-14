@@ -23,6 +23,20 @@ class RepuestoLogicTest {
     }
 
     @Test
+    fun normalizeUrl_handlesMeliLaAndShareText() {
+        val importer = MercadoLibreImporter()
+        assertEquals(
+            "https://meli.la/2xAbCdE",
+            importer.normalizeUrl("Mira este repuesto en Mercado Libre https://meli.la/2xAbCdE.")
+        )
+        assertEquals(
+            "https://articulo.mercadolibre.com.ve/MLV-789456123-bujia-_JM",
+            importer.normalizeUrl("articulo.mercadolibre.com.ve/MLV-789456123-bujia-_JM")
+        )
+        assertNull(importer.normalizeUrl("https://google.com/search?q=bujia"))
+    }
+
+    @Test
     fun productProfitAndStockHelpers_computeCorrectly() {
         val p = Product(
             id = "p1",

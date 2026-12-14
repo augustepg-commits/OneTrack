@@ -49,8 +49,13 @@ class MercadoLibreImporter {
                 )
             }
 
-            // 2. Try Mercado Libre Public API first
-            val apiResult = fetchFromPublicApi(mlItemId, resolvedUrl)
+            // 2. Try Mercado Libre Public API first (item or catalog product)
+            val isCatalogUrl = resolvedUrl.contains("/p/", ignoreCase = true)
+            val apiResult = if (isCatalogUrl) {
+                fetchCatalogProductFromApi(mlItemId, resolvedUrl) ?: fetchFromPublicApi(mlItemId, resolvedUrl)
+            } else {
+                fetchFromPublicApi(mlItemId, resolvedUrl) ?: fetchCatalogProductFromApi(mlItemId, resolvedUrl)
+            }
             if (apiResult != null) {
                 return@withContext Result.success(apiResult)
             }
@@ -65,7 +70,9 @@ class MercadoLibreImporter {
             }
 
             Result.failure(
-                IllegalStateException("Mercado Libre bloqueó temporalmente la lectura automática. Puedes completar los datos manualmente con el ID $mlItemId.")
+                IllegalStateException(
+                    "Mercado Libre bloqueó la lectura automática del enlace ($mlItemId). Usa \"Importar con captura de pantalla (IA)\" o completa los datos manualmente."
+                )
             )
         } catch (e: Exception) {
             Result.failure(
@@ -74,16 +81,21 @@ class MercadoLibreImporter {
         }
     }
 
-    private fun normalizeUrl(raw: String): String? {
+    internal fun normalizeUrl(raw: String): String? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
         val urlMatch = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(trimmed)?.value ?: trimmed
-        val withScheme = if (urlMatch.startsWith("http://", true) || urlMatch.startsWith("https://", true)) {
-            urlMatch.replaceFirst("http://", "https://", ignoreCase = true)
+        val cleanEnd = urlMatch.trimEnd('.', ',', ';', ')', ']', '"', '\'')
+        val withScheme = if (cleanEnd.startsWith("http://", true) || cleanEnd.startsWith("https://", true)) {
+            cleanEnd.replaceFirst("http://", "https://", ignoreCase = true)
         } else {
-            "https://$urlMatch"
+            "https://$cleanEnd"
         }
-        if (!withScheme.contains("mercadolibre", ignoreCase = true) && !withScheme.contains("mlv", ignoreCase = true)) {
+        val lower = withScheme.lowercase(Locale.ROOT)
+        if (!lower.contains("mercadolibre") &&
+            !lower.contains("meli.la") &&
+            !lower.contains("mlv")
+        ) {
             return null
         }
         return withScheme
@@ -182,6 +194,67 @@ class MercadoLibreImporter {
             sku = sku,
             vehicleCompatibility = compatibility,
             stock = availableQty,
+            photoUrls = photos
+        )
+    }
+
+    private fun fetchCatalogProductFromApi(catalogId: String, originalUrl: String): ImportedMlProduct? {
+        val req = Request.Builder()
+            .url("https://api.mercadolibre.com/products/$catalogId")
+            .header("Accept", "application/json")
+            .header("User-Agent", "RepuestoTrack-Android/1.0")
+            .build()
+
+        val json = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val body = resp.body?.string() ?: return null
+            JSONObject(body)
+        }
+
+        val title = json.optString("name", "").trim()
+        if (title.isEmpty()) return null
+
+        val photos = mutableListOf<String>()
+        val pics = json.optJSONArray("pictures") ?: JSONArray()
+        for (i in 0 until pics.length()) {
+            val pic = pics.optJSONObject(i) ?: continue
+            val url = pic.optString("url", "").replaceFirst("http://", "https://")
+            if (url.isNotBlank() && url !in photos) photos.add(url)
+            if (photos.size >= 8) break
+        }
+
+        val buyBox = json.optJSONObject("buy_box_winner")
+        val rawPrice = buyBox?.optDouble("price", -1.0) ?: -1.0
+        val currency = buyBox?.optString("currency_id", "USD") ?: "USD"
+        val salePriceUsd = if (currency.equals("USD", true) && rawPrice > 0.0) rawPrice else null
+        val currencyNote = if (!currency.equals("USD", true) && rawPrice > 0.0) {
+            "Precio de catálogo detectado en $currency ($rawPrice). Ajusta en USD."
+        } else null
+
+        val shortDesc = json.optJSONObject("short_description")?.optString("content", "")?.trim().orEmpty()
+        var brand = ""
+        var partNumber = ""
+        val attrs = json.optJSONArray("attributes") ?: JSONArray()
+        for (i in 0 until attrs.length()) {
+            val attr = attrs.optJSONObject(i) ?: continue
+            val valName = attr.optString("value_name", "").trim()
+            if (valName.isBlank()) continue
+            when (attr.optString("id", "")) {
+                "BRAND" -> brand = valName
+                "PART_NUMBER", "OEM" -> if (partNumber.isBlank()) partNumber = valName
+            }
+        }
+
+        return ImportedMlProduct(
+            mlItemId = catalogId,
+            mlUrl = json.optString("permalink", "").ifBlank { originalUrl },
+            title = title,
+            description = shortDesc,
+            salePriceUsd = salePriceUsd,
+            currencyNote = currencyNote,
+            sku = partNumber.ifBlank { catalogId },
+            vehicleCompatibility = brand,
+            stock = 1L,
             photoUrls = photos
         )
     }

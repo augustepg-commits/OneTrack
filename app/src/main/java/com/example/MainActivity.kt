@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Activity
 import android.content.Context
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -38,6 +39,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -119,9 +121,10 @@ fun RepuestoTrackRoot(auth: FirebaseAuth = Firebase.auth) {
     var isLocalMode by remember {
         mutableStateOf(prefs.getBoolean(KEY_LOCAL_MODE, false))
     }
+    var authVersion by remember { mutableIntStateOf(0) }
 
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val user = currentUser
+    val user = currentUser ?: if (authVersion > 0) auth.currentUser else null
 
     DisposableEffect(view, showSplash) {
         val window = (view.context as? Activity)?.window
@@ -172,6 +175,7 @@ fun RepuestoTrackRoot(auth: FirebaseAuth = Firebase.auth) {
         } else {
             AuthScreen(
                 onAuthSuccess = {
+                    authVersion++
                     isLocalMode = false
                     prefs.edit().putBoolean(KEY_LOCAL_MODE, false).apply()
                 },
@@ -243,6 +247,7 @@ private fun AuthenticatedRepuestoApp(
     val localPhotosByProduct by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
     val importState by inventoryViewModel.importState.collectAsStateWithLifecycle()
     val aiScanState by inventoryViewModel.aiScanState.collectAsStateWithLifecycle()
+    val photoStudioState by inventoryViewModel.photoStudioState.collectAsStateWithLifecycle()
     val isSaving by inventoryViewModel.isSaving.collectAsStateWithLifecycle()
     val isSharing by inventoryViewModel.isSharing.collectAsStateWithLifecycle()
 
@@ -275,6 +280,7 @@ private fun AuthenticatedRepuestoApp(
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var prefilledFromMl by remember { mutableStateOf<ImportedMlProduct?>(null) }
     var prefilledFromAi by remember { mutableStateOf<AiPrefillPayload?>(null) }
+    var prefilledCroppedPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var prefilledManualUrl by remember { mutableStateOf<String?>(null) }
     var sellingProduct by remember { mutableStateOf<Product?>(null) }
 
@@ -301,6 +307,7 @@ private fun AuthenticatedRepuestoApp(
                 editingProduct = selectedProduct
                 prefilledFromMl = null
                 prefilledFromAi = null
+                prefilledCroppedPhotoUri = null
                 prefilledManualUrl = null
                 showProductFormSheet = true
             },
@@ -435,6 +442,7 @@ private fun AuthenticatedRepuestoApp(
                                     editingProduct = null
                                     prefilledFromMl = null
                                     prefilledFromAi = null
+                                    prefilledCroppedPhotoUri = null
                                     prefilledManualUrl = null
                                     showProductFormSheet = true
                                 },
@@ -473,6 +481,7 @@ private fun AuthenticatedRepuestoApp(
                 editingProduct = null
                 prefilledFromMl = null
                 prefilledManualUrl = null
+                prefilledCroppedPhotoUri = null
                 prefilledFromAi = payload
                 showProductFormSheet = true
             },
@@ -487,12 +496,16 @@ private fun AuthenticatedRepuestoApp(
         ImportMlSheet(
             importState = importState,
             onImportClick = inventoryViewModel::importFromMercadoLibre,
-            onImportedReady = { imported ->
+            onImportScreenshot = { uri ->
+                inventoryViewModel.importFromScreenshot(context, uri)
+            },
+            onImportedReady = { imported, croppedUri ->
                 showImportMlSheet = false
                 inventoryViewModel.resetImportState()
                 editingProduct = null
                 prefilledFromAi = null
                 prefilledFromMl = imported
+                prefilledCroppedPhotoUri = croppedUri
                 prefilledManualUrl = null
                 showProductFormSheet = true
             },
@@ -502,6 +515,7 @@ private fun AuthenticatedRepuestoApp(
                 editingProduct = null
                 prefilledFromAi = null
                 prefilledFromMl = null
+                prefilledCroppedPhotoUri = null
                 prefilledManualUrl = rawUrl
                 showProductFormSheet = true
             },
@@ -525,7 +539,19 @@ private fun AuthenticatedRepuestoApp(
             prefilledFromMl = prefilledFromMl,
             prefilledManualUrl = prefilledManualUrl,
             prefilledFromAi = prefilledFromAi,
+            prefilledCroppedPhotoUri = prefilledCroppedPhotoUri,
+            photoStudioState = photoStudioState,
             isSaving = isSaving,
+            onAutoEnhanceNewPhotos = { uris, whitenBg, onDone ->
+                inventoryViewModel.autoEnhanceUrisLocally(context, uris, whitenBg, onDone)
+            },
+            onEnhancePhotoLocal = { sourceUri, remoteUrl, whitenBg ->
+                inventoryViewModel.enhancePhotoLocally(context, sourceUri, remoteUrl, whitenBg)
+            },
+            onEnhancePhotoAi = { sourceUri, remoteUrl ->
+                inventoryViewModel.enhancePhotoWithAi(context, sourceUri, remoteUrl)
+            },
+            onResetPhotoStudio = inventoryViewModel::resetPhotoStudio,
             onSave = { draft, keepIds, newUris, removedIds ->
                 inventoryViewModel.saveProduct(
                     context = context,
@@ -539,6 +565,7 @@ private fun AuthenticatedRepuestoApp(
                     editingProduct = null
                     prefilledFromMl = null
                     prefilledFromAi = null
+                    prefilledCroppedPhotoUri = null
                     prefilledManualUrl = null
                 }
             },
@@ -547,6 +574,7 @@ private fun AuthenticatedRepuestoApp(
                 editingProduct = null
                 prefilledFromMl = null
                 prefilledFromAi = null
+                prefilledCroppedPhotoUri = null
                 prefilledManualUrl = null
             }
         )

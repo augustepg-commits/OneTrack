@@ -3,6 +3,7 @@ package com.example.data.ai
 import android.graphics.Bitmap
 import android.util.Log
 import com.example.data.model.AiLabelSuggestion
+import com.example.data.model.ImportedMlProduct
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -20,6 +21,14 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+
+data class ScreenshotListingProposal(
+    val imported: ImportedMlProduct,
+    val photoYMin: Int?,
+    val photoXMin: Int?,
+    val photoYMax: Int?,
+    val photoXMax: Int?
+)
 
 class PartLabelAiAnalyzer {
 
@@ -148,11 +157,145 @@ class PartLabelAiAnalyzer {
         }
     }
 
+    private val screenshotSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(
+                description = "Título completo del repuesto o artículo mostrado en la captura de pantalla."
+            ),
+            "salePriceUsd" to Schema.double(
+                description = "Precio en dólares USD mostrado en la publicación; 0 si solo aparece en Bolívares o no es visible."
+            ),
+            "currencyNote" to Schema.string(
+                description = "Si el precio estaba en Bs/VES u otra moneda o hay varios precios, nota explicativa breve; vacío si está en USD."
+            ),
+            "sku" to Schema.string(
+                description = "Código de parte, SKU o ID MLV visible en la captura; vacío si no aparece."
+            ),
+            "vehicleCompatibility" to Schema.string(
+                description = "Marca o vehículo compatible visible en el título o ficha."
+            ),
+            "description" to Schema.string(
+                description = "Descripción comercial clara armada con la información visible en la captura."
+            ),
+            "photoYMin" to Schema.integer(
+                description = "Coordenada normalizada 0..1000 del borde superior de la foto principal del producto dentro de la captura."
+            ),
+            "photoXMin" to Schema.integer(
+                description = "Coordenada normalizada 0..1000 del borde izquierdo de la foto principal del producto dentro de la captura."
+            ),
+            "photoYMax" to Schema.integer(
+                description = "Coordenada normalizada 0..1000 del borde inferior de la foto principal del producto dentro de la captura."
+            ),
+            "photoXMax" to Schema.integer(
+                description = "Coordenada normalizada 0..1000 del borde derecho de la foto principal del producto dentro de la captura."
+            )
+        ),
+        optionalProperties = listOf(
+            "currencyNote",
+            "sku",
+            "vehicleCompatibility",
+            "photoYMin",
+            "photoXMin",
+            "photoYMax",
+            "photoXMax"
+        )
+    )
+
+    private fun buildScreenshotModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            systemInstruction = systemPrompt,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = screenshotSchema
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            }
+        )
+
+    private val primaryScreenshotModel by lazy {
+        buildScreenshotModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackScreenshotModel by lazy {
+        buildScreenshotModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
+    }
+
+    suspend fun analyzeListingScreenshot(bitmap: Bitmap): ScreenshotListingProposal {
+        val scaledBitmap = scaleBitmapForVision(bitmap, maxSide = 1440)
+        try {
+            val jsonString = runWithFallback(
+                primary = primaryScreenshotModel,
+                fallback = fallbackScreenshotModel
+            ) { model ->
+                val prompt = content {
+                    image(scaledBitmap)
+                    text(
+                        "Analiza esta captura de pantalla de una publicación de venta de repuestos (por ejemplo Mercado Libre Venezuela o Marketplace). " +
+                            "Extrae exactamente el título del producto, el precio en dólares USD (si está en Bolívares pon salePriceUsd=0 e indícalo en currencyNote), " +
+                            "código/SKU o marca si es visible, una descripción útil para clientes, " +
+                            "y las coordenadas normalizadas 0..1000 (photoYMin, photoXMin, photoYMax, photoXMax) que enmarcan la fotografía principal del producto en la captura."
+                    )
+                }
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                    }
+                }
+                buffer.toString()
+            }
+
+            if (jsonString.isBlank()) {
+                throw IllegalStateException("La IA no pudo leer los datos de la captura. Intenta con una captura más clara.")
+            }
+
+            val json = JSONObject(jsonString)
+            val title = json.optString("title", "").trim()
+                .ifBlank { "Repuesto importado de captura" }
+            val priceUsd = json.optDouble("salePriceUsd", 0.0).let { if (it > 0.0) it else null }
+            val currencyNote = json.optString("currencyNote", "").trim().takeIf { it.isNotBlank() }
+
+            val yMin = if (json.has("photoYMin") && !json.isNull("photoYMin")) json.optInt("photoYMin") else null
+            val xMin = if (json.has("photoXMin") && !json.isNull("photoXMin")) json.optInt("photoXMin") else null
+            val yMax = if (json.has("photoYMax") && !json.isNull("photoYMax")) json.optInt("photoYMax") else null
+            val xMax = if (json.has("photoXMax") && !json.isNull("photoXMax")) json.optInt("photoXMax") else null
+
+            return ScreenshotListingProposal(
+                imported = ImportedMlProduct(
+                    mlItemId = "",
+                    mlUrl = "",
+                    title = title,
+                    description = json.optString("description", "").trim(),
+                    salePriceUsd = priceUsd,
+                    currencyNote = currencyNote,
+                    sku = json.optString("sku", "").trim(),
+                    vehicleCompatibility = json.optString("vehicleCompatibility", "").trim(),
+                    stock = 1L,
+                    photoUrls = emptyList()
+                ),
+                photoYMin = yMin,
+                photoXMin = xMin,
+                photoYMax = yMax,
+                photoXMax = xMax
+            )
+        } finally {
+            if (scaledBitmap !== bitmap) {
+                scaledBitmap.recycle()
+            }
+        }
+    }
+
     private suspend fun <T> runWithFallback(
+        primary: GenerativeModel = primaryModel,
+        fallback: GenerativeModel = fallbackModel,
         block: suspend (GenerativeModel) -> T
     ): T {
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Primary AI model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
@@ -164,7 +307,7 @@ class PartLabelAiAnalyzer {
             }
             Log.w(TAG, "Primary AI model hit transient error; falling back", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {

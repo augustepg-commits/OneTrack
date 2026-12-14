@@ -9,6 +9,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -22,12 +24,14 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -78,7 +82,9 @@ fun attemptAutoSignIn(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                withTimeout(20_000L) {
+                    Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                }
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -119,16 +125,53 @@ fun onGoogleSignInClicked(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                val result = withTimeout(20_000L) {
+                    Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                }
+                if (result.user != null) {
+                    Log.d("Auth", "Google Sign-In succeeded for uid=${result.user?.uid}")
+                    onAuthSuccess()
+                } else {
+                    onAuthError("Google autenticó la cuenta, pero Firebase no devolvió sesión activa.")
+                }
             } else {
-                onAuthError("Tipo de credencial inesperado.")
+                onAuthError("Tipo de credencial inesperado al iniciar sesión con Google.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val detail = e.errorMessage?.toString().orEmpty()
+            Log.w("Auth", "Google Sign-In cancelled/rejected: $detail", e)
+            val lower = detail.lowercase()
+            val isConfigOrPlayError = lower.contains("developer") ||
+                lower.contains("caller") ||
+                lower.contains("whitelisted") ||
+                lower.contains("reauth") ||
+                lower.contains("28444") ||
+                lower.contains("10:") ||
+                lower.contains("16:")
+            if (isConfigOrPlayError) {
+                onAuthError(
+                    "Google Play Services rechazó la sesión (verifica que el APK use el mismo debug.keystore registrado en Firebase). Detalle: $detail"
+                )
+            } else {
+                onAuthCancelled()
+            }
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google credentials available: ${e.message}", e)
+            onAuthError(
+                "No se encontraron cuentas de Google disponibles o autorizadas en este teléfono (${e.errorMessage ?: "verifica Google Play Services"})."
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e("Auth", "Firebase signInWithCredential timed out", e)
+            onAuthError("La conexión con Firebase Auth tardó demasiado. Verifica tu internet e intenta de nuevo.")
         } catch (e: CancellationException) {
             throw e
+        } catch (e: GetCredentialException) {
+            Log.e("Auth", "Credential Manager error: ${e.type} - ${e.errorMessage}", e)
+            onAuthError(
+                e.errorMessage?.toString()?.takeIf { it.isNotBlank() }
+                    ?: e.localizedMessage
+                    ?: "Error al obtener credencial de Google."
+            )
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
             onAuthError(e.localizedMessage ?: "No se pudo iniciar sesión con Google.")

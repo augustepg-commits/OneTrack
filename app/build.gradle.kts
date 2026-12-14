@@ -16,8 +16,10 @@ android {
     applicationId = "com.aistudio.repuestotrack.vkrmtq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val propVersionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull()
+    val propVersionName = providers.gradleProperty("appVersionName").orNull?.takeIf { it.isNotBlank() }
+    versionCode = propVersionCode ?: 2
+    versionName = propVersionName ?: "1.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
