@@ -47,9 +47,52 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            python3 - <<'PY'
+          import base64, json, os, re
+
+          raw = os.environ["GOOGLE_SERVICES_JSON"].strip().lstrip("\ufeff")
+          # Strip markdown code fences if accidentally copied
+          raw = re.sub(r"^```(?:json)?\s*", "", raw)
+          raw = re.sub(r"\s*```$", "", raw).strip()
+          # Normalize curly quotes and non-breaking spaces from mobile copy-paste
+          raw = (raw.replace("\u201c", '"').replace("\u201d", '"')
+                    .replace("\u2018", "'").replace("\u2019", "'")
+                    .replace("\u00a0", " "))
+
+          candidates = [raw]
+          first_brace = raw.find("{")
+          last_brace = raw.rfind("}")
+          if first_brace != -1 and last_brace > first_brace:
+              candidates.append(raw[first_brace:last_brace + 1])
+          if not raw.startswith("{"):
+              candidates.append("{\n" + raw.rstrip(",") + "\n}")
+              try:
+                  decoded = base64.b64decode(re.sub(r"\s+", "", raw), validate=True).decode("utf-8")
+                  candidates.append(decoded)
+              except Exception:
+                  pass
+
+          parsed = None
+          last_err = None
+          for cand in candidates:
+              try:
+                  obj = json.loads(cand)
+                  if isinstance(obj, dict) and ("project_info" in obj or "client" in obj):
+                      parsed = obj
+                      break
+              except Exception as e:
+                  last_err = e
+
+          if parsed is None:
+              msg = str(last_err) if last_err else "Faltan los campos project_info o client."
+              print(f"::error::El secreto GOOGLE_SERVICES_JSON tiene JSON invalido ({msg}). Verifica que hayas copiado el archivo google-services.json completo desde '{{' hasta '}}'.")
+              raise SystemExit(1)
+
+          with open("app/google-services.json", "w", encoding="utf-8") as f:
+              json.dump(parsed, f, indent=2)
+          print("app/google-services.json validado y restaurado desde GitHub Secrets.")
+          PY
             rm -f app/src/google-services.json
-            echo "app/google-services.json restaurado desde GitHub Secrets."
           elif [ -f app/google-services.json ] || [ -f app/src/google-services.json ]; then
             echo "google-services.json encontrado en el repositorio."
           else
