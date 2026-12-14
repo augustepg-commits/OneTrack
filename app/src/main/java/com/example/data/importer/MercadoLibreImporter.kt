@@ -4,25 +4,53 @@ import com.example.data.model.ImportedMlProduct
 import com.example.data.model.MlMarketLookupResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
+class MlBrowserInteractionRequiredException(
+    val url: String,
+    message: String
+) : IllegalStateException(message)
+
 class MercadoLibreImporter {
 
+    private val cookieStore = ConcurrentHashMap<String, List<Cookie>>()
+
+    private val cookieJar = object : CookieJar {
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            val existing = cookieStore[url.host].orEmpty()
+                .filter { prev -> cookies.none { it.name == prev.name } }
+            cookieStore[url.host] = existing + cookies
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            val now = System.currentTimeMillis()
+            return cookieStore[url.host].orEmpty().filter { it.expiresAt >= now }
+        }
+    }
+
     private val client = OkHttpClient.Builder()
+        .cookieJar(cookieJar)
         .followRedirects(true)
         .followSslRedirects(true)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    suspend fun importFromUrl(rawInputUrl: String): Result<ImportedMlProduct> = withContext(Dispatchers.IO) {
+    suspend fun importFromUrl(
+        rawInputUrl: String,
+        webPageExtractor: (suspend (String) -> MlWebViewOutcome)? = null
+    ): Result<ImportedMlProduct> = withContext(Dispatchers.IO) {
         try {
             val normalizedUrl = normalizeUrl(rawInputUrl)
                 ?: return@withContext Result.failure(
@@ -35,7 +63,7 @@ class MercadoLibreImporter {
 
             var htmlCache: String? = null
             if (mlItemId == null || resolvedUrl.contains("meli.la", ignoreCase = true)) {
-                val htmlResponse = fetchHtmlWithFinalUrl(normalizedUrl)
+                val htmlResponse = runCatching { fetchHtmlWithFinalUrl(normalizedUrl) }.getOrNull()
                 if (htmlResponse != null) {
                     resolvedUrl = htmlResponse.first
                     htmlCache = htmlResponse.second
@@ -45,7 +73,7 @@ class MercadoLibreImporter {
                     if (!resolvedUrl.contains("mercadolibre.com", ignoreCase = true)) {
                         val embeddedTarget = extractRedirectTargetFromHtml(htmlCache)
                         if (embeddedTarget != null) {
-                            val secondHop = fetchHtmlWithFinalUrl(embeddedTarget)
+                            val secondHop = runCatching { fetchHtmlWithFinalUrl(embeddedTarget) }.getOrNull()
                             if (secondHop != null) {
                                 resolvedUrl = secondHop.first
                                 htmlCache = secondHop.second
@@ -59,41 +87,61 @@ class MercadoLibreImporter {
                 }
             }
 
-            if (mlItemId == null) {
-                return@withContext Result.failure(
-                    IllegalArgumentException(
-                        "No se pudo leer el código MLV desde ese enlace. Mercado Libre protege enlaces cortos (meli.la); usa \"Importar desde captura de pantalla (IA)\" justo abajo."
-                    )
-                )
-            }
+            // 2. Try Mercado Libre Public API first (when MLV ID is known)
+            if (mlItemId != null) {
+                val isCatalogUrl = resolvedUrl.contains("/p/", ignoreCase = true)
+                val apiResult = runCatching {
+                    if (isCatalogUrl) {
+                        fetchCatalogProductFromApi(mlItemId, resolvedUrl) ?: fetchFromPublicApi(mlItemId, resolvedUrl)
+                    } else {
+                        fetchFromPublicApi(mlItemId, resolvedUrl) ?: fetchCatalogProductFromApi(mlItemId, resolvedUrl)
+                    }
+                }.getOrNull()
+                if (apiResult != null) {
+                    return@withContext Result.success(apiResult)
+                }
 
-            // 2. Try Mercado Libre Public API first (item or catalog product)
-            val isCatalogUrl = resolvedUrl.contains("/p/", ignoreCase = true)
-            val apiResult = if (isCatalogUrl) {
-                fetchCatalogProductFromApi(mlItemId, resolvedUrl) ?: fetchFromPublicApi(mlItemId, resolvedUrl)
-            } else {
-                fetchFromPublicApi(mlItemId, resolvedUrl) ?: fetchCatalogProductFromApi(mlItemId, resolvedUrl)
-            }
-            if (apiResult != null) {
-                return@withContext Result.success(apiResult)
-            }
-
-            // 3. Fallback: Parse JSON-LD / Preloaded State / OpenGraph from page HTML
-            val html = if (htmlCache != null && resolvedUrl.contains("mercadolibre.com", ignoreCase = true)) {
-                htmlCache
-            } else {
-                fetchHtmlWithFinalUrl(resolvedUrl)?.second
-            }
-            if (!html.isNullOrBlank()) {
-                val parsedHtml = parseFromHtml(mlItemId, resolvedUrl, html)
-                if (parsedHtml != null) {
-                    return@withContext Result.success(parsedHtml)
+                // 3. Fallback: Parse JSON-LD / Preloaded State / OpenGraph from page HTML
+                val html = if (htmlCache != null && resolvedUrl.contains("mercadolibre.com", ignoreCase = true)) {
+                    htmlCache
+                } else {
+                    runCatching { fetchHtmlWithFinalUrl(resolvedUrl)?.second }.getOrNull()
+                }
+                if (!html.isNullOrBlank()) {
+                    val parsedHtml = parseFromHtml(mlItemId, resolvedUrl, html)
+                    if (parsedHtml != null) {
+                        return@withContext Result.success(parsedHtml)
+                    }
                 }
             }
 
+            // 4. Chromium WebView automatic extraction (bypasses WAF JS challenges & handles meli.la redirects)
+            if (webPageExtractor != null) {
+                val webTarget = if (resolvedUrl.contains("mercadolibre.com", ignoreCase = true)) {
+                    resolvedUrl
+                } else {
+                    normalizedUrl
+                }
+                when (val webOutcome = webPageExtractor(webTarget)) {
+                    is MlWebViewOutcome.Success -> return@withContext Result.success(webOutcome.imported)
+                    is MlWebViewOutcome.NeedsInteraction -> {
+                        return@withContext Result.failure(
+                            MlBrowserInteractionRequiredException(
+                                url = webOutcome.resolvedUrl.ifBlank { webTarget },
+                                message = webOutcome.message
+                            )
+                        )
+                    }
+                    is MlWebViewOutcome.Failed -> {
+                        // Fall through to descriptive fallback failure below
+                    }
+                }
+            }
+
+            val label = mlItemId ?: "el enlace"
             Result.failure(
                 IllegalStateException(
-                    "Mercado Libre bloqueó la lectura automática de $mlItemId. Toca \"Importar desde captura de pantalla (IA)\" para extraer título, precio USD y foto automáticamente."
+                    "Mercado Libre pidió verificación adicional para $label. Toca \"Abrir navegador interno\" o \"Usar captura de pantalla (IA)\"."
                 )
             )
         } catch (e: Exception) {
@@ -332,7 +380,7 @@ class MercadoLibreImporter {
         var brand = ""
         val photos = mutableListOf<String>()
 
-        // 1. JSON-LD extraction
+        // 1. JSON-LD extraction (supports root object, @graph, or JSONArray)
         val ldPattern = Pattern.compile(
             "<script[^>]*type=[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>",
             Pattern.DOTALL or Pattern.CASE_INSENSITIVE
@@ -341,33 +389,51 @@ class MercadoLibreImporter {
         while (ldMatcher.find()) {
             val rawJson = ldMatcher.group(1)?.trim() ?: continue
             try {
-                val obj = JSONObject(rawJson)
-                if (obj.optString("@type").equals("Product", true)) {
-                    if (title.isBlank()) title = obj.optString("name", "").trim()
-                    if (description.isBlank()) description = obj.optString("description", "").trim()
-                    val objSku = obj.optString("sku", "").trim()
-                    if (objSku.isNotBlank()) sku = objSku
-                    val brandObj = obj.optJSONObject("brand")
-                    if (brandObj != null) brand = brandObj.optString("name", "").trim()
+                val candidates = mutableListOf<JSONObject>()
+                if (rawJson.startsWith("[")) {
+                    val arr = JSONArray(rawJson)
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { candidates.add(it) }
+                    }
+                } else {
+                    val root = JSONObject(rawJson)
+                    val graph = root.optJSONArray("@graph")
+                    if (graph != null) {
+                        for (i in 0 until graph.length()) {
+                            graph.optJSONObject(i)?.let { candidates.add(it) }
+                        }
+                    } else {
+                        candidates.add(root)
+                    }
+                }
+                for (obj in candidates) {
+                    if (obj.optString("@type").equals("Product", true)) {
+                        if (title.isBlank()) title = obj.optString("name", "").trim()
+                        if (description.isBlank()) description = obj.optString("description", "").trim()
+                        val objSku = obj.optString("sku", "").trim()
+                        if (objSku.isNotBlank()) sku = objSku
+                        val brandObj = obj.optJSONObject("brand")
+                        if (brandObj != null) brand = brandObj.optString("name", "").trim()
 
-                    val offers = obj.optJSONObject("offers")
-                    if (offers != null) {
-                        val currency = offers.optString("priceCurrency", "")
-                        val price = offers.optDouble("price", -1.0)
-                        if (price > 0.0) {
-                            if (currency.equals("USD", true) || currency.isBlank()) {
-                                salePriceUsd = price
-                            } else {
-                                currencyNote = "Precio detectado en $currency ($price). Ajusta en USD."
+                        val offers = obj.optJSONObject("offers") ?: obj.optJSONArray("offers")?.optJSONObject(0)
+                        if (offers != null) {
+                            val currency = offers.optString("priceCurrency", "")
+                            val price = offers.optDouble("price", -1.0)
+                            if (price > 0.0) {
+                                if (currency.equals("USD", true) || currency.isBlank()) {
+                                    salePriceUsd = price
+                                } else {
+                                    currencyNote = "Precio detectado en $currency ($price). Ajusta en USD."
+                                }
                             }
                         }
-                    }
 
-                    when (val imgVal = obj.opt("image")) {
-                        is String -> addPhotoIfValid(photos, imgVal)
-                        is JSONArray -> {
-                            for (i in 0 until imgVal.length()) {
-                                addPhotoIfValid(photos, imgVal.optString(i, ""))
+                        when (val imgVal = obj.opt("image")) {
+                            is String -> addPhotoIfValid(photos, imgVal)
+                            is JSONArray -> {
+                                for (i in 0 until imgVal.length()) {
+                                    addPhotoIfValid(photos, imgVal.optString(i, ""))
+                                }
                             }
                         }
                     }

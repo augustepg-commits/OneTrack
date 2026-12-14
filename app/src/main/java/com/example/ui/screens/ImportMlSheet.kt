@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material3.Button
@@ -69,6 +71,9 @@ fun ImportMlSheet(
     onImportScreenshot: (Uri) -> Unit,
     onImportedReady: (ImportedMlProduct, Uri?) -> Unit,
     onCreateManualWithUrl: (String) -> Unit,
+    onBrowserExtracted: (ImportedMlProduct) -> Unit = {},
+    onBrowserCaptureBitmapWithAi: (Bitmap) -> Unit = {},
+    onResetImportState: () -> Unit = {},
     maskedGeminiKey: String? = null,
     onOpenGeminiKeySetup: () -> Unit = {},
     onDismiss: () -> Unit
@@ -76,6 +81,7 @@ fun ImportMlSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var urlInput by remember { mutableStateOf("") }
+    var manualBrowserUrl by remember { mutableStateOf<String?>(null) }
 
     val screenshotLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -251,6 +257,24 @@ fun ImportMlSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
+                        val browserTarget = importState.fallbackUrl
+                            ?: urlInput.trim().takeIf { it.contains("mercadolibre", true) || it.contains("meli.la", true) }
+                        if (browserTarget != null) {
+                            Button(
+                                onClick = { manualBrowserUrl = browserTarget },
+                                enabled = !isLoading,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MercadoAmber,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Abrir enlace en navegador interno")
+                            }
+                        }
                         Button(
                             onClick = {
                                 screenshotLauncher.launch(
@@ -308,6 +332,27 @@ fun ImportMlSheet(
 
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    val activeBrowserUrl = (importState as? MlImportState.Challenge)?.url ?: manualBrowserUrl
+    if (activeBrowserUrl != null) {
+        MlBrowserDialog(
+            initialUrl = activeBrowserUrl,
+            onExtracted = { imported ->
+                manualBrowserUrl = null
+                onBrowserExtracted(imported)
+            },
+            onCaptureBitmapWithAi = { bmp ->
+                manualBrowserUrl = null
+                onBrowserCaptureBitmapWithAi(bmp)
+            },
+            onDismiss = {
+                manualBrowserUrl = null
+                if (importState is MlImportState.Challenge) {
+                    onResetImportState()
+                }
+            }
+        )
     }
 }
 

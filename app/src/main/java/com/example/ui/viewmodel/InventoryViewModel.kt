@@ -11,6 +11,9 @@ import com.example.data.ai.PartLabelAiAnalyzer
 import com.example.data.ai.PhotoStudioProcessor
 import com.example.data.ai.UserGeminiKeyStore
 import com.example.data.importer.MercadoLibreImporter
+import com.example.data.importer.MlBrowserInteractionRequiredException
+import com.example.data.importer.MlWebViewExtractor
+import com.example.data.importer.MlWebViewOutcome
 import com.example.data.model.AiLabelSuggestion
 import com.example.data.model.ImportedMlProduct
 import com.example.data.model.Product
@@ -57,7 +60,8 @@ sealed interface MlImportState {
     data object Idle : MlImportState
     data class Loading(val isScreenshot: Boolean = false) : MlImportState
     data class Success(val result: ImportedMlProduct, val croppedPhotoUri: Uri? = null) : MlImportState
-    data class Error(val message: String) : MlImportState
+    data class Challenge(val url: String, val message: String) : MlImportState
+    data class Error(val message: String, val fallbackUrl: String? = null) : MlImportState
 }
 
 sealed interface AiScanState {
@@ -90,6 +94,8 @@ class InventoryViewModel(
     labelAnalyzerOverride: PartLabelAiAnalyzer? = null,
     photoStudioProcessorOverride: PhotoStudioProcessor? = null
 ) : ViewModel() {
+
+    private val appCtx: Context? = appContext?.applicationContext
 
     @Volatile
     private var activeUserGeminiKey: String? = appContext?.let {
@@ -282,11 +288,75 @@ class InventoryViewModel(
     fun importFromMercadoLibre(url: String) {
         viewModelScope.launch {
             _importState.value = MlImportState.Loading(isScreenshot = false)
-            val result = mlImporter.importFromUrl(url)
+            val extractor: (suspend (String) -> MlWebViewOutcome)? = appCtx?.let { ctx ->
+                { target -> MlWebViewExtractor.loadAndExtractHeadless(ctx, target) }
+            }
+            val result = mlImporter.importFromUrl(url, webPageExtractor = extractor)
             _importState.value = result.fold(
                 onSuccess = { MlImportState.Success(it, croppedPhotoUri = null) },
-                onFailure = { MlImportState.Error(it.message ?: "No se pudo importar la publicación.") }
+                onFailure = { err ->
+                    if (err is MlBrowserInteractionRequiredException) {
+                        MlImportState.Challenge(
+                            url = err.url,
+                            message = err.message ?: "Mercado Libre pidió verificación en el navegador."
+                        )
+                    } else {
+                        MlImportState.Error(
+                            message = err.message ?: "No se pudo importar la publicación.",
+                            fallbackUrl = mlImporter.normalizeUrl(url)
+                        )
+                    }
+                }
             )
+        }
+    }
+
+    fun completeBrowserImport(imported: ImportedMlProduct) {
+        _importState.value = MlImportState.Success(imported, croppedPhotoUri = null)
+    }
+
+    fun importFromBitmapWithAi(context: Context, bitmap: android.graphics.Bitmap) {
+        viewModelScope.launch {
+            _importState.value = MlImportState.Loading(isScreenshot = true)
+            try {
+                val proposal = labelAnalyzer.analyzeListingScreenshot(bitmap)
+                val croppedUri = if (
+                    proposal.photoYMin != null &&
+                    proposal.photoXMin != null &&
+                    proposal.photoYMax != null &&
+                    proposal.photoXMax != null
+                ) {
+                    ShareListingHelper.cropIsolatedSquareProductToUri(
+                        context = context,
+                        sourceBitmap = bitmap,
+                        ymin = proposal.photoYMin,
+                        xmin = proposal.photoXMin,
+                        ymax = proposal.photoYMax,
+                        xmax = proposal.photoXMax
+                    )
+                } else {
+                    null
+                }
+                _importState.value = MlImportState.Success(
+                    result = proposal.imported,
+                    croppedPhotoUri = croppedUri
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "WebView AI analysis timed out", e)
+                _importState.value = MlImportState.Error("El análisis con IA tardó demasiado. Verifica tu conexión e intenta de nuevo.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "WebView AI analysis failed", e)
+                _importState.value = MlImportState.Error(
+                    PartLabelAiAnalyzer.formatUserFriendlyAiError(
+                        e = e,
+                        fallbackMessage = "No se pudo leer la publicación con IA."
+                    )
+                )
+            } finally {
+                bitmap.recycle()
+            }
         }
     }
 

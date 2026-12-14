@@ -554,7 +554,7 @@ private fun AuthenticatedRepuestoApp(
                         title = slugTitle,
                         description = "",
                         salePriceUsd = null,
-                        currencyNote = "Completa el precio en USD y fotos (Mercado Libre bloqueó la lectura web directa).",
+                        currencyNote = "Completa el precio en USD y fotos.",
                         sku = mlvId.orEmpty(),
                         vehicleCompatibility = "",
                         stock = 1L,
@@ -565,6 +565,11 @@ private fun AuthenticatedRepuestoApp(
                 prefilledManualUrl = cleanUrl
                 showProductFormSheet = true
             },
+            onBrowserExtracted = inventoryViewModel::completeBrowserImport,
+            onBrowserCaptureBitmapWithAi = { bmp ->
+                inventoryViewModel.importFromBitmapWithAi(context, bmp)
+            },
+            onResetImportState = inventoryViewModel::resetImportState,
             maskedGeminiKey = maskedUserGeminiKey,
             onOpenGeminiKeySetup = {
                 inventoryViewModel.resetGeminiKeyUiState()

@@ -93,4 +93,20 @@ class RepuestoLogicTest {
         assertEquals(false, withLink.contains("OEM-987654"))
         assertEquals(false, withLink.contains("Descripción interna"))
     }
+
+    @Test
+    fun mlWebViewExtractor_extractsBrowserFallbackFromIntentUrl() {
+        val fallback = com.example.data.importer.MlWebViewExtractor.extractBrowserFallbackFromIntentUrl(
+            "intent://articulo.mercadolibre.com.ve/MLV-789456123#Intent;scheme=https;S.browser_fallback_url=https%3A%2F%2Farticulo.mercadolibre.com.ve%2FMLV-789456123-caliper-_JM;end"
+        )
+        assertEquals(
+            "https://articulo.mercadolibre.com.ve/MLV-789456123-caliper-_JM",
+            fallback
+        )
+        assertNull(
+            com.example.data.importer.MlWebViewExtractor.extractBrowserFallbackFromIntentUrl(
+                "intent://articulo.mercadolibre.com.ve/MLV-789456123#Intent;scheme=meli;end"
+            )
+        )
+    }
 }
