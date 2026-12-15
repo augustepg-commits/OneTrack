@@ -108,5 +108,23 @@ class RepuestoLogicTest {
                 "intent://articulo.mercadolibre.com.ve/MLV-789456123#Intent;scheme=meli;end"
             )
         )
+        assertEquals(
+            true,
+            com.example.data.importer.MlWebViewExtractor.isAuthOrChallengeUrl(
+                "https://www.mercadolibre.com.ve/jms/mlv/lgz/login?platform_id=ML"
+            )
+        )
+        assertEquals(
+            true,
+            com.example.data.importer.MlWebViewExtractor.isAuthOrChallengeUrl(
+                "https://www.mercadolibre.com.ve/security/account-verification"
+            )
+        )
+        assertEquals(
+            false,
+            com.example.data.importer.MlWebViewExtractor.isAuthOrChallengeUrl(
+                "https://articulo.mercadolibre.com.ve/MLV-789456123-kit-caliper-_JM"
+            )
+        )
     }
 }

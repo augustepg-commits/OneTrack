@@ -73,12 +73,27 @@ object MlWebViewExtractor {
     const val CHROME_MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
+    fun isAuthOrChallengeUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val lower = url.lowercase()
+        return "/lgz/" in lower ||
+            "/login" in lower ||
+            "signin" in lower ||
+            "account-verification" in lower ||
+            "verification" in lower ||
+            "two-factor" in lower ||
+            "captcha" in lower ||
+            "security" in lower ||
+            "auth" in lower ||
+            "validate" in lower
+    }
+
     val EXTRACTION_JS: String = """
         (function() {
           try {
             var href = window.location.href || '';
+            var lowerHref = href.toLowerCase();
             var bodyText = ((document.body && document.body.innerText) ? document.body.innerText : '').toLowerCase();
-            var docTitle = (document.title || '').trim();
 
             var ldProduct = null;
             var ldScripts = document.querySelectorAll('script[type="application/ld+json"]');
@@ -97,40 +112,62 @@ object MlWebViewExtractor {
               } catch (e) {}
             }
 
-            var h1Title = '';
-            var h1El = document.querySelector('h1.ui-pdp-title') || document.querySelector('h1');
-            if (h1El && h1El.innerText) {
-              h1Title = h1El.innerText.trim();
-            }
+            var pdpH1El = document.querySelector('h1.ui-pdp-title');
+            var h1Title = (pdpH1El && pdpH1El.innerText) ? pdpH1El.innerText.trim() : '';
             var ogTitleEl = document.querySelector('meta[property="og:title"]');
             var ogTitle = ogTitleEl ? (ogTitleEl.getAttribute('content') || '').replace(/\s*[\|\-]\s*Mercado\s*Libre.*$/i, '').trim() : '';
             var ldTitle = (ldProduct && ldProduct.name) ? String(ldProduct.name).trim() : '';
 
-            var title = h1Title || ldTitle || ogTitle || '';
+            var isAuthUrl = lowerHref.indexOf('/lgz/') !== -1 ||
+              lowerHref.indexOf('/login') !== -1 ||
+              lowerHref.indexOf('signin') !== -1 ||
+              lowerHref.indexOf('account-verification') !== -1 ||
+              lowerHref.indexOf('verification') !== -1 ||
+              lowerHref.indexOf('two-factor') !== -1 ||
+              lowerHref.indexOf('captcha') !== -1 ||
+              lowerHref.indexOf('/security') !== -1 ||
+              lowerHref.indexOf('validate') !== -1;
+
+            var looksLikeProductUrl = /MLV-?\d{5,}/i.test(href) || lowerHref.indexOf('/p/') !== -1;
+            var title = h1Title || ldTitle || (looksLikeProductUrl && !isAuthUrl ? ogTitle : '') || '';
             var lowerTitle = title.toLowerCase();
-            var isChallengeTitle = lowerTitle.indexOf('ingresa') !== -1 ||
+            var isChallengeTitle = !title ||
+              lowerTitle.indexOf('ingresa') !== -1 ||
               lowerTitle.indexOf('soy humano') !== -1 ||
               lowerTitle.indexOf('captcha') !== -1 ||
-              lowerTitle.indexOf('verificaci') !== -1 ||
+              lowerTitle.indexOf('verific') !== -1 ||
+              lowerTitle.indexOf('validando') !== -1 ||
+              lowerTitle.indexOf('código') !== -1 ||
+              lowerTitle.indexOf('codigo') !== -1 ||
+              lowerTitle.indexOf('te enviamos') !== -1 ||
+              lowerTitle.indexOf('revisa tu correo') !== -1 ||
+              lowerTitle.indexOf('elige cómo') !== -1 ||
+              lowerTitle.indexOf('elige como') !== -1 ||
+              lowerTitle.indexOf('espera') !== -1 ||
+              lowerTitle.indexOf('iniciar sesión') !== -1 ||
+              lowerTitle.indexOf('iniciar sesion') !== -1 ||
               lowerTitle.indexOf('mercado libre') === 0 ||
               lowerTitle === 'mercadolibre';
 
             var hasCaptchaDom = Boolean(
               document.querySelector('#px-captcha, .g-recaptcha, iframe[src*="captcha"], iframe[src*="recaptcha"]')
             );
-            var hasLoginGate = href.toLowerCase().indexOf('/lgz/login') !== -1 ||
-              href.toLowerCase().indexOf('account-verification') !== -1 ||
-              href.toLowerCase().indexOf('captcha') !== -1 ||
+            var hasLoginGate = isAuthUrl ||
               bodyText.indexOf('para seguir, ingresa a tu cuenta') !== -1 ||
               bodyText.indexOf('¡hola! para seguir') !== -1 ||
+              bodyText.indexOf('código de verificación') !== -1 ||
+              bodyText.indexOf('codigo de verificacion') !== -1 ||
+              bodyText.indexOf('te enviamos un código') !== -1 ||
+              bodyText.indexOf('te enviamos un codigo') !== -1 ||
+              bodyText.indexOf('estamos verificando') !== -1 ||
               bodyText.indexOf('soy humano') !== -1 ||
               bodyText.indexOf('verify you are human') !== -1 ||
               bodyText.indexOf('pardon our interruption') !== -1;
 
-            if (isChallengeTitle && (hasLoginGate || hasCaptchaDom)) {
+            var hasProductHeading = Boolean(pdpH1El && h1Title) || Boolean(ldProduct && ldTitle);
+            if ((isChallengeTitle || hasLoginGate || hasCaptchaDom) && !hasProductHeading) {
               title = '';
             }
-            var hasProductHeading = Boolean(document.querySelector('h1.ui-pdp-title')) || Boolean(ldProduct && ldProduct.name);
             var challenge = !hasProductHeading && (hasCaptchaDom || hasLoginGate || isChallengeTitle);
 
             // Price extraction (prefer current price container, skip crossed-out original price)
@@ -180,12 +217,13 @@ object MlWebViewExtractor {
             }
             if (!currencyId) currencyId = 'USD';
 
-            // Images
+            // Images from product gallery only (avoid recommended-items carousels)
             var images = [];
             var seen = {};
             function addImg(rawUrl) {
               if (!rawUrl || typeof rawUrl !== 'string') return;
-              var u = rawUrl.trim().replace(/^http:\/\//i, 'https://');
+              var firstUrl = rawUrl.trim().split(/[\s,]+/)[0] || '';
+              var u = firstUrl.replace(/^http:\/\//i, 'https://');
               if (u.indexOf('https://') !== 0) return;
               if (u.indexOf('data:image') === 0 || u.indexOf('frontend-assets') !== -1 || u.indexOf('placeholder') !== -1) return;
               u = u.replace(/-[IVSF]\.(jpg|jpeg|webp)$/i, '-O.$1');
@@ -194,10 +232,15 @@ object MlWebViewExtractor {
                 images.push(u);
               }
             }
-            var galleryImgs = document.querySelectorAll('.ui-pdp-gallery__figure img, img.ui-pdp-image, img[data-zoom]');
+            var galleryImgs = document.querySelectorAll('.ui-pdp-gallery__figure img, .ui-pdp-gallery__wrapper img, .ui-pdp-carousel img, img.ui-pdp-image, img[data-zoom]');
             for (var g = 0; g < galleryImgs.length; g++) {
               var im = galleryImgs[g];
-              addImg(im.getAttribute('data-zoom') || im.getAttribute('data-src') || im.getAttribute('src'));
+              addImg(
+                im.getAttribute('data-zoom') ||
+                im.getAttribute('data-src') ||
+                im.getAttribute('src') ||
+                im.getAttribute('srcset')
+              );
             }
             if (ldProduct && ldProduct.image) {
               if (Array.isArray(ldProduct.image)) {
@@ -207,7 +250,7 @@ object MlWebViewExtractor {
               }
             }
             var ogImgEl = document.querySelector('meta[property="og:image"]');
-            if (ogImgEl) addImg(ogImgEl.getAttribute('content'));
+            if (ogImgEl && hasProductHeading) addImg(ogImgEl.getAttribute('content'));
 
             // Description
             var desc = '';
@@ -234,7 +277,8 @@ object MlWebViewExtractor {
               }
             }
             var compat = [brand, model].filter(Boolean).join(' • ');
-            var ready = Boolean(title && !isChallengeTitle);
+            var hasProductSignals = Boolean(priceAmount && priceAmount > 0) || images.length > 0 || Boolean(document.querySelector('.ui-pdp-price, .ui-pdp-gallery'));
+            var ready = Boolean(!isAuthUrl && !hasCaptchaDom && hasProductHeading && !isChallengeTitle && hasProductSignals);
 
             return JSON.stringify({
               url: href,
@@ -404,6 +448,7 @@ object MlWebViewExtractor {
                         currentUrl = finishedUrl
                     }
                     pageFinishedOnce = true
+                    runCatching { CookieManager.getInstance().flush() }
                 }
             }
 
@@ -430,10 +475,10 @@ object MlWebViewExtractor {
                         if (hasRichDetails || elapsed > 4500L) {
                             return@withTimeoutOrNull MlWebViewOutcome.Success(extracted.toImportedMlProduct())
                         }
-                    } else if (extracted.challengeDetected) {
+                    } else if (extracted.challengeDetected || isAuthOrChallengeUrl(currentUrl)) {
                         if (challengeSince == null) {
                             challengeSince = System.currentTimeMillis()
-                        } else if (System.currentTimeMillis() - challengeSince > 3200L) {
+                        } else if (System.currentTimeMillis() - challengeSince > 1500L) {
                             return@withTimeoutOrNull MlWebViewOutcome.NeedsInteraction(
                                 resolvedUrl = currentUrl,
                                 message = "Mercado Libre solicitó verificación o inicio de sesión en esta página."
