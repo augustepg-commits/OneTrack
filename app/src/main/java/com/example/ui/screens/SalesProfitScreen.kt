@@ -33,7 +33,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,11 +56,10 @@ import com.example.data.model.SaleRecord
 import com.example.data.model.UiState
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.ProductThumbnailImage
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.IceBackground
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.GoogleSansFamily
 import com.example.ui.theme.ProfitEmerald
-import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.ProfitEmeraldContainer
+import com.example.ui.theme.StudioIsland
 import com.example.ui.viewmodel.DailyProfitBucket
 import com.example.ui.viewmodel.ProfitSummary
 import com.example.ui.viewmodel.SalesPeriod
@@ -86,7 +84,7 @@ fun SalesProfitScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(IceBackground)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         Column(
             modifier = Modifier
@@ -100,17 +98,17 @@ fun SalesProfitScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = "Ganancias y Ventas",
-                    style = MaterialTheme.typography.headlineSmall
+                    text = "Ganancias",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Cálculo automático en USD • Hora de Venezuela",
+                    text = "USD • Venezuela",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            // Period Chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -125,14 +123,16 @@ fun SalesProfitScreen(
                         onClick = { onPeriodChange(period) },
                         label = { Text(period.label) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = CobaltPrimary,
-                            selectedLabelColor = Color.White,
-                            containerColor = Color.White
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = selected,
-                            borderColor = SlateBorder
+                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
                         ),
                         modifier = Modifier.testTag("period_${period.name.lowercase()}")
                     )
@@ -142,7 +142,7 @@ fun SalesProfitScreen(
             when (salesState) {
                 is UiState.Loading -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = CobaltPrimary)
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 is UiState.Error -> {
@@ -164,7 +164,6 @@ fun SalesProfitScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        // Hero Profit Card
                         item {
                             HeroProfitCard(
                                 periodLabel = selectedPeriod.label,
@@ -172,11 +171,10 @@ fun SalesProfitScreen(
                             )
                         }
 
-                        // Daily summary strip when viewing multi-day periods
                         if (summary.dailyBreakdown.size > 1) {
                             item {
                                 Text(
-                                    text = "Resumen por día",
+                                    text = "Por día",
                                     style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.padding(top = 4.dp)
                                 )
@@ -191,7 +189,7 @@ fun SalesProfitScreen(
 
                         item {
                             Text(
-                                text = "Movimientos (${filteredSales.size})",
+                                text = "Ventas (${filteredSales.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.padding(top = 4.dp)
                             )
@@ -201,29 +199,24 @@ fun SalesProfitScreen(
                             item {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = Color.White,
-                                    border = BorderStroke(1.dp, SlateBorder),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(24.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.AutoGraph,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.size(34.dp)
                                         )
-                                        Spacer(modifier = Modifier.height(8.dp))
                                         Text(
-                                            text = "Sin ventas en este período",
+                                            text = "Sin ventas",
                                             style = MaterialTheme.typography.titleSmall
-                                        )
-                                        Text(
-                                            text = "Registra una venta desde cualquier repuesto del catálogo para ver aquí tus ganancias netas.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -246,6 +239,7 @@ fun SalesProfitScreen(
         val target = saleToVoid!!
         AlertDialog(
             onDismissRequest = { saleToVoid = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Anular venta") },
             text = {
                 Text("¿Anular la venta de \"${target.productTitle}\" (${target.quantity} uds)? Se devolverán las unidades al inventario.")
@@ -256,7 +250,10 @@ fun SalesProfitScreen(
                         saleToVoid = null
                         onVoidSale(target)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
                 ) {
                     Text("Anular y devolver stock")
                 }
@@ -277,9 +274,9 @@ private fun HeroProfitCard(
 ) {
     Card(
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.25f)),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.35f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Box(
             modifier = Modifier
@@ -287,8 +284,8 @@ private fun HeroProfitCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFFECFDF5),
-                            Color(0xFFFFFFFF)
+                            Color(0xFF102A1E),
+                            StudioIsland
                         )
                     )
                 )
@@ -310,7 +307,7 @@ private fun HeroProfitCard(
                         Text(
                             text = "${if (summary.totalProfitUsd >= 0) "+" else ""}${ShareListingHelper.formatUsd(summary.totalProfitUsd)} USD",
                             style = MaterialTheme.typography.displaySmall.copy(
-                                fontFamily = JetBrainsMonoFamily,
+                                fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum",
                                 fontWeight = FontWeight.Bold
                             ),
                             color = if (summary.totalProfitUsd >= 0) ProfitEmerald else MaterialTheme.colorScheme.error
@@ -318,12 +315,13 @@ private fun HeroProfitCard(
                     }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = ProfitEmerald.copy(alpha = 0.14f)
+                        color = ProfitEmeraldContainer,
+                        border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.35f))
                     ) {
                         Text(
                             text = "${String.format(Locale.US, "%.0f", summary.marginPercent)}% margen",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = JetBrainsMonoFamily,
+                                fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum",
                                 fontWeight = FontWeight.Bold
                             ),
                             color = ProfitEmerald,
@@ -337,7 +335,7 @@ private fun HeroProfitCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     SmallStat("Ingresos", ShareListingHelper.formatUsd(summary.totalRevenueUsd))
-                    SmallStat("Costo Mercancía", ShareListingHelper.formatUsd(summary.totalCostUsd))
+                    SmallStat("Costo", ShareListingHelper.formatUsd(summary.totalCostUsd))
                     SmallStat("Unidades", "${summary.unitsSold} uds")
                 }
             }
@@ -356,7 +354,7 @@ private fun SmallStat(label: String, value: String) {
         Text(
             text = value,
             style = MaterialTheme.typography.titleSmall.copy(
-                fontFamily = JetBrainsMonoFamily,
+                fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum",
                 fontWeight = FontWeight.Bold
             ),
             color = MaterialTheme.colorScheme.onSurface
@@ -368,8 +366,8 @@ private fun SmallStat(label: String, value: String) {
 private fun DailyBucketCard(bucket: DailyProfitBucket) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, SlateBorder)
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -383,14 +381,14 @@ private fun DailyBucketCard(bucket: DailyProfitBucket) {
             Text(
                 text = "+${ShareListingHelper.formatUsd(bucket.profitUsd)}",
                 style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = JetBrainsMonoFamily,
+                    fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum",
                     fontWeight = FontWeight.Bold
                 ),
                 color = ProfitEmerald
             )
             Text(
                 text = "${bucket.salesCount} vtas • ${bucket.unitsSold} uds",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -412,8 +410,8 @@ private fun SaleRowCard(
 
     Card(
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, SlateBorder)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
@@ -443,7 +441,7 @@ private fun SaleRowCard(
                 )
                 Text(
                     text = "${sale.quantity} x ${ShareListingHelper.formatUsd(sale.unitSalePriceUsd)} • $timeText",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -463,14 +461,14 @@ private fun SaleRowCard(
                 Text(
                     text = "+${ShareListingHelper.formatUsd(sale.totalProfitUsd)}",
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = JetBrainsMonoFamily,
+                        fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum",
                         fontWeight = FontWeight.Bold
                     ),
                     color = if (sale.totalProfitUsd >= 0) ProfitEmerald else MaterialTheme.colorScheme.error
                 )
                 Text(
                     text = "Cobro: ${ShareListingHelper.formatUsd(sale.totalRevenueUsd)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

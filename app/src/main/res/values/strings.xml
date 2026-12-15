@@ -1,8 +1,3 @@
 <resources>
     <string name="app_name">RepuestoTrack</string>
-    <string name="splash_brand_title">REPUESTOTRACK</string>
-    <string name="splash_brand_bar">REPUESTOS • INVENTARIO USD</string>
-    <string name="splash_tagline">¡Tus repuestos al instante!</string>
-    <string name="splash_loading">Cargando tu catálogo...</string>
-    <string name="splash_emblem_desc">Emblema de motor RepuestoTrack</string>
 </resources>

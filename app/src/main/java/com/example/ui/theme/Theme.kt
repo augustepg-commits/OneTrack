@@ -9,70 +9,78 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val CatalogLightColorScheme = lightColorScheme(
+private val StudioDarkColorScheme = darkColorScheme(
     primary = CobaltPrimary,
-    onPrimary = Color.White,
+    onPrimary = StudioOnPrimary,
     primaryContainer = CobaltContainer,
     onPrimaryContainer = OnCobaltContainer,
     secondary = MercadoAmber,
-    onSecondary = Color.White,
+    onSecondary = StudioOnAmber,
     secondaryContainer = MercadoAmberContainer,
     onSecondaryContainer = OnMercadoAmberContainer,
     tertiary = ProfitEmerald,
-    onTertiary = Color.White,
+    onTertiary = StudioOnEmerald,
     tertiaryContainer = ProfitEmeraldContainer,
     onTertiaryContainer = OnProfitEmeraldContainer,
-    background = IceBackground,
-    onBackground = DeepSlateText,
-    surface = PureWhiteSurface,
-    onSurface = DeepSlateText,
-    surfaceVariant = SlateSurfaceVariant,
-    onSurfaceVariant = MutedSlateText,
-    outline = SlateBorder,
-    outlineVariant = SlateBorder,
+    background = StudioCanvas,
+    onBackground = StudioTextPrimary,
+    surface = StudioIsland,
+    onSurface = StudioTextPrimary,
+    surfaceVariant = StudioIslandElevated,
+    onSurfaceVariant = StudioTextSecondary,
+    surfaceContainerLowest = StudioCanvas,
+    surfaceContainerLow = StudioInputSurface,
+    surfaceContainer = StudioIsland,
+    surfaceContainerHigh = StudioIslandElevated,
+    surfaceContainerHighest = Color(0xFF262C38),
+    outline = StudioBorderStrong,
+    outlineVariant = StudioBorder,
     error = DangerRed,
-    onError = Color.White,
+    onError = StudioOnDanger,
     errorContainer = DangerRedContainer,
     onErrorContainer = OnDangerRedContainer
 )
 
-private val CatalogDarkColorScheme = darkColorScheme(
-    primary = DarkPrimary,
-    onPrimary = DarkOnPrimary,
-    primaryContainer = CobaltPrimaryDark,
-    onPrimaryContainer = Color.White,
-    secondary = MercadoAmber,
+private val StudioLightColorScheme = lightColorScheme(
+    primary = LightPrimary,
+    onPrimary = Color.White,
+    primaryContainer = LightPrimaryContainer,
+    onPrimaryContainer = LightOnPrimaryContainer,
+    secondary = Color(0xFFB06000),
     onSecondary = Color.White,
-    secondaryContainer = OnMercadoAmberContainer,
-    onSecondaryContainer = MercadoAmberContainer,
-    tertiary = ProfitEmerald,
+    secondaryContainer = Color(0xFFFEF3C7),
+    onSecondaryContainer = Color(0xFF422006),
+    tertiary = Color(0xFF137333),
     onTertiary = Color.White,
-    tertiaryContainer = OnProfitEmeraldContainer,
-    onTertiaryContainer = ProfitEmeraldContainer,
-    background = DarkBackground,
-    onBackground = IceBackground,
-    surface = DarkSurface,
-    onSurface = IceBackground,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = SlateBorder,
-    outline = DarkOutline,
-    error = DangerRed,
-    onError = Color.White
+    tertiaryContainer = Color(0xFFE6F4EA),
+    onTertiaryContainer = Color(0xFF0D4E23),
+    background = LightCanvas,
+    onBackground = LightTextPrimary,
+    surface = LightIsland,
+    onSurface = LightTextPrimary,
+    surfaceVariant = LightIslandElevated,
+    onSurfaceVariant = LightTextSecondary,
+    outline = LightBorder,
+    outlineVariant = LightBorder,
+    error = Color(0xFFD93025),
+    onError = Color.White,
+    errorContainer = Color(0xFFFCE8E6),
+    onErrorContainer = Color(0xFF601410)
 )
 
 val RepuestoShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(26.dp)
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable
 fun RepuestoTrackTheme(
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) CatalogDarkColorScheme else CatalogLightColorScheme
+    val colorScheme = if (darkTheme) StudioDarkColorScheme else StudioLightColorScheme
 
     MaterialTheme(
         colorScheme = colorScheme,

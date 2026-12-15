@@ -40,6 +40,9 @@ data class Product(
     val channels: List<String> = emptyList(),
     val photoUrls: List<String> = emptyList(),
     val localPhotoIds: List<String> = emptyList(),
+    val collaboratorUids: List<String> = emptyList(),
+    val createdByUid: String? = null,
+    val updatedByUid: String? = null,
     val mlUrl: String? = null,
     val fbUrl: String? = null,
     val mlItemId: String? = null,
@@ -83,6 +86,7 @@ data class ProductPhoto(
     val productId: String = "",
     val imageBase64: String = "",
     val orderIndex: Long = 0L,
+    val collaboratorUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
@@ -108,6 +112,43 @@ data class SaleRecord(
     val saleChannel: SaleChannel
         get() = SaleChannel.fromCode(channel)
 }
+
+@Keep
+@IgnoreExtraProperties
+data class WorkspaceInvite(
+    @DocumentId val code: String = "",
+    val ownerUid: String = "",
+    val ownerName: String = "",
+    val ownerEmail: String = "",
+    val collaboratorEmail: String = "",
+    val status: String = "PENDING",
+    val acceptedByUid: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CollaboratorMember(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val collaboratorUid: String = "",
+    val collaboratorEmail: String = "",
+    val collaboratorName: String = "",
+    val role: String = "EDITOR",
+    val inviteCode: String = "",
+    @ServerTimestamp val joinedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class JoinedWorkspace(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val ownerName: String = "",
+    val ownerEmail: String = "",
+    val inviteCode: String = "",
+    @ServerTimestamp val joinedAt: Timestamp? = null
+)
 
 data class ProductDraft(
     val title: String = "",

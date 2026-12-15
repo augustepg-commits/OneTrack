@@ -151,42 +151,115 @@ class MercadoLibreImporter {
         }
     }
 
-    internal fun normalizeUrl(raw: String): String? {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return null
-        val urlMatch = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(trimmed)?.value ?: trimmed
-        val cleanEnd = urlMatch.trimEnd('.', ',', ';', ')', ']', '"', '\'')
-        val withScheme = if (cleanEnd.startsWith("http://", true) || cleanEnd.startsWith("https://", true)) {
-            cleanEnd.replaceFirst("http://", "https://", ignoreCase = true)
-        } else {
-            "https://$cleanEnd"
-        }
-        val lower = withScheme.lowercase(Locale.ROOT)
-        if (!lower.contains("mercadolibre") &&
-            !lower.contains("meli.la") &&
-            !lower.contains("mlv")
-        ) {
-            return null
-        }
-        return withScheme
-    }
+    internal fun normalizeUrl(raw: String): String? = normalizeUrlStatic(raw)
 
-    internal fun extractMlvId(text: String): String? {
-        val match = Regex("MLV-?(\\d{6,14})", RegexOption.IGNORE_CASE).find(text) ?: return null
-        return "MLV${match.groupValues[1]}"
-    }
+    internal fun extractMlvId(text: String): String? = extractMlvIdStatic(text)
 
-    internal fun extractTitleSlugFromUrl(rawUrl: String): String {
-        val match = Regex("MLV-?\\d{6,14}-([^?#]+?)(?:-_JM)?(?:[?#]|$)", RegexOption.IGNORE_CASE)
-            .find(rawUrl) ?: return ""
-        return match.groupValues[1]
-            .replace('-', ' ')
-            .trim()
-            .split(Regex("\\s+"))
-            .filter { it.isNotBlank() }
-            .joinToString(" ") { word ->
-                word.replaceFirstChar { c -> c.titlecase(Locale.ROOT) }
+    internal fun extractTitleSlugFromUrl(rawUrl: String): String = extractTitleSlugFromUrlStatic(rawUrl)
+
+    fun extractAllUrls(rawInput: String): List<String> = extractAllUrlsStatic(rawInput)
+
+    fun extractAllPhotoUrls(rawInput: String): List<String> = extractAllPhotoUrlsStatic(rawInput)
+
+    fun buildFallbackImportedFromUrl(rawUrl: String): ImportedMlProduct =
+        buildFallbackImportedFromUrlStatic(rawUrl)
+
+    companion object {
+        private val ML_TOKEN_REGEX = Regex(
+            "(?:https?://)?(?:[a-zA-Z0-9-]+\\.)*(?:mercadolibre\\.com(?:\\.[a-z]{2,3})?|meli\\.la)/[^\\s,;<>\"'()\\[\\]]+",
+            RegexOption.IGNORE_CASE
+        )
+        private val HTTP_URL_REGEX = Regex("https?://[^\\s,;<>\"'()\\[\\]]+", RegexOption.IGNORE_CASE)
+
+        fun normalizeUrlStatic(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val urlMatch = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(trimmed)?.value ?: trimmed
+            val cleanEnd = urlMatch.trimEnd('.', ',', ';', ')', ']', '"', '\'')
+            val withScheme = if (cleanEnd.startsWith("http://", true) || cleanEnd.startsWith("https://", true)) {
+                cleanEnd.replaceFirst("http://", "https://", ignoreCase = true)
+            } else {
+                "https://$cleanEnd"
             }
+            val lower = withScheme.lowercase(Locale.ROOT)
+            if (!lower.contains("mercadolibre") &&
+                !lower.contains("meli.la") &&
+                !lower.contains("mlv")
+            ) {
+                return null
+            }
+            return withScheme
+        }
+
+        fun extractMlvIdStatic(text: String): String? {
+            val match = Regex("MLV-?(\\d{6,14})", RegexOption.IGNORE_CASE).find(text) ?: return null
+            return "MLV${match.groupValues[1]}"
+        }
+
+        fun extractTitleSlugFromUrlStatic(rawUrl: String): String {
+            val match = Regex("MLV-?\\d{6,14}-([^?#]+?)(?:-_JM)?(?:[?#]|$)", RegexOption.IGNORE_CASE)
+                .find(rawUrl) ?: return ""
+            return match.groupValues[1]
+                .replace('-', ' ')
+                .trim()
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+                .joinToString(" ") { word ->
+                    word.replaceFirstChar { c -> c.titlecase(Locale.ROOT) }
+                }
+        }
+
+        fun extractAllUrlsStatic(rawInput: String): List<String> {
+            if (rawInput.isBlank()) return emptyList()
+            val results = LinkedHashSet<String>()
+            ML_TOKEN_REGEX.findAll(rawInput).forEach { match ->
+                val clean = normalizeUrlStatic(match.value)
+                if (clean != null) results.add(clean)
+            }
+            if (results.isEmpty()) {
+                rawInput.split(Regex("[\\s,;\\n\\r]+"))
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .forEach { token ->
+                        val clean = normalizeUrlStatic(token)
+                        if (clean != null) results.add(clean)
+                    }
+            }
+            return results.toList()
+        }
+
+        fun extractAllPhotoUrlsStatic(rawInput: String): List<String> {
+            if (rawInput.isBlank()) return emptyList()
+            val results = LinkedHashSet<String>()
+            HTTP_URL_REGEX.findAll(rawInput).forEach { match ->
+                val cleanEnd = match.value
+                    .trimEnd('.', ',', ';', ')', ']', '}', '"', '\'')
+                    .replaceFirst("http://", "https://", ignoreCase = true)
+                val afterScheme = cleanEnd.removePrefix("https://")
+                if (afterScheme.contains('.') && cleanEnd.length in 10..2000) {
+                    results.add(cleanEnd)
+                }
+            }
+            return results.toList()
+        }
+
+        fun buildFallbackImportedFromUrlStatic(rawUrl: String): ImportedMlProduct {
+            val cleanUrl = normalizeUrlStatic(rawUrl) ?: rawUrl.trim()
+            val slugTitle = extractTitleSlugFromUrlStatic(cleanUrl)
+            val mlvId = extractMlvIdStatic(cleanUrl)
+            return ImportedMlProduct(
+                mlItemId = mlvId.orEmpty(),
+                mlUrl = cleanUrl,
+                title = slugTitle,
+                description = "",
+                salePriceUsd = null,
+                currencyNote = "Completa el precio en USD y fotos.",
+                sku = mlvId.orEmpty(),
+                vehicleCompatibility = "",
+                stock = 1L,
+                photoUrls = emptyList()
+            )
+        }
     }
 
     private fun extractRedirectTargetFromHtml(html: String): String? {
@@ -232,7 +305,6 @@ class MercadoLibreImporter {
             if (url.isNotBlank() && url !in photos) {
                 photos.add(url)
             }
-            if (photos.size >= 8) break
         }
         if (photos.isEmpty()) {
             val thumb = itemJson.optString("thumbnail", "").replaceFirst("http://", "https://")
@@ -311,7 +383,6 @@ class MercadoLibreImporter {
             val pic = pics.optJSONObject(i) ?: continue
             val url = pic.optString("url", "").replaceFirst("http://", "https://")
             if (url.isNotBlank() && url !in photos) photos.add(url)
-            if (photos.size >= 8) break
         }
 
         val buyBox = json.optJSONObject("buy_box_winner")
@@ -471,7 +542,7 @@ class MercadoLibreImporter {
             val imgRegex = Regex("https://http2\\.mlstatic\\.com/D_NQ_NP_[^\"'\\\\\\s]+\\.(?:jpg|jpeg|webp)")
             imgRegex.findAll(html).forEach { match ->
                 val url = upgradeMlThumbnailUrl(match.value)
-                if (!url.contains("-T.") && !url.contains("-I.") && photos.size < 8) {
+                if (!url.contains("-T.") && !url.contains("-I.")) {
                     addPhotoIfValid(photos, url)
                 }
             }
@@ -489,7 +560,7 @@ class MercadoLibreImporter {
             sku = sku,
             vehicleCompatibility = brand,
             stock = 1L,
-            photoUrls = photos.take(8)
+            photoUrls = photos
         )
     }
 
@@ -518,7 +589,7 @@ class MercadoLibreImporter {
 
     private fun addPhotoIfValid(target: MutableList<String>, rawUrl: String) {
         val clean = rawUrl.trim().replaceFirst("http://", "https://")
-        if (clean.startsWith("https://") && clean !in target && target.size < 8) {
+        if (clean.startsWith("https://") && clean !in target) {
             target.add(clean)
         }
     }

@@ -16,10 +16,13 @@ class LocalRoomRepuestoRepository(
     private val dao: LocalRepuestoDao
 ) : RepuestoDataSource {
 
-    override fun observeProducts(userId: String): Flow<List<Product>> =
+    override fun observeProducts(workspaceOwnerId: String): Flow<List<Product>> =
         dao.observeProducts().map { entities -> entities.map { it.toDomain() } }
 
-    override suspend fun getProductPhotosOnce(userId: String, productId: String): Result<List<ProductPhoto>> =
+    override suspend fun getProductPhotosOnce(
+        workspaceOwnerId: String,
+        productId: String
+    ): Result<List<ProductPhoto>> =
         try {
             val photos = dao.getPhotosForProduct(productId).map { it.toDomain() }
             Result.success(photos)
@@ -29,16 +32,17 @@ class LocalRoomRepuestoRepository(
             Result.failure(e)
         }
 
-    override fun observeSales(userId: String): Flow<List<SaleRecord>> =
+    override fun observeSales(workspaceOwnerId: String): Flow<List<SaleRecord>> =
         dao.observeSales().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun saveProduct(
-        userId: String,
+        workspaceOwnerId: String,
         existingProduct: Product?,
         draft: ProductDraft,
         existingLocalPhotoIdsToKeep: List<String>,
         newLocalPhotosBase64: List<String>,
-        removedLocalPhotoIds: List<String>
+        removedLocalPhotoIds: List<String>,
+        ownerCollaboratorUids: List<String>
     ): Result<String> = try {
         val cleanTitle = draft.title.trim().take(160)
         require(cleanTitle.isNotEmpty()) { "El título del repuesto es obligatorio." }
@@ -66,7 +70,7 @@ class LocalRoomRepuestoRepository(
 
         val allowedChannels = setOf(SaleChannel.ML.code, SaleChannel.FB.code, SaleChannel.DIRECT.code)
         val cleanChannels = draft.channels.filter { it in allowedChannels }.distinct().take(5)
-        val cleanPhotoUrls = draft.photoUrls.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
+        val cleanPhotoUrls = draft.photoUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
         val entity = LocalProductEntity(
             id = productId,
@@ -96,7 +100,66 @@ class LocalRoomRepuestoRepository(
         Result.failure(e)
     }
 
-    override suspend fun adjustStock(userId: String, productId: String, newStock: Long): Result<Unit> =
+    override suspend fun saveProductsBatch(
+        workspaceOwnerId: String,
+        drafts: List<ProductDraft>,
+        ownerCollaboratorUids: List<String>,
+        onProgress: ((saved: Int, total: Int) -> Unit)?
+    ): Result<List<String>> = try {
+        if (drafts.isEmpty()) {
+            Result.success(emptyList())
+        } else {
+            val allowedChannels = setOf(SaleChannel.ML.code, SaleChannel.FB.code, SaleChannel.DIRECT.code)
+            val baseTime = System.currentTimeMillis()
+            val entities = drafts.mapIndexed { index, draft ->
+                val cleanTitle = draft.title.trim().take(160)
+                require(cleanTitle.isNotEmpty()) { "Cada publicación debe tener título." }
+                require(draft.costUsd in 0.0..1_000_000.0) { "El costo en USD debe ser mayor o igual a 0." }
+                require(draft.salePriceUsd in 0.0..1_000_000.0) { "El precio de venta en USD debe ser mayor o igual a 0." }
+                require(draft.stock in 0L..1_000_000L) { "El stock debe ser mayor o igual a 0." }
+                val cleanChannels = draft.channels.filter { it in allowedChannels }.distinct().take(5)
+                val cleanPhotoUrls = draft.photoUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                val stamp = baseTime + index
+                LocalProductEntity(
+                    id = UUID.randomUUID().toString(),
+                    title = cleanTitle,
+                    description = draft.description.trim().take(5000),
+                    sku = draft.sku.trim().take(60),
+                    vehicleCompatibility = draft.vehicleCompatibility.trim().take(200),
+                    costUsd = draft.costUsd,
+                    salePriceUsd = draft.salePriceUsd,
+                    stock = draft.stock,
+                    lowStockThreshold = draft.lowStockThreshold,
+                    channelsJoined = cleanChannels.joinToString(","),
+                    photoUrlsJoined = cleanPhotoUrls.joinToString("\n"),
+                    localPhotoIdsJoined = "",
+                    mlUrl = draft.mlUrl?.trim()?.takeIf { it.isNotEmpty() }?.take(600),
+                    fbUrl = draft.fbUrl?.trim()?.takeIf { it.isNotEmpty() }?.take(600),
+                    mlItemId = draft.mlItemId?.trim()?.takeIf { it.isNotEmpty() }?.take(64),
+                    createdAtMillis = stamp,
+                    updatedAtMillis = stamp
+                )
+            }
+            var idx = 0
+            while (idx < entities.size) {
+                val end = (idx + 250).coerceAtMost(entities.size)
+                dao.upsertProducts(entities.subList(idx, end))
+                idx = end
+                onProgress?.invoke(idx, entities.size)
+            }
+            Result.success(entities.map { it.id })
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    override suspend fun adjustStock(
+        workspaceOwnerId: String,
+        productId: String,
+        newStock: Long
+    ): Result<Unit> =
         try {
             require(productId.isNotBlank()) { "ID de producto inválido." }
             require(newStock in 0L..1_000_000L) { "El stock debe ser >= 0." }
@@ -109,7 +172,7 @@ class LocalRoomRepuestoRepository(
         }
 
     override suspend fun deleteProduct(
-        userId: String,
+        workspaceOwnerId: String,
         productId: String,
         localPhotoIds: List<String>
     ): Result<Unit> = try {
@@ -123,7 +186,7 @@ class LocalRoomRepuestoRepository(
     }
 
     override suspend fun recordSale(
-        userId: String,
+        workspaceOwnerId: String,
         product: Product,
         quantity: Int,
         finalUnitSalePriceUsd: Double,
@@ -160,7 +223,7 @@ class LocalRoomRepuestoRepository(
         Result.failure(e)
     }
 
-    override suspend fun voidSale(userId: String, sale: SaleRecord): Result<Unit> = try {
+    override suspend fun voidSale(workspaceOwnerId: String, sale: SaleRecord): Result<Unit> = try {
         require(sale.id.isNotBlank()) { "Registro de venta inválido." }
         dao.voidSaleAtomic(sale.id, sale.productId, sale.quantity)
         Result.success(Unit)

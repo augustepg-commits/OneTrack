@@ -19,13 +19,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Share
@@ -70,14 +69,18 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.IceBackground
 import com.example.ui.theme.MercadoAmber
 import com.example.ui.theme.ProfitEmerald
-import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.StudioBorderStrong
+import com.example.ui.theme.StudioCanvas
+import com.example.ui.theme.StudioGeminiBrush
+import com.example.ui.theme.StudioIslandElevated
+import com.example.ui.theme.StudioLogoSurface
+import com.example.ui.theme.StudioViolet
+import com.example.ui.theme.StudioVioletContainer
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 
 @Composable
 fun AuthScreen(
@@ -122,19 +125,19 @@ fun AuthScreen(
     }
 
     Scaffold(
-        containerColor = IceBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.verticalGradient(
+                    Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFFEFF6FF),
-                            IceBackground,
-                            Color(0xFFFFFFFF)
-                        )
+                            Color(0xFF1A2540).copy(alpha = 0.55f),
+                            StudioCanvas
+                        ),
+                        radius = 1200f
                     )
                 )
                 .padding(innerPadding),
@@ -151,30 +154,46 @@ fun AuthScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = CobaltContainer.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.15f))
+                    shape = RoundedCornerShape(18.dp),
+                    color = StudioLogoSurface,
+                    border = BorderStroke(1.dp, StudioBorderStrong),
+                    modifier = Modifier.size(68.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_sheet_logo_1797351368915),
+                        contentDescription = "Logo de RepuestoTrack",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = StudioVioletContainer,
+                    border = BorderStroke(1.dp, StudioGeminiBrush)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Inventory2,
+                            imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = CobaltPrimary,
-                            modifier = Modifier.size(18.dp)
+                            tint = StudioViolet,
+                            modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "Inventario Único • Repuestos USD",
+                            text = "Workspace • Repuestos USD + IA",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = CobaltPrimary
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
                     text = "RepuestoTrack",
@@ -184,7 +203,7 @@ fun AuthScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Tu base de datos de repuestos en la nube: importa desde Mercado Libre, envía fichas con fotos a tus clientes y calcula tus ganancias diarias en USD.",
+                    text = "Tu consola de repuestos en la nube: importa desde Mercado Libre, escanea etiquetas con Gemini y calcula tus ganancias diarias en USD.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -194,21 +213,36 @@ fun AuthScreen(
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, SlateBorder),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_catalog_hero_1797213941950),
-                            contentDescription = "Ilustración de catálogo de repuestos y ganancias USD",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(190.dp)
-                                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                        )
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_studio_hero_1797340681885),
+                                contentDescription = "Ilustración de catálogo de repuestos y ganancias USD",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(180.dp)
+                                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(180.dp)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                                            )
+                                        )
+                                    )
+                            )
+                        }
 
                         Column(
                             modifier = Modifier.padding(18.dp),
@@ -223,14 +257,14 @@ fun AuthScreen(
                             FeatureBulletRow(
                                 icon = Icons.Rounded.Share,
                                 iconTint = CobaltPrimary,
-                                title = "Envía publicaciones a clientes",
-                                subtitle = "Comparte fotos, título, precio USD y descripción listos para WhatsApp."
+                                title = "Mini Web y fichas a clientes",
+                                subtitle = "Comparte fotos o catálogos portátiles solo con artículos disponibles."
                             )
                             FeatureBulletRow(
                                 icon = Icons.Rounded.AutoGraph,
                                 iconTint = ProfitEmerald,
                                 title = "Ganancias diarias automatizadas",
-                                subtitle = "Controla tu costo, stock y utilidad neta en USD por cada venta."
+                                subtitle = "Controla tu costo, stock, equipo de trabajo y utilidad neta en USD."
                             )
                         }
                     }
@@ -245,7 +279,7 @@ fun AuthScreen(
                             .padding(bottom = 12.dp),
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
                     ) {
                         Text(
                             text = errorMessage!!,
@@ -288,14 +322,14 @@ fun AuthScreen(
                         .testTag("google_sign_in_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CobaltPrimary,
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
                     if (isButtonLoading || isAutoSigningIn) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onPrimary,
                             strokeWidth = 2.5.dp
                         )
                         Spacer(modifier = Modifier.size(10.dp))
@@ -327,7 +361,11 @@ fun AuthScreen(
                         .height(50.dp)
                         .testTag("continue_without_account_button"),
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.2.dp, SlateBorder)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = StudioIslandElevated.copy(alpha = 0.6f),
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PhoneAndroid,
@@ -343,7 +381,7 @@ fun AuthScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Con Google respaldas en la nube; en modo local todo se guarda en este teléfono.",
+                    text = "Con Google respaldas en la nube y colaboras; en modo local todo se guarda en este teléfono.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -355,6 +393,7 @@ fun AuthScreen(
     if (showErrorDialog && errorMessage != null) {
         AlertDialog(
             onDismissRequest = { showErrorDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Error al iniciar con Google") },
             text = { Text(errorMessage!!) },
             confirmButton = {
@@ -387,19 +426,20 @@ private fun FeatureBulletRow(
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(iconTint.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = iconTint.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, iconTint.copy(alpha = 0.28f)),
+            modifier = Modifier.size(36.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(20.dp)
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(

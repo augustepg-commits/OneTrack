@@ -18,6 +18,9 @@ interface LocalRepuestoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertProduct(product: LocalProductEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProducts(products: List<LocalProductEntity>)
+
     @Query("UPDATE local_products SET stock = :newStock, updatedAtMillis = :updatedAtMillis WHERE id = :productId")
     suspend fun updateStock(productId: String, newStock: Long, updatedAtMillis: Long)
 

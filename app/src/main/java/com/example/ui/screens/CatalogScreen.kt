@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,12 +32,19 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.DynamicFeed
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -45,20 +52,21 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -82,19 +91,29 @@ import com.example.data.model.UiState
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.ProductThumbnailImage
 import com.example.ui.components.StockBadge
-import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.CobaltContainer
+import com.example.ui.components.studioOutlinedFieldColors
 import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.GoogleSansFamily
 import com.example.ui.theme.MercadoAmber
+import com.example.ui.theme.MercadoAmberContainer
+import com.example.ui.theme.OnMercadoAmberContainer
+import com.example.ui.theme.OnProfitEmeraldContainer
+import com.example.ui.theme.OnStudioVioletContainer
 import com.example.ui.theme.ProfitEmerald
 import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.SlateBorder
-import com.example.ui.theme.SlateSurfaceVariant
+import com.example.ui.theme.StudioBorderStrong
+import com.example.ui.theme.StudioGeminiBrush
+import com.example.ui.theme.StudioIslandElevated
+import com.example.ui.theme.StudioLogoSurface
+import com.example.ui.theme.StudioOnAmber
+import com.example.ui.theme.StudioOnEmerald
+import com.example.ui.theme.StudioViolet
+import com.example.ui.theme.StudioVioletContainer
 import com.example.ui.viewmodel.CatalogFilter
 import com.example.ui.viewmodel.CatalogSummary
 import com.example.ui.viewmodel.ProfitSummary
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CatalogScreen(
     isLocalMode: Boolean,
@@ -120,9 +139,16 @@ fun CatalogScreen(
     onSignOutClick: () -> Unit,
     maskedGeminiKey: String? = null,
     onOpenGeminiKeySetup: () -> Unit = {},
+    isCollaboratorMode: Boolean = false,
+    activeWorkspaceLabel: String = "Mi inventario",
+    pendingInvitesCount: Int = 0,
+    onOpenPortableCatalog: () -> Unit = {},
+    onOpenCollaborators: () -> Unit = {},
+    onSwitchToOwnCatalog: () -> Unit = {},
+    onOpenBatchComposer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var fabExpanded by remember { mutableStateOf(false) }
+    var showAddMenuSheet by remember { mutableStateOf(false) }
     var showAccountMenu by remember { mutableStateOf(false) }
 
     Box(
@@ -136,7 +162,7 @@ fun CatalogScreen(
                 .widthIn(max = 900.dp)
                 .align(Alignment.TopCenter)
         ) {
-            // Top Commercial Header
+            // Top Studio Workspace Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -144,17 +170,41 @@ fun CatalogScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Catálogo de Repuestos",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "${catalogSummary.totalProducts} publicaciones • ${catalogSummary.totalUnits} uds en stock",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(11.dp),
+                        color = StudioLogoSurface,
+                        border = BorderStroke(1.dp, StudioBorderStrong),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_sheet_logo_1797351368915),
+                            contentDescription = "RepuestoTrack",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isCollaboratorMode) activeWorkspaceLabel else "Catálogo",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${catalogSummary.totalProducts} items • ${catalogSummary.totalUnits} uds",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = GoogleSansFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 Row(
@@ -162,10 +212,30 @@ fun CatalogScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Surface(
+                        onClick = onOpenPortableCatalog,
+                        shape = RoundedCornerShape(12.dp),
+                        color = ProfitEmeraldContainer,
+                        border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.42f)),
+                        modifier = Modifier
+                            .size(44.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("header_mini_web_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Language,
+                                contentDescription = "Mini Web y Catálogo Cliente",
+                                tint = ProfitEmerald,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
                         onClick = onOpenScanLabel,
-                        shape = CircleShape,
-                        color = BrandOrange.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, BrandOrange.copy(alpha = 0.3f)),
+                        shape = RoundedCornerShape(12.dp),
+                        color = StudioVioletContainer,
+                        border = BorderStroke(1.dp, StudioGeminiBrush),
                         modifier = Modifier
                             .size(44.dp)
                             .minimumInteractiveComponentSize()
@@ -175,108 +245,201 @@ fun CatalogScreen(
                             Icon(
                                 imageVector = Icons.Rounded.PhotoCamera,
                                 contentDescription = "Escanear etiqueta con IA",
-                                tint = BrandOrange,
+                                tint = StudioViolet,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                     }
 
                     Box {
-                        Surface(
-                            onClick = { showAccountMenu = true },
-                            shape = CircleShape,
-                            color = CobaltContainer,
-                            border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.25f)),
-                            modifier = Modifier
-                                .size(44.dp)
-                                .minimumInteractiveComponentSize()
-                                .testTag("account_menu_button")
+                        BadgedBox(
+                            badge = {
+                                if (pendingInvitesCount > 0) {
+                                    Badge(
+                                        containerColor = MercadoAmber,
+                                        contentColor = StudioOnAmber
+                                    ) {
+                                        Text(
+                                            text = pendingInvitesCount.toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = GoogleSansFamily,
+                                                fontFeatureSettings = "tnum"
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                val initial = userEmail?.firstOrNull()?.uppercaseChar()?.toString() ?: "R"
-                                Text(
-                                    text = initial,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = CobaltPrimary
-                                )
+                            Surface(
+                                onClick = { showAccountMenu = true },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("account_menu_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    val initial = userEmail?.firstOrNull()?.uppercaseChar()?.toString() ?: "R"
+                                    Text(
+                                        text = initial,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
                             }
                         }
 
-                    DropdownMenu(
-                        expanded = showAccountMenu,
-                        onDismissRequest = { showAccountMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = if (isLocalMode) "Modo local (sin cuenta)" else (userEmail ?: "Cuenta Google"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            onClick = { showAccountMenu = false },
-                            enabled = false
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text("Gemini de tu cuenta Google")
+                        DropdownMenu(
+                            expanded = showAccountMenu,
+                            onDismissRequest = { showAccountMenu = false },
+                            containerColor = StudioIslandElevated
+                        ) {
+                            DropdownMenuItem(
+                                text = {
                                     Text(
-                                        text = maskedGeminiKey ?: "Toca para vincular clave personal",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (maskedGeminiKey != null) ProfitEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = if (isLocalMode) "Modo local" else (userEmail ?: "Google"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                }
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Key,
-                                    contentDescription = null,
-                                    tint = if (maskedGeminiKey != null) ProfitEmerald else CobaltPrimary
+                                },
+                                onClick = { showAccountMenu = false },
+                                enabled = false
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Mini Web / Cliente") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Language,
+                                        contentDescription = null,
+                                        tint = ProfitEmerald
+                                    )
+                                },
+                                onClick = {
+                                    showAccountMenu = false
+                                    onOpenPortableCatalog()
+                                },
+                                modifier = Modifier.testTag("portable_catalog_menu_item")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (pendingInvitesCount > 0) "Equipo ($pendingInvitesCount)"
+                                        else "Equipo"
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Group,
+                                        contentDescription = null,
+                                        tint = CobaltPrimary
+                                    )
+                                },
+                                onClick = {
+                                    showAccountMenu = false
+                                    onOpenCollaborators()
+                                },
+                                modifier = Modifier.testTag("collaborators_menu_item")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (maskedGeminiKey != null) "Gemini ($maskedGeminiKey)"
+                                        else "Clave Gemini"
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Key,
+                                        contentDescription = null,
+                                        tint = if (maskedGeminiKey != null) ProfitEmerald else StudioViolet
+                                    )
+                                },
+                                onClick = {
+                                    showAccountMenu = false
+                                    onOpenGeminiKeySetup()
+                                },
+                                modifier = Modifier.testTag("gemini_key_menu_item")
+                            )
+                            if (isLocalMode) {
+                                DropdownMenuItem(
+                                    text = { Text("Conectar Google") },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showAccountMenu = false
+                                        onConnectGoogleClick()
+                                    },
+                                    modifier = Modifier.testTag("connect_google_menu_item")
                                 )
-                            },
-                            onClick = {
-                                showAccountMenu = false
-                                onOpenGeminiKeySetup()
-                            },
-                            modifier = Modifier.testTag("gemini_key_menu_item")
-                        )
-                        if (isLocalMode) {
-                            DropdownMenuItem(
-                                text = { Text("Iniciar sesión con Google") },
-                                leadingIcon = {
-                                    Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null)
-                                },
-                                onClick = {
-                                    showAccountMenu = false
-                                    onConnectGoogleClick()
-                                },
-                                modifier = Modifier.testTag("connect_google_menu_item")
-                            )
-                        } else {
-                            DropdownMenuItem(
-                                text = { Text("Cerrar sesión") },
-                                leadingIcon = {
-                                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
-                                },
-                                onClick = {
-                                    showAccountMenu = false
-                                    onSignOutClick()
-                                },
-                                modifier = Modifier.testTag("sign_out_menu_item")
-                            )
+                            } else {
+                                DropdownMenuItem(
+                                    text = { Text("Cerrar sesión") },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showAccountMenu = false
+                                        onSignOutClick()
+                                    },
+                                    modifier = Modifier.testTag("sign_out_menu_item")
+                                )
+                            }
                         }
                     }
                 }
             }
+
+            if (isCollaboratorMode) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ProfitEmeraldContainer,
+                    border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.42f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Group,
+                                contentDescription = null,
+                                tint = ProfitEmerald,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Colaborador • $activeWorkspaceLabel",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = OnProfitEmeraldContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(onClick = onSwitchToOwnCatalog) {
+                            Text("El mío")
+                        }
+                    }
+                }
             }
 
-            // Search bar
+            // Studio Search Bar
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
                 placeholder = {
-                    Text("Buscar repuesto, código o vehículo...", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Buscar repuesto o código...", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.Search, contentDescription = "Buscar")
@@ -290,12 +453,7 @@ fun CatalogScreen(
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White,
-                    focusedBorderColor = CobaltPrimary,
-                    unfocusedBorderColor = SlateBorder
-                ),
+                colors = studioOutlinedFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -319,15 +477,16 @@ fun CatalogScreen(
                         onClick = { onFilterChange(filter) },
                         label = { Text(filter.label) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = CobaltPrimary,
-                            selectedLabelColor = Color.White,
-                            containerColor = Color.White,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            containerColor = MaterialTheme.colorScheme.surface,
                             labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = selected,
-                            borderColor = SlateBorder
+                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
                         ),
                         modifier = Modifier.testTag("filter_${filter.name.lowercase()}")
                     )
@@ -339,7 +498,7 @@ fun CatalogScreen(
             when (productsState) {
                 is UiState.Loading -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = CobaltPrimary)
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 is UiState.Error -> {
@@ -351,7 +510,8 @@ fun CatalogScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.errorContainer
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
                         ) {
                             Text(
                                 text = productsState.message,
@@ -369,6 +529,7 @@ fun CatalogScreen(
                             onScanLabel = onOpenScanLabel,
                             onImportMl = onOpenImportMl,
                             onAddManual = onOpenAddManual,
+                            onOpenBatchComposer = onOpenBatchComposer,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -384,38 +545,40 @@ fun CatalogScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            // Today's automated profit strip banner
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                TodayProfitBanner(
-                                    todaySummary = todaySummary,
-                                    inventoryValueUsd = catalogSummary.totalSaleValueUsd,
-                                    onClick = onOpenSalesTab
-                                )
+                            if (!isCollaboratorMode) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    TodayProfitBanner(
+                                        todaySummary = todaySummary,
+                                        inventoryValueUsd = catalogSummary.totalSaleValueUsd,
+                                        onClick = onOpenSalesTab
+                                    )
+                                }
                             }
 
                             if (filteredProducts.isEmpty()) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
-                                        color = Color.White,
-                                        border = BorderStroke(1.dp, SlateBorder),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(vertical = 24.dp)
                                     ) {
                                         Column(
                                             modifier = Modifier.padding(24.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Text(
-                                                text = "Sin resultados para este filtro",
-                                                style = MaterialTheme.typography.titleMedium
+                                            Icon(
+                                                imageVector = Icons.Rounded.Search,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(30.dp)
                                             )
-                                            Spacer(modifier = Modifier.height(6.dp))
                                             Text(
-                                                text = "Prueba con otro término de búsqueda o selecciona \"Todos\".",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                text = "Sin resultados",
+                                                style = MaterialTheme.typography.titleMedium
                                             )
                                         }
                                     }
@@ -434,6 +597,7 @@ fun CatalogScreen(
                                     ProductCatalogCard(
                                         product = product,
                                         localThumbBase64 = localThumb,
+                                        showSellButton = !isCollaboratorMode,
                                         onClick = { onProductClick(product) },
                                         onShareClick = { onShareClick(product) },
                                         onSellClick = { onSellClick(product) }
@@ -446,121 +610,196 @@ fun CatalogScreen(
             }
         }
 
-        // Expandable Add / Import FAB menu
-        Column(
+        ExtendedFloatingActionButton(
+            onClick = { showAddMenuSheet = true },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Agregar repuesto"
+                )
+            },
+            text = { Text("Agregar") },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 16.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(end = 16.dp, bottom = 16.dp)
+                .testTag("catalog_main_fab")
+        )
+    }
+
+    if (showAddMenuSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAddMenuSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
-            AnimatedVisibility(visible = fabExpanded) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.White,
-                            shadowElevation = 2.dp,
-                            border = BorderStroke(1.dp, SlateBorder)
-                        ) {
-                            Text(
-                                text = "Escanear etiqueta (IA)",
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                        SmallFloatingActionButton(
-                            onClick = {
-                                fabExpanded = false
-                                onOpenScanLabel()
-                            },
-                            containerColor = BrandOrange,
-                            contentColor = Color.White,
-                            modifier = Modifier.testTag("fab_scan_label")
-                        ) {
-                            Icon(Icons.Rounded.PhotoCamera, contentDescription = "Escanear etiqueta con IA")
-                        }
-                    }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Agregar repuesto",
+                    style = MaterialTheme.typography.titleLarge
+                )
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.White,
-                            shadowElevation = 2.dp,
-                            border = BorderStroke(1.dp, SlateBorder)
-                        ) {
-                            Text(
-                                text = "Importar URL Mercado Libre",
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                        SmallFloatingActionButton(
-                            onClick = {
-                                fabExpanded = false
-                                onOpenImportMl()
-                            },
-                            containerColor = MercadoAmber,
-                            contentColor = Color.White,
-                            modifier = Modifier.testTag("fab_import_ml")
-                        ) {
-                            Icon(Icons.Rounded.Link, contentDescription = "Importar URL Mercado Libre")
-                        }
+                AddMethodCardGrid(
+                    scanTag = "fab_scan_label",
+                    mlTag = "fab_import_ml",
+                    batchTag = "fab_batch_publications",
+                    manualTag = "fab_add_manual",
+                    onScanLabel = {
+                        showAddMenuSheet = false
+                        onOpenScanLabel()
+                    },
+                    onImportMl = {
+                        showAddMenuSheet = false
+                        onOpenImportMl()
+                    },
+                    onOpenBatchComposer = {
+                        showAddMenuSheet = false
+                        onOpenBatchComposer()
+                    },
+                    onAddManual = {
+                        showAddMenuSheet = false
+                        onOpenAddManual()
                     }
+                )
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.White,
-                            shadowElevation = 2.dp,
-                            border = BorderStroke(1.dp, SlateBorder)
-                        ) {
-                            Text(
-                                text = "Nuevo repuesto manual",
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                        SmallFloatingActionButton(
-                            onClick = {
-                                fabExpanded = false
-                                onOpenAddManual()
-                            },
-                            containerColor = CobaltPrimary,
-                            contentColor = Color.White,
-                            modifier = Modifier.testTag("fab_add_manual")
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Nuevo repuesto manual")
-                        }
-                    }
-                }
+                Spacer(modifier = Modifier.height(6.dp))
             }
+        }
+    }
+}
 
-            ExtendedFloatingActionButton(
-                onClick = { fabExpanded = !fabExpanded },
-                containerColor = CobaltPrimary,
-                contentColor = Color.White,
-                icon = {
-                    Icon(
-                        imageVector = if (fabExpanded) Icons.Rounded.Close else Icons.Rounded.Add,
-                        contentDescription = "Agregar repuesto"
-                    )
-                },
-                text = { Text(if (fabExpanded) "Cerrar" else "Agregar") },
-                modifier = Modifier.testTag("catalog_main_fab")
+@Composable
+private fun AddMethodCardGrid(
+    scanTag: String,
+    mlTag: String,
+    batchTag: String,
+    manualTag: String,
+    onScanLabel: () -> Unit,
+    onImportMl: () -> Unit,
+    onOpenBatchComposer: () -> Unit,
+    onAddManual: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ActionChoiceCard(
+                icon = Icons.Rounded.PhotoCamera,
+                title = "Escanear",
+                subtitle = "Etiqueta IA",
+                containerColor = StudioVioletContainer,
+                contentColor = OnStudioVioletContainer,
+                iconTint = StudioViolet,
+                border = BorderStroke(1.dp, StudioGeminiBrush),
+                onClick = onScanLabel,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(scanTag)
             )
+            ActionChoiceCard(
+                icon = Icons.Rounded.Link,
+                title = "Enlace ML",
+                subtitle = "1 o varios",
+                containerColor = MercadoAmberContainer,
+                contentColor = OnMercadoAmberContainer,
+                iconTint = MercadoAmber,
+                border = BorderStroke(1.dp, MercadoAmber.copy(alpha = 0.45f)),
+                onClick = onImportMl,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(mlTag)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ActionChoiceCard(
+                icon = Icons.Rounded.DynamicFeed,
+                title = "Por lote",
+                subtitle = "Sin límite",
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                iconTint = MaterialTheme.colorScheme.primary,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                onClick = onOpenBatchComposer,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(batchTag)
+            )
+            ActionChoiceCard(
+                icon = Icons.Rounded.EditNote,
+                title = "Manual",
+                subtitle = "Crear ficha",
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                iconTint = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                onClick = onAddManual,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(manualTag)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionChoiceCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    containerColor: Color,
+    contentColor: Color,
+    iconTint: Color,
+    border: BorderStroke,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        border = border,
+        modifier = modifier.height(92.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = iconTint,
+                modifier = Modifier.size(26.dp)
+            )
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -574,8 +813,8 @@ private fun TodayProfitBanner(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, SlateBorder),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("today_profit_banner")
@@ -583,7 +822,7 @@ private fun TodayProfitBanner(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -592,30 +831,32 @@ private fun TodayProfitBanner(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ProfitEmeraldContainer),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ProfitEmeraldContainer,
+                    border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.35f)),
+                    modifier = Modifier.size(38.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoGraph,
-                        contentDescription = null,
-                        tint = ProfitEmerald,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoGraph,
+                            contentDescription = "Ganancia de hoy",
+                            tint = ProfitEmerald,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
                 Column {
                     Text(
-                        text = "Ganancia de hoy",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = "Hoy",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "+${ShareListingHelper.formatUsd(todaySummary.totalProfitUsd)} USD",
+                        text = "+${ShareListingHelper.formatUsd(todaySummary.totalProfitUsd)}",
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = JetBrainsMonoFamily,
+                            fontFamily = GoogleSansFamily,
+                            fontFeatureSettings = "tnum",
                             fontWeight = FontWeight.Bold
                         ),
                         color = ProfitEmerald
@@ -625,13 +866,20 @@ private fun TodayProfitBanner(
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "${todaySummary.salesCount} ventas hoy",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    text = "${todaySummary.salesCount} ventas",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = GoogleSansFamily,
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Catálogo: ${ShareListingHelper.formatUsd(inventoryValueUsd)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = ShareListingHelper.formatUsd(inventoryValueUsd),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = GoogleSansFamily,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -643,6 +891,7 @@ private fun TodayProfitBanner(
 private fun ProductCatalogCard(
     product: Product,
     localThumbBase64: String?,
+    showSellButton: Boolean = true,
     onClick: () -> Unit,
     onShareClick: () -> Unit,
     onSellClick: () -> Unit
@@ -653,16 +902,16 @@ private fun ProductCatalogCard(
             .clickable(onClick = onClick)
             .testTag("product_card_${product.id}"),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, SlateBorder),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(132.dp)
-                    .background(SlateSurfaceVariant)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 ProductThumbnailImage(
                     remoteUrl = product.photoUrls.firstOrNull(),
@@ -671,21 +920,34 @@ private fun ProductCatalogCard(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Bottom-right photo count pill if multiple photos
                 if (product.totalPhotoCount > 1) {
                     Surface(
-                        color = Color.Black.copy(alpha = 0.62f),
+                        color = Color.Black.copy(alpha = 0.72f),
                         contentColor = Color.White,
                         shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.18f)),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(8.dp)
                     ) {
-                        Text(
-                            text = "${product.totalPhotoCount} fotos",
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Collections,
+                                contentDescription = null,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "${product.totalPhotoCount}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = GoogleSansFamily,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -706,13 +968,15 @@ private fun ProductCatalogCard(
                 val subtitle = listOf(product.sku, product.vehicleCompatibility)
                     .filter { it.isNotBlank() }
                     .joinToString(" • ")
-                Text(
-                    text = subtitle.ifBlank { "Sin código / vehículo" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -722,10 +986,11 @@ private fun ProductCatalogCard(
                     Text(
                         text = ShareListingHelper.formatUsd(product.salePriceUsd),
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = JetBrainsMonoFamily,
+                            fontFamily = GoogleSansFamily,
+                            fontFeatureSettings = "tnum",
                             fontWeight = FontWeight.Bold
                         ),
-                        color = CobaltPrimary
+                        color = MaterialTheme.colorScheme.primary
                     )
                     StockBadge(
                         stock = product.stock,
@@ -734,8 +999,11 @@ private fun ProductCatalogCard(
                 }
 
                 Text(
-                    text = "Ganancia: +${ShareListingHelper.formatUsd(product.unitProfitUsd)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                    text = "+${ShareListingHelper.formatUsd(product.unitProfitUsd)}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = GoogleSansFamily,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = if (product.unitProfitUsd >= 0) ProfitEmerald else MaterialTheme.colorScheme.error
                 )
 
@@ -749,7 +1017,11 @@ private fun ProductCatalogCard(
                         onClick = onShareClick,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, SlateBorder),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .height(40.dp)
@@ -765,28 +1037,30 @@ private fun ProductCatalogCard(
                         Text("Enviar", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
 
-                    Button(
-                        onClick = onSellClick,
-                        enabled = product.stock > 0L,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ProfitEmerald,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
-                            .minimumInteractiveComponentSize()
-                            .testTag("card_sell_${product.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PointOfSale,
-                            contentDescription = "Registrar venta",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Vender", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    if (showSellButton) {
+                        Button(
+                            onClick = onSellClick,
+                            enabled = product.stock > 0L,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ProfitEmerald,
+                                contentColor = StudioOnEmerald
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("card_sell_${product.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PointOfSale,
+                                contentDescription = "Registrar venta",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Vender", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -799,84 +1073,56 @@ private fun EmptyCatalogState(
     onScanLabel: () -> Unit,
     onImportMl: () -> Unit,
     onAddManual: () -> Unit,
+    onOpenBatchComposer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.padding(24.dp),
+        modifier = modifier.padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Card(
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            border = BorderStroke(1.dp, SlateBorder),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.widthIn(max = 440.dp)
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier.padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_catalog_hero_1797213941950),
+                    painter = painterResource(id = R.drawable.img_studio_hero_1797340681885),
                     contentDescription = "Catálogo vacío",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(160.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .height(148.dp)
+                        .clip(RoundedCornerShape(14.dp))
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Tu inventario está vacío",
-                    style = MaterialTheme.typography.headlineSmall
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Sin repuestos",
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    Text(
+                        text = "Elige cómo empezar",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                AddMethodCardGrid(
+                    scanTag = "empty_scan_label_button",
+                    mlTag = "empty_import_ml_button",
+                    batchTag = "empty_batch_publications_button",
+                    manualTag = "empty_add_manual_button",
+                    onScanLabel = onScanLabel,
+                    onImportMl = onImportMl,
+                    onOpenBatchComposer = onOpenBatchComposer,
+                    onAddManual = onAddManual
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Toma foto a la etiqueta con IA para identificar el repuesto, importa desde Mercado Libre o agrega uno manualmente.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(18.dp))
-                Button(
-                    onClick = onScanLabel,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("empty_scan_label_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
-                ) {
-                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Escanear etiqueta con cámara (IA)")
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = onImportMl,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("empty_import_ml_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MercadoAmber)
-                ) {
-                    Icon(Icons.Rounded.Link, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Importar desde URL Mercado Libre")
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onAddManual,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("empty_add_manual_button"),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Agregar repuesto manual")
-                }
             }
         }
     }

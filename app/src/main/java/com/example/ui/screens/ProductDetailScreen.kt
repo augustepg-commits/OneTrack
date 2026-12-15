@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -36,7 +37,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Share
@@ -47,13 +51,15 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -79,15 +85,12 @@ import com.example.data.model.ProductPhoto
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.ProductThumbnailImage
 import com.example.ui.components.StockBadge
-import com.example.ui.theme.CobaltContainer
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.IceBackground
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.GoogleSansFamily
 import com.example.ui.theme.MercadoAmber
+import com.example.ui.theme.MercadoAmberContainer
 import com.example.ui.theme.ProfitEmerald
-import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.SlateBorder
-import com.example.ui.theme.SlateSurfaceVariant
+import com.example.ui.theme.StudioInputSurface
+import com.example.ui.theme.StudioOnEmerald
 
 private sealed interface DetailPhotoItem {
     data class Remote(val url: String) : DetailPhotoItem
@@ -100,6 +103,7 @@ fun ProductDetailScreen(
     product: Product,
     localPhotos: List<ProductPhoto>,
     isSharing: Boolean,
+    isCollaboratorMode: Boolean = false,
     onBack: () -> Unit,
     onEnsurePhotosLoaded: () -> Unit,
     onAdjustStock: (Long) -> Unit,
@@ -134,52 +138,62 @@ fun ProductDetailScreen(
     }
 
     Scaffold(
-        containerColor = IceBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Ficha de Repuesto",
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("detail_back_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver")
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = onEditClick,
-                        modifier = Modifier.testTag("detail_edit_button")
-                    ) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Editar repuesto")
-                    }
-                    IconButton(
-                        onClick = { showDeleteDialog = true },
-                        modifier = Modifier.testTag("detail_delete_button")
-                    ) {
-                        Icon(
-                            Icons.Rounded.DeleteOutline,
-                            contentDescription = "Eliminar repuesto",
-                            tint = MaterialTheme.colorScheme.error
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "Detalle",
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
-            )
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("detail_back_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver")
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = onEditClick,
+                            modifier = Modifier.testTag("detail_edit_button")
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Editar repuesto")
+                        }
+                        if (!isCollaboratorMode) {
+                            IconButton(
+                                onClick = { showDeleteDialog = true },
+                                modifier = Modifier.testTag("detail_delete_button")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Eliminar repuesto",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                        actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                )
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            }
         },
         bottomBar = {
             Surface(
-                color = Color.White,
-                shadowElevation = 8.dp,
-                border = BorderStroke(1.dp, SlateBorder)
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 0.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
                     modifier = Modifier
@@ -198,7 +212,11 @@ fun ProductDetailScreen(
                         },
                         enabled = !isSharing,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.2.dp, CobaltPrimary),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                            contentColor = MaterialTheme.colorScheme.primary
+                        ),
                         modifier = Modifier
                             .weight(1.1f)
                             .height(50.dp)
@@ -210,22 +228,27 @@ fun ProductDetailScreen(
                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Enviar al cliente", maxLines = 1)
+                        Text("Enviar", maxLines = 1)
                     }
 
-                    Button(
-                        onClick = onRegisterSaleClick,
-                        enabled = product.stock > 0L,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ProfitEmerald),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .testTag("open_register_sale_button")
-                    ) {
-                        Icon(Icons.Rounded.PointOfSale, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Vender", maxLines = 1)
+                    if (!isCollaboratorMode) {
+                        Button(
+                            onClick = onRegisterSaleClick,
+                            enabled = product.stock > 0L,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ProfitEmerald,
+                                contentColor = StudioOnEmerald
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .testTag("open_register_sale_button")
+                        ) {
+                            Icon(Icons.Rounded.PointOfSale, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Vender", maxLines = 1)
+                        }
                     }
                 }
             }
@@ -243,19 +266,19 @@ fun ProductDetailScreen(
                     .fillMaxWidth()
                     .widthIn(max = 760.dp)
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Swipeable Photo Gallery
+                // Photo Gallery Card
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, SlateBorder)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(250.dp)
-                            .background(SlateSurfaceVariant)
+                            .height(240.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         if (allPhotos.isEmpty()) {
                             ProductThumbnailImage(
@@ -287,16 +310,20 @@ fun ProductDetailScreen(
                             }
                             if (allPhotos.size > 1) {
                                 Surface(
-                                    color = Color.Black.copy(alpha = 0.62f),
+                                    color = Color.Black.copy(alpha = 0.72f),
                                     contentColor = Color.White,
                                     shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.18f)),
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
                                         .padding(12.dp)
                                 ) {
                                     Text(
                                         text = "${pagerState.currentPage + 1} / ${allPhotos.size}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = GoogleSansFamily,
+                                            fontFeatureSettings = "tnum"
+                                        ),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
@@ -305,14 +332,35 @@ fun ProductDetailScreen(
                     }
                 }
 
-                // Title & Stock
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Title & Meta
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         StockBadge(stock = product.stock, lowStockThreshold = product.lowStockThreshold)
+                        if (!product.mlUrl.isNullOrBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(product.mlUrl)))
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MercadoAmber.copy(alpha = 0.55f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MercadoAmberContainer,
+                                    contentColor = MercadoAmber
+                                ),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Mercado Libre", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
 
                     Text(
@@ -322,26 +370,29 @@ fun ProductDetailScreen(
                     )
 
                     val meta = listOfNotNull(
-                        product.sku.takeIf { it.isNotBlank() }?.let { "SKU: $it" },
+                        product.sku.takeIf { it.isNotBlank() },
                         product.vehicleCompatibility.takeIf { it.isNotBlank() }
                     ).joinToString("  •  ")
                     if (meta.isNotBlank()) {
                         Text(
                             text = meta,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = GoogleSansFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                // Financial Metrics & Quick Stock Stepper Card
+                // Card 1: Prices & Stock Stepper
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, SlateBorder)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
@@ -349,19 +400,19 @@ fun ProductDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             MetricBox(
-                                label = "Precio Venta",
+                                label = "Venta",
                                 value = ShareListingHelper.formatUsd(product.salePriceUsd),
-                                valueColor = CobaltPrimary,
+                                valueColor = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f)
                             )
                             MetricBox(
-                                label = "Costo USD",
+                                label = "Costo",
                                 value = ShareListingHelper.formatUsd(product.costUsd),
                                 valueColor = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
                             )
                             MetricBox(
-                                label = "Ganancia/Ud",
+                                label = "Ganancia",
                                 value = "+${ShareListingHelper.formatUsd(product.unitProfitUsd)}",
                                 valueColor = if (product.unitProfitUsd >= 0) ProfitEmerald else MaterialTheme.colorScheme.error,
                                 modifier = Modifier.weight(1f)
@@ -372,15 +423,26 @@ fun ProductDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(SlateSurfaceVariant)
+                                .background(StudioInputSurface)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "Ajuste rápido de inventario",
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Inventory2,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Stock",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -389,8 +451,9 @@ fun ProductDetailScreen(
                                     onClick = { onAdjustStock(-1L) },
                                     enabled = product.stock > 0L,
                                     shape = CircleShape,
-                                    color = Color.White,
-                                    border = BorderStroke(1.dp, SlateBorder),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                     modifier = Modifier.size(36.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -398,15 +461,18 @@ fun ProductDetailScreen(
                                     }
                                 }
                                 Text(
-                                    text = "${product.stock} uds",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily),
-                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                    text = "${product.stock}",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = GoogleSansFamily,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 6.dp)
                                 )
                                 Surface(
                                     onClick = { onAdjustStock(1L) },
                                     shape = CircleShape,
-                                    color = CobaltPrimary,
-                                    contentColor = Color.White,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(36.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -418,14 +484,14 @@ fun ProductDetailScreen(
                     }
                 }
 
-                // Client Sharing Preview & Photo Selection Card
+                // Card 2: Share Preview & Photo Picker
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, SlateBorder)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
@@ -433,24 +499,66 @@ fun ProductDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Enviar ficha al cliente",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            TextButton(
-                                onClick = { onCopyText(includeLinksOnShare) },
-                                modifier = Modifier.testTag("copy_listing_button")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Copiar texto")
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Compartir",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (!product.mlUrl.isNullOrBlank() || !product.fbUrl.isNullOrBlank()) {
+                                    FilterChip(
+                                        selected = includeLinksOnShare,
+                                        onClick = { includeLinksOnShare = !includeLinksOnShare },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Link,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        },
+                                        label = { Text("Enlace", style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        ),
+                                        modifier = Modifier.height(32.dp)
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onCopyText(includeLinksOnShare) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .height(32.dp)
+                                        .testTag("copy_listing_button")
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Copiar", style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
 
                         if (allPhotos.isNotEmpty()) {
                             Text(
-                                text = "Toca para elegir qué fotos adjuntar (${selectedRemoteUrls.size + selectedLocalIds.size} seleccionadas):",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "Fotos (${selectedRemoteUrls.size + selectedLocalIds.size})",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = GoogleSansFamily,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -461,7 +569,7 @@ fun ProductDetailScreen(
                                     }
                                     Box(
                                         modifier = Modifier
-                                            .size(64.dp)
+                                            .size(62.dp)
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable {
                                                 when (item) {
@@ -494,12 +602,12 @@ fun ProductDetailScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .background(CobaltPrimary.copy(alpha = 0.22f))
+                                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
                                             )
                                             Icon(
                                                 imageVector = Icons.Rounded.CheckCircle,
                                                 contentDescription = "Seleccionada",
-                                                tint = Color.White,
+                                                tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)
                                                     .padding(4.dp)
@@ -511,28 +619,10 @@ fun ProductDetailScreen(
                             }
                         }
 
-                        if (!product.mlUrl.isNullOrBlank() || !product.fbUrl.isNullOrBlank()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Incluir enlaces de publicación al compartir",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Switch(
-                                    checked = includeLinksOnShare,
-                                    onCheckedChange = { includeLinksOnShare = it }
-                                )
-                            }
-                        }
-
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = SlateSurfaceVariant,
+                            color = StudioInputSurface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -545,36 +635,29 @@ fun ProductDetailScreen(
                     }
                 }
 
-                // Optional Mercado Libre source link
-                if (!product.mlUrl.isNullOrBlank()) {
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(product.mlUrl)))
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MercadoAmber),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = MercadoAmber, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Ver publicación en Mercado Libre", color = MercadoAmber)
-                    }
-                }
-
-                // Description Card
+                // Card 3: Description
                 if (product.description.isNotBlank()) {
                     Card(
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, SlateBorder)
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("Descripción", style = MaterialTheme.typography.titleMedium)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Description,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text("Descripción", style = MaterialTheme.typography.titleMedium)
+                            }
                             Text(
                                 text = product.description,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -590,15 +673,19 @@ fun ProductDetailScreen(
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Eliminar repuesto") },
-            text = { Text("¿Seguro que deseas eliminar \"${product.title}\" de tu inventario? Esta acción no afecta las ventas ya registradas.") },
+            text = { Text("¿Eliminar \"${product.title}\"?") },
             confirmButton = {
                 Button(
                     onClick = {
                         showDeleteDialog = false
                         onDeleteConfirm()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
                 ) {
                     Text("Eliminar")
                 }
@@ -629,7 +716,7 @@ private fun MetricBox(
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = JetBrainsMonoFamily,
+                fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum",
                 fontWeight = FontWeight.Bold
             ),
             color = valueColor

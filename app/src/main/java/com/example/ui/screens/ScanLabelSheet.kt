@@ -43,6 +43,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,14 +64,14 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.AiLabelSuggestion
 import com.example.data.share.ShareListingHelper
-import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.CobaltContainer
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.GoogleSansFamily
+import com.example.ui.theme.OnStudioVioletContainer
 import com.example.ui.theme.ProfitEmerald
 import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.SlateBorder
-import com.example.ui.theme.SlateSurfaceVariant
+import com.example.ui.theme.StudioGeminiBrush
+import com.example.ui.theme.StudioInputSurface
+import com.example.ui.theme.StudioViolet
+import com.example.ui.theme.StudioVioletContainer
 import com.example.ui.viewmodel.AiScanState
 
 data class AiPrefillPayload(
@@ -125,7 +126,7 @@ fun ScanLabelSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color.White
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
@@ -139,42 +140,43 @@ fun ScanLabelSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BrandOrange.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = StudioVioletContainer,
+                    border = BorderStroke(1.dp, StudioGeminiBrush),
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = BrandOrange
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = StudioViolet
+                        )
+                    }
                 }
                 Column {
                     Text(
-                        text = "Escanear etiqueta con IA",
+                        text = "Escanear con IA",
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "Identifica el repuesto, título, precio sugerido en VE y fotos",
+                        text = "Foto de etiqueta o pieza",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Capture / Pick Actions
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = launchCamera,
                     enabled = scanState !is AiScanState.Loading,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = BrandOrange,
-                        contentColor = Color.White
+                        containerColor = StudioVioletContainer,
+                        contentColor = OnStudioVioletContainer
                     ),
+                    border = BorderStroke(1.dp, StudioGeminiBrush),
                     modifier = Modifier
                         .weight(1f)
                         .height(50.dp)
@@ -182,12 +184,17 @@ fun ScanLabelSheet(
                 ) {
                     Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Tomar foto")
+                    Text("Cámara")
                 }
                 OutlinedButton(
                     onClick = launchGallery,
                     enabled = scanState !is AiScanState.Loading,
                     shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(50.dp)
@@ -203,20 +210,20 @@ fun ScanLabelSheet(
                 is AiScanState.Idle -> {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = SlateSurfaceVariant,
+                        color = StudioInputSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Consejos para mejor lectura:",
+                                text = "Enfoca código o etiqueta",
                                 style = MaterialTheme.typography.labelLarge
                             )
                             Text(
-                                text = "• Enfoca bien la etiqueta de la caja, código de parte (SKU) o marca.\n" +
-                                    "• La IA identificará qué repuesto es, redactará el título comercial, calculará un precio sugerido en USD para Venezuela y buscará fotos de referencia.",
+                                text = "Completa título, precio USD y fotos",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -227,7 +234,8 @@ fun ScanLabelSheet(
                 is AiScanState.Loading -> {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = SlateSurfaceVariant,
+                        color = StudioInputSurface,
+                        border = BorderStroke(1.dp, StudioGeminiBrush),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -254,15 +262,15 @@ fun ScanLabelSheet(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
                                         strokeWidth = 2.5.dp,
-                                        color = BrandOrange
+                                        color = StudioViolet
                                     )
                                     Text(
-                                        text = "Analizando etiqueta con IA...",
+                                        text = "Analizando...",
                                         style = MaterialTheme.typography.titleSmall
                                     )
                                 }
                                 Text(
-                                    text = "Leyendo código, identificando la pieza, estimando precio en Venezuela y buscando fotos.",
+                                    text = "Identificando código y precio",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -275,6 +283,7 @@ fun ScanLabelSheet(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -329,11 +338,10 @@ fun ScanLabelSheet(
                         includeCapturedPhoto = true
                     }
 
-                    // What is it & SKU Header
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = CobaltContainer.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.25f)),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -353,7 +361,7 @@ fun ScanLabelSheet(
                                 Text(
                                     text = "¿Qué es?",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CobaltPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = suggestion.whatIsIt,
@@ -366,7 +374,7 @@ fun ScanLabelSheet(
                                 if (meta.isNotBlank()) {
                                     Text(
                                         text = meta,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -374,11 +382,10 @@ fun ScanLabelSheet(
                         }
                     }
 
-                    // Suggested Title & Compatibility
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, SlateBorder),
+                        color = StudioInputSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -412,10 +419,10 @@ fun ScanLabelSheet(
                         }
                     }
 
-                    // Suggested Venezuela USD Price
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = ProfitEmeraldContainer.copy(alpha = 0.7f),
+                        color = ProfitEmeraldContainer,
+                        border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -434,7 +441,7 @@ fun ScanLabelSheet(
                                 Text(
                                     text = "${ShareListingHelper.formatUsd(suggestion.suggestedPriceUsd)} USD",
                                     style = MaterialTheme.typography.titleLarge.copy(
-                                        fontFamily = JetBrainsMonoFamily,
+                                        fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum",
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = ProfitEmerald
@@ -451,16 +458,15 @@ fun ScanLabelSheet(
                                 Text(
                                     text = suggestion.mlPriceReferenceNote,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CobaltPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
                     }
 
-                    // Suggested Photos Picker
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Fotos para el producto (toca para incluir o quitar)",
+                            text = "Fotos",
                             style = MaterialTheme.typography.titleSmall
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -485,13 +491,6 @@ fun ScanLabelSheet(
                                 )
                             }
                         }
-                        if (suggestion.suggestedPhotoUrls.isEmpty()) {
-                            Text(
-                                text = "No se encontraron fotos públicas adicionales para este código; se usará tu foto tomada (puedes sumar más en el siguiente paso).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
 
                     Button(
@@ -505,7 +504,10 @@ fun ScanLabelSheet(
                             )
                         },
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CobaltPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
@@ -513,21 +515,18 @@ fun ScanLabelSheet(
                     ) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Crear producto con estos datos")
+                        Text("Crear repuesto")
                     }
                 }
             }
 
-            androidx.compose.material3.TextButton(
+            TextButton(
                 onClick = onOpenGeminiKeySetup,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             ) {
                 Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    if (maskedGeminiKey != null) "IA usando tu clave ($maskedGeminiKey)"
-                    else "Vincular clave Gemini de tu cuenta Google"
-                )
+                Text(maskedGeminiKey?.let { "Gemini ($it)" } ?: "Clave Gemini")
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -544,9 +543,10 @@ private fun SelectablePhotoCard(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
+        color = Color.White,
         border = BorderStroke(
             width = if (selected) 2.dp else 1.dp,
-            color = if (selected) CobaltPrimary else SlateBorder
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
         ),
         modifier = Modifier
             .size(width = 92.dp, height = 104.dp)
@@ -560,7 +560,7 @@ private fun SelectablePhotoCard(
                 modifier = Modifier.fillMaxSize()
             )
             Surface(
-                color = Color.Black.copy(alpha = 0.62f),
+                color = Color.Black.copy(alpha = 0.72f),
                 contentColor = Color.White,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -579,13 +579,13 @@ private fun SelectablePhotoCard(
                         .padding(5.dp)
                         .size(22.dp)
                         .clip(CircleShape)
-                        .background(CobaltPrimary),
+                        .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "Seleccionada",
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(14.dp)
                     )
                 }

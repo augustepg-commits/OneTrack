@@ -227,7 +227,7 @@ object MlWebViewExtractor {
               if (u.indexOf('https://') !== 0) return;
               if (u.indexOf('data:image') === 0 || u.indexOf('frontend-assets') !== -1 || u.indexOf('placeholder') !== -1) return;
               u = u.replace(/-[IVSF]\.(jpg|jpeg|webp)$/i, '-O.$1');
-              if (!seen[u] && images.length < 8) {
+              if (!seen[u]) {
                 seen[u] = true;
                 images.push(u);
               }

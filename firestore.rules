@@ -11,12 +11,32 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isVerifiedEmail() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email is string &&
+             request.auth.token.email.size() >= 3;
+    }
+
+    function verifiedEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isCollaborator(ownerUid) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(ownerUid)/collaborators/$(request.auth.uid));
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 32 && code.matches('^[A-Z0-9_\\-]+$');
     }
 
     function incoming() {
@@ -25,6 +45,12 @@ service cloud.firestore {
 
     function existing() {
       return resource.data;
+    }
+
+    function isValidUidList(list) {
+      return list is list &&
+             list.size() <= 10 &&
+             (list.size() == 0 || (list[0] is string && list[0].size() >= 1 && list[0].size() <= 128));
     }
 
     function isValidProduct(data, userId) {
@@ -38,10 +64,13 @@ service cloud.firestore {
              data.stock is int && data.stock >= 0 && data.stock <= 1000000 &&
              data.lowStockThreshold is int && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 1000 &&
              data.channels is list && data.channels.size() <= 5 && data.channels.hasOnly(['ML', 'FB', 'DIRECT']) &&
-             data.photoUrls is list && data.photoUrls.size() <= 10 &&
-             (data.photoUrls.size() == 0 || (data.photoUrls[0] is string && data.photoUrls[0].size() <= 800)) &&
+             data.photoUrls is list &&
+             (data.photoUrls.size() == 0 || (data.photoUrls[0] is string && data.photoUrls[0].size() <= 2000)) &&
              data.localPhotoIds is list && data.localPhotoIds.size() <= 6 &&
              (data.localPhotoIds.size() == 0 || (data.localPhotoIds[0] is string && data.localPhotoIds[0].size() <= 128)) &&
+             (!('collaboratorUids' in data) || isValidUidList(data.collaboratorUids)) &&
+             (!('createdByUid' in data) || (data.createdByUid is string && data.createdByUid.size() <= 128)) &&
+             (!('updatedByUid' in data) || (data.updatedByUid is string && data.updatedByUid.size() <= 128)) &&
              (!('mlUrl' in data) || (data.mlUrl is string && data.mlUrl.size() <= 600)) &&
              (!('fbUrl' in data) || (data.fbUrl is string && data.fbUrl.size() <= 600)) &&
              (!('mlItemId' in data) || (data.mlItemId is string && data.mlItemId.size() <= 64)) &&
@@ -54,6 +83,7 @@ service cloud.firestore {
              data.productId is string && data.productId == productId &&
              data.imageBase64 is string && data.imageBase64.size() >= 10 && data.imageBase64.size() <= 400000 &&
              data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 20 &&
+             (!('collaboratorUids' in data) || isValidUidList(data.collaboratorUids)) &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -73,12 +103,51 @@ service cloud.firestore {
              data.soldAt is timestamp && data.soldAt <= request.time;
     }
 
-    match /users/{userId}/products/{productId} {
-      allow list: if isOwner(userId);
-      allow get: if isOwner(userId) && isValidId(productId);
+    function isValidWorkspaceInviteCreate(data) {
+      return data.ownerUid is string && data.ownerUid == request.auth.uid &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120 &&
+             data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160 &&
+             data.collaboratorEmail is string &&
+             data.collaboratorEmail.size() >= 3 &&
+             data.collaboratorEmail.size() <= 160 &&
+             data.collaboratorEmail == data.collaboratorEmail.lower() &&
+             data.status == 'PENDING' &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
 
-      allow create: if isOwner(userId) &&
-                       isValidId(productId) &&
+    function isValidCollaboratorAccept(ownerUid, collabUid) {
+      return isVerifiedEmail() &&
+             request.auth.uid == collabUid &&
+             incoming().keys().hasAll([
+               'ownerUid', 'collaboratorUid', 'collaboratorEmail',
+               'collaboratorName', 'role', 'inviteCode', 'joinedAt'
+             ]) &&
+             incoming().keys().hasOnly([
+               'ownerUid', 'collaboratorUid', 'collaboratorEmail',
+               'collaboratorName', 'role', 'inviteCode', 'joinedAt'
+             ]) &&
+             incoming().ownerUid == ownerUid &&
+             incoming().collaboratorUid == request.auth.uid &&
+             incoming().collaboratorEmail == verifiedEmailLower() &&
+             incoming().collaboratorName is string &&
+             incoming().collaboratorName.size() >= 1 &&
+             incoming().collaboratorName.size() <= 120 &&
+             incoming().role == 'EDITOR' &&
+             isValidInviteCode(incoming().inviteCode) &&
+             incoming().joinedAt is timestamp && incoming().joinedAt <= request.time &&
+             exists(/databases/$(database)/documents/workspace_invites/$(incoming().inviteCode)) &&
+             get(/databases/$(database)/documents/workspace_invites/$(incoming().inviteCode)).data.ownerUid == ownerUid &&
+             get(/databases/$(database)/documents/workspace_invites/$(incoming().inviteCode)).data.status == 'PENDING' &&
+             get(/databases/$(database)/documents/workspace_invites/$(incoming().inviteCode)).data.collaboratorEmail == verifiedEmailLower();
+    }
+
+    // Inventory products: owner full access; active collaborators can list (via array-contains) and create/edit
+    match /users/{userId}/products/{productId} {
+      allow list: if isOwner(userId) ||
+                     (isSignedIn() && request.auth.uid in resource.data.collaboratorUids);
+      allow get: if isValidId(productId) && (isOwner(userId) || isCollaborator(userId));
+
+      allow create: if isValidId(productId) &&
                        incoming().keys().hasAll([
                          'userId', 'title', 'description', 'sku', 'vehicleCompatibility',
                          'costUsd', 'salePriceUsd', 'stock', 'lowStockThreshold',
@@ -88,43 +157,84 @@ service cloud.firestore {
                          'userId', 'title', 'description', 'sku', 'vehicleCompatibility',
                          'costUsd', 'salePriceUsd', 'stock', 'lowStockThreshold',
                          'channels', 'photoUrls', 'localPhotoIds',
+                         'collaboratorUids', 'createdByUid', 'updatedByUid',
                          'mlUrl', 'fbUrl', 'mlItemId', 'createdAt', 'updatedAt'
                        ]) &&
-                       isValidProduct(incoming(), userId);
+                       isValidProduct(incoming(), userId) && (
+                         isOwner(userId) ||
+                         (
+                           isCollaborator(userId) &&
+                           incoming().collaboratorUids == [request.auth.uid] &&
+                           (!('createdByUid' in incoming()) || incoming().createdByUid == request.auth.uid) &&
+                           (!('updatedByUid' in incoming()) || incoming().updatedByUid == request.auth.uid)
+                         )
+                       );
 
-      allow update: if isOwner(userId) &&
-                       isValidId(productId) &&
+      allow update: if isValidId(productId) &&
                        isValidProduct(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
-                         // Action: Stock update (e.g., sale deduction or quick restock)
-                         incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt']) ||
-                         // Action: Full or partial product details update
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'title', 'description', 'sku', 'vehicleCompatibility',
-                           'costUsd', 'salePriceUsd', 'stock', 'lowStockThreshold',
-                           'channels', 'photoUrls', 'localPhotoIds',
-                           'mlUrl', 'fbUrl', 'mlItemId', 'updatedAt'
-                         ])
+                         (
+                           isOwner(userId) && (
+                             // Action: Stock update (e.g., sale deduction or quick restock)
+                             incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt', 'updatedByUid']) ||
+                             // Action: Collaborator membership sync on owner products
+                             incoming().diff(existing()).affectedKeys().hasOnly(['collaboratorUids', 'updatedAt']) ||
+                             // Action: Full or partial product details update
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'title', 'description', 'sku', 'vehicleCompatibility',
+                               'costUsd', 'salePriceUsd', 'stock', 'lowStockThreshold',
+                               'channels', 'photoUrls', 'localPhotoIds', 'collaboratorUids',
+                               'updatedByUid', 'mlUrl', 'fbUrl', 'mlItemId', 'updatedAt'
+                             ])
+                           )
+                         ) ||
+                         (
+                           isCollaborator(userId) &&
+                           !incoming().diff(existing()).affectedKeys().hasAny(['collaboratorUids', 'userId', 'createdAt', 'createdByUid']) &&
+                           (!('updatedByUid' in incoming()) || incoming().updatedByUid == request.auth.uid) && (
+                             incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt', 'updatedByUid']) ||
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'title', 'description', 'sku', 'vehicleCompatibility',
+                               'costUsd', 'salePriceUsd', 'stock', 'lowStockThreshold',
+                               'channels', 'photoUrls', 'localPhotoIds', 'updatedByUid',
+                               'mlUrl', 'fbUrl', 'mlItemId', 'updatedAt'
+                             ])
+                           )
+                         )
                        );
 
       allow delete: if isOwner(userId) && isValidId(productId);
 
       match /photos/{photoId} {
-        allow list: if isOwner(userId) && isValidId(productId);
-        allow get: if isOwner(userId) && isValidId(productId) && isValidId(photoId);
+        allow list: if isValidId(productId) && (
+                       isOwner(userId) ||
+                       (isSignedIn() && request.auth.uid in resource.data.collaboratorUids)
+                     );
+        allow get: if isValidId(productId) && isValidId(photoId) &&
+                      (isOwner(userId) || isCollaborator(userId));
 
-        allow create: if isOwner(userId) &&
-                         isValidId(productId) &&
+        allow create: if isValidId(productId) &&
                          isValidId(photoId) &&
                          incoming().keys().hasAll(['userId', 'productId', 'imageBase64', 'orderIndex', 'createdAt']) &&
-                         incoming().keys().hasOnly(['userId', 'productId', 'imageBase64', 'orderIndex', 'createdAt']) &&
-                         isValidProductPhoto(incoming(), userId, productId);
+                         incoming().keys().hasOnly(['userId', 'productId', 'imageBase64', 'orderIndex', 'collaboratorUids', 'createdAt']) &&
+                         isValidProductPhoto(incoming(), userId, productId) && (
+                           isOwner(userId) ||
+                           (isCollaborator(userId) && incoming().collaboratorUids == [request.auth.uid])
+                         );
 
-        allow delete: if isOwner(userId) && isValidId(productId) && isValidId(photoId);
+        allow update: if isOwner(userId) &&
+                         isValidId(productId) &&
+                         isValidId(photoId) &&
+                         isValidProductPhoto(incoming(), userId, productId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['collaboratorUids']);
+
+        allow delete: if isValidId(productId) && isValidId(photoId) &&
+                         (isOwner(userId) || isCollaborator(userId));
       }
     }
 
+    // Sales ledger remains strictly owner-only
     match /users/{userId}/sales/{saleId} {
       allow list: if isOwner(userId);
       allow get: if isOwner(userId) && isValidId(saleId);
@@ -145,6 +255,72 @@ service cloud.firestore {
                        isValidSaleRecord(incoming(), userId);
 
       allow delete: if isOwner(userId) && isValidId(saleId);
+    }
+
+    // Collaborator roster under each owner's workspace
+    match /users/{userId}/collaborators/{collabUid} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) || isOwner(collabUid);
+
+      allow create: if isValidId(userId) &&
+                       isValidId(collabUid) &&
+                       collabUid != userId &&
+                       isValidCollaboratorAccept(userId, collabUid);
+
+      allow delete: if isOwner(userId) || isOwner(collabUid);
+    }
+
+    // Collaborator's saved bookmarks of joined owner workspaces
+    match /users/{userId}/joined_workspaces/{ownerUid} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(ownerUid);
+
+      allow create, update: if isOwner(userId) &&
+                               isValidId(ownerUid) &&
+                               ownerUid != userId &&
+                               incoming().keys().hasAll(['ownerUid', 'ownerName', 'ownerEmail', 'inviteCode', 'joinedAt']) &&
+                               incoming().keys().hasOnly(['ownerUid', 'ownerName', 'ownerEmail', 'inviteCode', 'joinedAt']) &&
+                               incoming().ownerUid == ownerUid &&
+                               incoming().ownerName is string && incoming().ownerName.size() >= 1 && incoming().ownerName.size() <= 120 &&
+                               incoming().ownerEmail is string && incoming().ownerEmail.size() >= 3 && incoming().ownerEmail.size() <= 160 &&
+                               isValidInviteCode(incoming().inviteCode) &&
+                               incoming().joinedAt is timestamp && incoming().joinedAt <= request.time &&
+                               isCollaborator(ownerUid);
+
+      allow delete: if isOwner(userId) && isValidId(ownerUid);
+    }
+
+    // Email-verified invitations scoped to owner and matching verified recipient email
+    match /workspace_invites/{inviteCode} {
+      allow list: if isSignedIn() && (
+                     resource.data.ownerUid == request.auth.uid ||
+                     (isVerifiedEmail() && resource.data.collaboratorEmail == verifiedEmailLower())
+                   );
+
+      allow get: if isValidInviteCode(inviteCode) && isSignedIn() && (
+                    existing().ownerUid == request.auth.uid ||
+                    (isVerifiedEmail() && existing().collaboratorEmail == verifiedEmailLower())
+                  );
+
+      allow create: if isSignedIn() &&
+                       isValidInviteCode(inviteCode) &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'ownerName', 'ownerEmail', 'collaboratorEmail', 'status', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'ownerName', 'ownerEmail', 'collaboratorEmail', 'status', 'createdAt'
+                       ]) &&
+                       isValidWorkspaceInviteCreate(incoming());
+
+      allow update: if isVerifiedEmail() &&
+                       isValidInviteCode(inviteCode) &&
+                       existing().status == 'PENDING' &&
+                       existing().collaboratorEmail == verifiedEmailLower() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid']) &&
+                       incoming().status == 'ACCEPTED' &&
+                       incoming().acceptedByUid == request.auth.uid;
+
+      allow delete: if isSignedIn() && existing().ownerUid == request.auth.uid;
     }
   }
 }

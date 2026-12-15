@@ -1,11 +1,14 @@
 package com.example.ui.screens
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,11 +34,17 @@ import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -46,7 +55,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -68,18 +76,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.importer.MercadoLibreImporter
 import com.example.data.model.ImportedMlProduct
 import com.example.data.model.Product
 import com.example.data.model.ProductDraft
 import com.example.data.model.ProductPhoto
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.Base64Image
-import com.example.ui.theme.CobaltContainer
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.components.studioOutlinedFieldColors
+import com.example.ui.theme.GoogleSansFamily
+import com.example.ui.theme.OnStudioVioletContainer
 import com.example.ui.theme.ProfitEmerald
 import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.StudioGeminiBrush
+import com.example.ui.theme.StudioInputSurface
+import com.example.ui.theme.StudioViolet
+import com.example.ui.theme.StudioVioletContainer
 import com.example.ui.viewmodel.PhotoStudioState
 import kotlinx.coroutines.launch
 
@@ -260,21 +272,21 @@ fun ProductFormSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color.White
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 18.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = when {
                     editingProduct != null -> "Editar repuesto"
-                    prefilledFromAi != null -> "Revisar repuesto escaneado"
-                    prefilledFromMl != null -> "Revisar repuesto importado"
+                    prefilledFromAi != null -> "Revisar IA"
+                    prefilledFromMl != null -> "Revisar ML"
                     else -> "Nuevo repuesto"
                 },
                 style = MaterialTheme.typography.headlineSmall
@@ -283,7 +295,8 @@ fun ProductFormSheet(
             if (prefilledFromMl?.currencyNote != null) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
                 ) {
                     Text(
                         text = prefilledFromMl.currencyNote,
@@ -302,7 +315,8 @@ fun ProductFormSheet(
                 if (note.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = ProfitEmeraldContainer.copy(alpha = 0.55f),
+                        color = ProfitEmeraldContainer,
+                        border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -315,323 +329,450 @@ fun ProductFormSheet(
                 }
             }
 
-            // Photos Section
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Card 1: Photos
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = StudioInputSurface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Text(
-                    text = "Fotos del producto (${remotePhotoUrls.size + keptLocalPhotos.size + newPickedUris.size})",
-                    style = MaterialTheme.typography.titleSmall
-                )
-                if (isAutoEnhancing) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Collections,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Fotos (${remotePhotoUrls.size + keptLocalPhotos.size + newPickedUris.size})",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = GoogleSansFamily,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                        }
+                        if (isAutoEnhancing) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Text(
+                                    text = "Mejorando...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    if (remotePhotoUrls.isNotEmpty() || keptLocalPhotos.isNotEmpty() || newPickedUris.isNotEmpty()) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(remotePhotoUrls) { url ->
+                                RemovableThumbBox(
+                                    onRemove = { remotePhotoUrls.remove(url) },
+                                    onOpenStudio = {
+                                        onResetPhotoStudio()
+                                        activeStudioTarget = StudioTarget.RemoteUrl(url)
+                                    }
+                                ) {
+                                    AsyncImage(
+                                        model = url,
+                                        contentDescription = "Foto remota",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            items(keptLocalPhotos, key = { it.id }) { photo ->
+                                RemovableThumbBox(
+                                    onRemove = {
+                                        keptLocalPhotos.remove(photo)
+                                        removedLocalPhotoIds.add(photo.id)
+                                    },
+                                    onOpenStudio = {
+                                        scope.launch {
+                                            val tempUri = ShareListingHelper.saveBase64ToCacheUri(context, photo.imageBase64)
+                                            if (tempUri != null) {
+                                                onResetPhotoStudio()
+                                                activeStudioTarget = StudioTarget.ExistingLocal(photo, tempUri)
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Base64Image(
+                                        base64 = photo.imageBase64,
+                                        contentDescription = "Foto guardada",
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            items(newPickedUris) { uri ->
+                                RemovableThumbBox(
+                                    onRemove = { newPickedUris.remove(uri) },
+                                    onOpenStudio = {
+                                        onResetPhotoStudio()
+                                        activeStudioTarget = StudioTarget.LocalUri(uri)
+                                    }
+                                ) {
+                                    AsyncImage(
+                                        model = uri,
+                                        contentDescription = "Nueva foto",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val uri = ShareListingHelper.createCameraCaptureUri(context)
+                                pendingCameraUri = uri
+                                cameraLauncher.launch(uri)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .testTag("take_form_photo_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoCamera,
+                                contentDescription = "Tomar foto con cámara",
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .testTag("pick_gallery_photos_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = "Elegir fotos de galería",
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showAddPhotoUrlDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .testTag("add_photo_url_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddLink,
+                                contentDescription = "Agregar foto por URL",
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = StudioVioletContainer.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, StudioGeminiBrush),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoFixHigh,
+                                contentDescription = null,
+                                tint = StudioViolet,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Estudio automático",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = OnStudioVioletContainer
+                                )
+                                Text(
+                                    text = "Mejora luz y fondo",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = autoEnhanceOnAdd,
+                                onCheckedChange = { autoEnhanceOnAdd = it },
+                                modifier = Modifier.testTag("auto_enhance_photos_switch")
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Card 2: Price & Stock
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = StudioInputSurface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Text(
-                            text = "Mejorando luz y fondo...",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CobaltPrimary
-                        )
-                    }
-                }
-            }
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(remotePhotoUrls) { url ->
-                    RemovableThumbBox(
-                        onRemove = { remotePhotoUrls.remove(url) },
-                        onOpenStudio = {
-                            onResetPhotoStudio()
-                            activeStudioTarget = StudioTarget.RemoteUrl(url)
-                        }
-                    ) {
-                        AsyncImage(
-                            model = url,
-                            contentDescription = "Foto remota",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-                items(keptLocalPhotos, key = { it.id }) { photo ->
-                    RemovableThumbBox(
-                        onRemove = {
-                            keptLocalPhotos.remove(photo)
-                            removedLocalPhotoIds.add(photo.id)
-                        },
-                        onOpenStudio = {
-                            scope.launch {
-                                val tempUri = ShareListingHelper.saveBase64ToCacheUri(context, photo.imageBase64)
-                                if (tempUri != null) {
-                                    onResetPhotoStudio()
-                                    activeStudioTarget = StudioTarget.ExistingLocal(photo, tempUri)
-                                }
-                            }
-                        }
-                    ) {
-                        Base64Image(
-                            base64 = photo.imageBase64,
-                            contentDescription = "Foto guardada",
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-                items(newPickedUris) { uri ->
-                    RemovableThumbBox(
-                        onRemove = { newPickedUris.remove(uri) },
-                        onOpenStudio = {
-                            onResetPhotoStudio()
-                            activeStudioTarget = StudioTarget.LocalUri(uri)
-                        }
-                    ) {
-                        AsyncImage(
-                            model = uri,
-                            contentDescription = "Nueva foto",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        val uri = ShareListingHelper.createCameraCaptureUri(context)
-                        pendingCameraUri = uri
-                        cameraLauncher.launch(uri)
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .testTag("take_form_photo_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoCamera,
-                        contentDescription = "Tomar foto con cámara",
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                OutlinedButton(
-                    onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .testTag("pick_gallery_photos_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AddPhotoAlternate,
-                        contentDescription = "Elegir fotos de galería",
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                OutlinedButton(
-                    onClick = { showAddPhotoUrlDialog = true },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .testTag("add_photo_url_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AddLink,
-                        contentDescription = "Agregar foto por URL",
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = CobaltContainer.copy(alpha = 0.28f),
-                border = BorderStroke(1.dp, SlateBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoFixHigh,
-                        contentDescription = null,
-                        tint = CobaltPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Estudio automático al agregar fotos",
-                            style = MaterialTheme.typography.labelLarge
+                        Icon(
+                            imageVector = Icons.Rounded.Sell,
+                            contentDescription = null,
+                            tint = ProfitEmerald,
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Aumenta nitidez, iluminación y limpia bordes a blanco; toca \"Estudio\" en cada foto para quitar el fondo con IA.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "Precio y Stock",
+                            style = MaterialTheme.typography.titleSmall
                         )
                     }
-                    Switch(
-                        checked = autoEnhanceOnAdd,
-                        onCheckedChange = { autoEnhanceOnAdd = it },
-                        colors = SwitchDefaults.colors(checkedTrackColor = CobaltPrimary),
-                        modifier = Modifier.testTag("auto_enhance_photos_switch")
+
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("Título *") },
+                        placeholder = { Text("Ej: Pastillas Toyota Corolla 2016") },
+                        singleLine = false,
+                        maxLines = 2,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = studioOutlinedFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("product_title_input")
                     )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = costText,
+                            onValueChange = { costText = it },
+                            label = { Text("Costo $") },
+                            placeholder = { Text("0.00") },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontFamily = GoogleSansFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = studioOutlinedFieldColors(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("product_cost_input")
+                        )
+                        OutlinedTextField(
+                            value = salePriceText,
+                            onValueChange = { salePriceText = it },
+                            label = { Text("Venta $") },
+                            placeholder = { Text("0.00") },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontFamily = GoogleSansFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = studioOutlinedFieldColors(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("product_sale_price_input")
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ProfitEmeraldContainer,
+                        border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Ganancia",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${if (liveProfit >= 0) "+" else ""}${ShareListingHelper.formatUsd(liveProfit)} (${String.format("%.0f", liveMargin)}%)",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = GoogleSansFamily,
+                                    fontFeatureSettings = "tnum",
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (liveProfit >= 0) ProfitEmerald else MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = stockText,
+                            onValueChange = { stockText = it.filter { c -> c.isDigit() } },
+                            label = { Text("Stock") },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontFamily = GoogleSansFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = studioOutlinedFieldColors(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("product_stock_input")
+                        )
+                        OutlinedTextField(
+                            value = lowStockText,
+                            onValueChange = { lowStockText = it.filter { c -> c.isDigit() } },
+                            label = { Text("Mínimo") },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontFamily = GoogleSansFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = studioOutlinedFieldColors(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text("Título del repuesto *") },
-                placeholder = { Text("Ej: Pastillas de freno Toyota Corolla 2016") },
-                singleLine = false,
-                maxLines = 2,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("product_title_input")
-            )
-
-            // Pricing & Profit Row
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = costText,
-                    onValueChange = { costText = it },
-                    label = { Text("Costo USD ($)") },
-                    placeholder = { Text("0.00") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("product_cost_input")
-                )
-                OutlinedTextField(
-                    value = salePriceText,
-                    onValueChange = { salePriceText = it },
-                    label = { Text("Precio Venta USD ($)") },
-                    placeholder = { Text("0.00") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("product_sale_price_input")
-                )
-            }
-
-            // Live unit profit preview
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = ProfitEmeraldContainer.copy(alpha = 0.65f),
-                modifier = Modifier.fillMaxWidth()
+            // Card 3: Details & Links
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = StudioInputSurface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Ganancia neta por unidad:",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Detalles",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = sku,
+                            onValueChange = { sku = it },
+                            label = { Text("Código / SKU") },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontFamily = GoogleSansFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = studioOutlinedFieldColors(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("product_sku_input")
+                        )
+                        OutlinedTextField(
+                            value = vehicleCompatibility,
+                            onValueChange = { vehicleCompatibility = it },
+                            label = { Text("Vehículo") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = studioOutlinedFieldColors(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("product_vehicle_input")
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = mlUrl,
+                        onValueChange = { mlUrl = it },
+                        label = { Text("Enlace ML") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = studioOutlinedFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Text(
-                        text = "${if (liveProfit >= 0) "+" else ""}${ShareListingHelper.formatUsd(liveProfit)} (${String.format("%.0f", liveMargin)}%)",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = if (liveProfit >= 0) ProfitEmerald else MaterialTheme.colorScheme.error
+
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text("Descripción") },
+                        placeholder = { Text("Marca, estado, medidas...") },
+                        minLines = 2,
+                        maxLines = 5,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = studioOutlinedFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("product_description_input")
                     )
                 }
             }
-
-            // Stock & Low stock threshold
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = stockText,
-                    onValueChange = { stockText = it.filter { c -> c.isDigit() } },
-                    label = { Text("Stock disponible") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("product_stock_input")
-                )
-                OutlinedTextField(
-                    value = lowStockText,
-                    onValueChange = { lowStockText = it.filter { c -> c.isDigit() } },
-                    label = { Text("Alerta stock bajo") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = sku,
-                    onValueChange = { sku = it },
-                    label = { Text("Código / Nro. Parte") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("product_sku_input")
-                )
-                OutlinedTextField(
-                    value = vehicleCompatibility,
-                    onValueChange = { vehicleCompatibility = it },
-                    label = { Text("Marca / Vehículo") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("product_vehicle_input")
-                )
-            }
-
-            OutlinedTextField(
-                value = mlUrl,
-                onValueChange = { mlUrl = it },
-                label = { Text("Enlace de publicación Mercado Libre (opcional)") },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = description,
-                onValueChange = { description = it },
-                label = { Text("Descripción para clientes") },
-                placeholder = { Text("Estado, marca, medidas, ubicación o envíos...") },
-                minLines = 3,
-                maxLines = 6,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("product_description_input")
-            )
 
             if (validationError != null) {
                 Text(
@@ -679,7 +820,10 @@ fun ProductFormSheet(
                 },
                 enabled = !isSaving,
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CobaltPrimary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
@@ -688,7 +832,7 @@ fun ProductFormSheet(
                 if (isSaving) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onPrimary,
                         strokeWidth = 2.dp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -696,7 +840,7 @@ fun ProductFormSheet(
                 } else {
                     Icon(Icons.Rounded.Save, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Guardar repuesto")
+                    Text("Guardar")
                 }
             }
 
@@ -705,30 +849,85 @@ fun ProductFormSheet(
     }
 
     if (showAddPhotoUrlDialog) {
+        val parsedUrls = remember(photoUrlInput) {
+            MercadoLibreImporter.extractAllPhotoUrlsStatic(photoUrlInput)
+        }
+        val newUniqueCount = remember(parsedUrls, remotePhotoUrls.toList()) {
+            parsedUrls.count { it !in remotePhotoUrls }
+        }
         AlertDialog(
             onDismissRequest = { showAddPhotoUrlDialog = false },
-            title = { Text("Agregar URL de foto") },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("URLs de fotos") },
             text = {
-                OutlinedTextField(
-                    value = photoUrlInput,
-                    onValueChange = { photoUrlInput = it },
-                    label = { Text("https://...") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Pega 1 o más enlaces (sin límite).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = photoUrlInput,
+                        onValueChange = { photoUrlInput = it },
+                        label = { Text("Enlaces de imagen") },
+                        placeholder = { Text("https://.../foto1.jpg\nhttps://.../foto2.jpg") },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+                                    if (!clipText.isNullOrBlank()) {
+                                        photoUrlInput = if (photoUrlInput.isBlank()) {
+                                            clipText.trim()
+                                        } else {
+                                            "${photoUrlInput.trimEnd()}\n${clipText.trim()}"
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("paste_photo_urls_button")
+                            ) {
+                                Icon(Icons.Rounded.ContentPaste, contentDescription = "Pegar URLs")
+                            }
+                        },
+                        singleLine = false,
+                        minLines = 3,
+                        maxLines = 8,
+                        colors = studioOutlinedFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("photo_urls_multiline_input")
+                    )
+                    if (parsedUrls.isNotEmpty()) {
+                        Text(
+                            text = if (newUniqueCount == parsedUrls.size) {
+                                "${parsedUrls.size} URL(s) válidas detectadas"
+                            } else {
+                                "$newUniqueCount URL(s) nuevas (${parsedUrls.size - newUniqueCount} ya agregadas)"
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = GoogleSansFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             },
             confirmButton = {
                 Button(
+                    enabled = newUniqueCount > 0,
                     onClick = {
-                        val trimmed = photoUrlInput.trim()
-                        if (trimmed.startsWith("https://") && remotePhotoUrls.size < 10) {
-                            remotePhotoUrls.add(trimmed)
+                        parsedUrls.forEach { url ->
+                            if (url !in remotePhotoUrls) {
+                                remotePhotoUrls.add(url)
+                            }
                         }
                         photoUrlInput = ""
                         showAddPhotoUrlDialog = false
-                    }
+                    },
+                    modifier = Modifier.testTag("confirm_photo_urls_button")
                 ) {
-                    Text("Agregar")
+                    Text(if (newUniqueCount > 1) "Agregar $newUniqueCount fotos" else "Agregar")
                 }
             },
             dismissButton = {
@@ -793,12 +992,13 @@ private fun RemovableThumbBox(
             .size(96.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Color.White)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
     ) {
         content()
         Surface(
             onClick = onRemove,
             shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.68f),
+            color = Color.Black.copy(alpha = 0.72f),
             contentColor = Color.White,
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -816,8 +1016,9 @@ private fun RemovableThumbBox(
         Surface(
             onClick = onOpenStudio,
             shape = RoundedCornerShape(8.dp),
-            color = CobaltPrimary.copy(alpha = 0.90f),
-            contentColor = Color.White,
+            color = StudioVioletContainer.copy(alpha = 0.94f),
+            contentColor = OnStudioVioletContainer,
+            border = BorderStroke(0.75.dp, StudioViolet.copy(alpha = 0.6f)),
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(4.dp)

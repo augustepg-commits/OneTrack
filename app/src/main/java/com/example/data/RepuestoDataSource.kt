@@ -8,24 +8,32 @@ import com.example.data.model.SaleRecord
 import kotlinx.coroutines.flow.Flow
 
 interface RepuestoDataSource {
-    fun observeProducts(userId: String): Flow<List<Product>>
-    suspend fun getProductPhotosOnce(userId: String, productId: String): Result<List<ProductPhoto>>
-    fun observeSales(userId: String): Flow<List<SaleRecord>>
+    fun observeProducts(workspaceOwnerId: String): Flow<List<Product>>
+    suspend fun getProductPhotosOnce(workspaceOwnerId: String, productId: String): Result<List<ProductPhoto>>
+    fun observeSales(workspaceOwnerId: String): Flow<List<SaleRecord>>
 
     suspend fun saveProduct(
-        userId: String,
+        workspaceOwnerId: String,
         existingProduct: Product?,
         draft: ProductDraft,
         existingLocalPhotoIdsToKeep: List<String>,
         newLocalPhotosBase64: List<String>,
-        removedLocalPhotoIds: List<String>
+        removedLocalPhotoIds: List<String>,
+        ownerCollaboratorUids: List<String> = emptyList()
     ): Result<String>
 
-    suspend fun adjustStock(userId: String, productId: String, newStock: Long): Result<Unit>
-    suspend fun deleteProduct(userId: String, productId: String, localPhotoIds: List<String>): Result<Unit>
+    suspend fun saveProductsBatch(
+        workspaceOwnerId: String,
+        drafts: List<ProductDraft>,
+        ownerCollaboratorUids: List<String> = emptyList(),
+        onProgress: ((saved: Int, total: Int) -> Unit)? = null
+    ): Result<List<String>>
+
+    suspend fun adjustStock(workspaceOwnerId: String, productId: String, newStock: Long): Result<Unit>
+    suspend fun deleteProduct(workspaceOwnerId: String, productId: String, localPhotoIds: List<String>): Result<Unit>
 
     suspend fun recordSale(
-        userId: String,
+        workspaceOwnerId: String,
         product: Product,
         quantity: Int,
         finalUnitSalePriceUsd: Double,
@@ -33,5 +41,5 @@ interface RepuestoDataSource {
         customerNote: String?
     ): Result<Unit>
 
-    suspend fun voidSale(userId: String, sale: SaleRecord): Result<Unit>
+    suspend fun voidSale(workspaceOwnerId: String, sale: SaleRecord): Result<Unit>
 }

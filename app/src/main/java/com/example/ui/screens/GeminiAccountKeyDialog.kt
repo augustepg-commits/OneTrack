@@ -45,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -53,12 +52,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.example.ui.theme.CobaltContainer
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.components.studioOutlinedFieldColors
+import com.example.ui.theme.GoogleSansFamily
 import com.example.ui.theme.ProfitEmerald
 import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.StudioGeminiBrush
+import com.example.ui.theme.StudioViolet
+import com.example.ui.theme.StudioVioletContainer
 import com.example.ui.viewmodel.GeminiKeyUiState
 
 @Composable
@@ -78,8 +78,9 @@ fun GeminiAccountKeyDialog(
     Dialog(onDismissRequest = { if (!isBusy) onDismiss() }) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color.White,
-            tonalElevation = 4.dp,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -95,7 +96,8 @@ fun GeminiAccountKeyDialog(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = CobaltContainer
+                        color = StudioVioletContainer,
+                        border = BorderStroke(1.dp, StudioGeminiBrush)
                     ) {
                         Box(
                             modifier = Modifier.padding(10.dp),
@@ -104,7 +106,7 @@ fun GeminiAccountKeyDialog(
                             Icon(
                                 imageVector = Icons.Rounded.Key,
                                 contentDescription = null,
-                                tint = CobaltPrimary
+                                tint = StudioViolet
                             )
                         }
                     }
@@ -124,10 +126,10 @@ fun GeminiAccountKeyDialog(
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (maskedCurrentKey != null) ProfitEmeraldContainer.copy(alpha = 0.7f) else CobaltContainer.copy(alpha = 0.45f),
+                    color = if (maskedCurrentKey != null) ProfitEmeraldContainer else StudioVioletContainer.copy(alpha = 0.7f),
                     border = BorderStroke(
                         1.dp,
-                        if (maskedCurrentKey != null) ProfitEmerald.copy(alpha = 0.35f) else CobaltPrimary.copy(alpha = 0.25f)
+                        if (maskedCurrentKey != null) ProfitEmerald.copy(alpha = 0.4f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -139,7 +141,7 @@ fun GeminiAccountKeyDialog(
                         Icon(
                             imageVector = if (maskedCurrentKey != null) Icons.Rounded.CheckCircle else Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = if (maskedCurrentKey != null) ProfitEmerald else CobaltPrimary,
+                            tint = if (maskedCurrentKey != null) ProfitEmerald else StudioViolet,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
@@ -173,10 +175,10 @@ fun GeminiAccountKeyDialog(
                             }
                             context.startActivity(intent)
                         } catch (_: Exception) {
-                            // Ignore if no browser available
                         }
                     },
                     shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -193,7 +195,8 @@ fun GeminiAccountKeyDialog(
                     label = { Text("Clave API de Gemini (AIza...)") },
                     placeholder = { Text("Pega tu clave de Google AI Studio") },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum"),
+                    colors = studioOutlinedFieldColors(),
                     visualTransformation = if (showKeyText) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         Row {
@@ -260,7 +263,10 @@ fun GeminiAccountKeyDialog(
                     onClick = { onVerifyAndSave(apiKeyInput) },
                     enabled = apiKeyInput.isNotBlank() && !isBusy,
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CobaltPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -269,7 +275,7 @@ fun GeminiAccountKeyDialog(
                     if (isBusy) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onPrimary,
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -286,7 +292,7 @@ fun GeminiAccountKeyDialog(
                         onClick = onRemoveKey,
                         enabled = !isBusy,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, SlateBorder),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)

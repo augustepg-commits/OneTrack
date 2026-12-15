@@ -23,8 +23,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -40,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -49,11 +46,11 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.Product
 import com.example.data.model.SaleChannel
 import com.example.data.share.ShareListingHelper
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.components.studioOutlinedFieldColors
+import com.example.ui.theme.GoogleSansFamily
 import com.example.ui.theme.ProfitEmerald
 import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.StudioOnEmerald
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,7 +79,7 @@ fun RegisterSaleSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color.White
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
@@ -92,7 +89,7 @@ fun RegisterSaleSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Registrar Venta (USD)",
+                text = "Registrar venta",
                 style = MaterialTheme.typography.titleLarge
             )
             Text(
@@ -103,17 +100,16 @@ fun RegisterSaleSheet(
                 overflow = TextOverflow.Ellipsis
             )
 
-            // Quantity stepper
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("Cantidad vendida", style = MaterialTheme.typography.titleSmall)
+                    Text("Cantidad", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "Disponible: ${product.stock} uds",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Stock: ${product.stock}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -126,7 +122,9 @@ fun RegisterSaleSheet(
                         onClick = { if (quantity > 1) quantity-- },
                         enabled = quantity > 1,
                         shape = CircleShape,
-                        border = BorderStroke(1.dp, SlateBorder),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -135,15 +133,15 @@ fun RegisterSaleSheet(
                     }
                     Text(
                         text = "$quantity",
-                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily),
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum"),
                         modifier = Modifier.padding(horizontal = 6.dp)
                     )
                     Surface(
                         onClick = { if (quantity < maxQty) quantity++ },
                         enabled = quantity < maxQty,
                         shape = CircleShape,
-                        color = CobaltPrimary,
-                        contentColor = Color.White,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -156,10 +154,12 @@ fun RegisterSaleSheet(
             OutlinedTextField(
                 value = unitPriceText,
                 onValueChange = { unitPriceText = it },
-                label = { Text("Precio final por unidad (USD)") },
+                label = { Text("Precio USD") },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum"),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
+                colors = studioOutlinedFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("sale_unit_price_input")
@@ -168,16 +168,18 @@ fun RegisterSaleSheet(
             OutlinedTextField(
                 value = customerNote,
                 onValueChange = { customerNote = it },
-                label = { Text("Nota / Cliente / Envío (opcional)") },
-                placeholder = { Text("Ej: Zoom Valencia, entrega personal...") },
+                label = { Text("Nota (opcional)") },
+                placeholder = { Text("Cliente o envío...") },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
+                colors = studioOutlinedFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = ProfitEmeraldContainer.copy(alpha = 0.7f),
+                color = ProfitEmeraldContainer,
+                border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -187,22 +189,22 @@ fun RegisterSaleSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text("Total Cobrado", style = MaterialTheme.typography.labelSmall)
+                        Text("Total", style = MaterialTheme.typography.labelSmall)
                         Text(
-                            text = "${ShareListingHelper.formatUsd(totalRevenue)} USD",
+                            text = ShareListingHelper.formatUsd(totalRevenue),
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = JetBrainsMonoFamily,
+                                fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum",
                                 fontWeight = FontWeight.Bold
                             ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Ganancia Neta", style = MaterialTheme.typography.labelSmall)
+                        Text("Ganancia", style = MaterialTheme.typography.labelSmall)
                         Text(
-                            text = "${if (totalProfit >= 0) "+" else ""}${ShareListingHelper.formatUsd(totalProfit)} USD",
+                            text = "${if (totalProfit >= 0) "+" else ""}${ShareListingHelper.formatUsd(totalProfit)}",
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = JetBrainsMonoFamily,
+                                fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum",
                                 fontWeight = FontWeight.Bold
                             ),
                             color = if (totalProfit >= 0) ProfitEmerald else MaterialTheme.colorScheme.error
@@ -222,7 +224,10 @@ fun RegisterSaleSheet(
                 },
                 enabled = !isSaving && parsedPrice >= 0.0 && product.stock >= quantity,
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ProfitEmerald),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ProfitEmerald,
+                    contentColor = StudioOnEmerald
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
@@ -231,7 +236,7 @@ fun RegisterSaleSheet(
                 if (isSaving) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
-                        color = Color.White,
+                        color = StudioOnEmerald,
                         strokeWidth = 2.dp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -239,7 +244,7 @@ fun RegisterSaleSheet(
                 } else {
                     Icon(Icons.Rounded.PointOfSale, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Confirmar Venta (+${ShareListingHelper.formatUsd(totalProfit)})")
+                    Text("Confirmar (+${ShareListingHelper.formatUsd(totalProfit)})")
                 }
             }
 

@@ -41,6 +41,30 @@ class RepuestoLogicTest {
     }
 
     @Test
+    fun extractAllUrls_and_extractAllPhotoUrls_handleUnlimitedBatchInputs() {
+        val mlInput = buildString {
+            appendLine("Mira este: https://meli.la/2xAbCdE, y este otro:")
+            appendLine("articulo.mercadolibre.com.ve/MLV-789456123-pastillas-freno-_JM")
+            for (i in 1..25) {
+                appendLine("https://articulo.mercadolibre.com.ve/MLV-900000$i-repuesto-$i-_JM")
+            }
+            // Duplicate should be deduped without truncating the 27 unique URLs
+            appendLine("https://meli.la/2xAbCdE")
+        }
+        val parsedMlUrls = MercadoLibreImporter.extractAllUrlsStatic(mlInput)
+        assertEquals(27, parsedMlUrls.size)
+        assertEquals("https://meli.la/2xAbCdE", parsedMlUrls.first())
+
+        val photoInput = (1..22).joinToString(separator = "\n") { idx ->
+            if (idx % 2 == 0) "http://http2.mlstatic.com/D_NQ_NP_${idx}-O.jpg,"
+            else "https://http2.mlstatic.com/D_NQ_NP_${idx}-O.webp"
+        }
+        val parsedPhotos = MercadoLibreImporter.extractAllPhotoUrlsStatic(photoInput)
+        assertEquals(22, parsedPhotos.size)
+        assertEquals("https://http2.mlstatic.com/D_NQ_NP_2-O.jpg", parsedPhotos[1])
+    }
+
+    @Test
     fun productProfitAndStockHelpers_computeCorrectly() {
         val p = Product(
             id = "p1",
@@ -126,5 +150,51 @@ class RepuestoLogicTest {
                 "https://articulo.mercadolibre.com.ve/MLV-789456123-kit-caliper-_JM"
             )
         )
+    }
+
+    @Test
+    fun portableCatalogGenerator_excludesOutOfStockCostAndStockQuantities() {
+        val available = Product(
+            id = "p_avail",
+            title = "Bomba de Agua <Corolla> \"2018\"",
+            sku = "SECRET-SKU-777",
+            description = "Costo secreto 11.45",
+            costUsd = 11.45,
+            salePriceUsd = 29.99,
+            stock = 43219L,
+            photoUrls = listOf("https://http2.mlstatic.com/D_NQ_NP_123-MLV.jpg")
+        )
+        val outOfStock = Product(
+            id = "p_zero",
+            title = "Alternador Agotado Invisible",
+            costUsd = 45.0,
+            salePriceUsd = 89.0,
+            stock = 0L
+        )
+        val items = com.example.data.share.PortableCatalogGenerator.buildSanitizedItems(
+            products = listOf(available, outOfStock),
+            localPhotosByProduct = emptyMap()
+        )
+        assertEquals(1, items.size)
+        assertEquals("p_avail", items[0].id)
+
+        val html = com.example.data.share.PortableCatalogGenerator.buildMiniWebHtml(
+            catalogTitle = "Repuestos Demo",
+            items = items,
+            updatedDateLabel = "15/12/2026 10:00"
+        )
+        assertEquals(true, html.contains("$29.99"))
+        assertEquals(true, html.contains("\\u003CCorolla\\u003E"))
+        assertEquals(false, html.contains("Alternador Agotado Invisible"))
+        assertEquals(false, html.contains("11.45"))
+        assertEquals(false, html.contains("43219"))
+        assertEquals(false, html.contains("SECRET-SKU-777"))
+        assertEquals(false, html.contains("Costo secreto"))
+    }
+
+    @Test
+    fun generateInviteCode_matchesRuleRegex() {
+        val code = com.example.data.firebase.RepuestoRepository.generateInviteCode()
+        assertEquals(true, code.matches(Regex("^RT-[A-Z0-9]{6}$")))
     }
 }

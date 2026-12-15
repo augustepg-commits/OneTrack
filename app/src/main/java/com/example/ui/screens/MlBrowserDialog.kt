@@ -62,11 +62,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.importer.MlWebViewExtractor
 import com.example.data.model.ImportedMlProduct
-import com.example.ui.theme.CobaltContainer
-import com.example.ui.theme.CobaltPrimary
+import com.example.ui.theme.MercadoAmber
 import com.example.ui.theme.MercadoAmberContainer
 import com.example.ui.theme.OnMercadoAmberContainer
-import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.OnStudioVioletContainer
+import com.example.ui.theme.StudioGeminiBrush
+import com.example.ui.theme.StudioVioletContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -89,9 +90,9 @@ fun MlBrowserDialog(
     var statusHint by remember {
         mutableStateOf(
             if (MlWebViewExtractor.isAuthOrChallengeUrl(initialUrl)) {
-                "Inicio de sesión detectado: escaneo en pausa. Al ver la publicación, pulsa \"Escanear ahora\"."
+                "Pausado • inicia sesión y toca Escanear"
             } else {
-                "Si pide sesión o verificación, pausa el escaneo arriba y pulsa \"Escanear ahora\" al ver el repuesto."
+                "Pausa si pide sesión"
             }
         )
     }
@@ -118,7 +119,7 @@ fun MlBrowserDialog(
                 (extracted.challengeDetected || MlWebViewExtractor.isAuthOrChallengeUrl(extracted.url))
             ) {
                 isScanPaused = true
-                statusHint = "Verificación / sesión detectada: escaneo pausado. Inicia sesión y pulsa \"Escanear ahora\" al ver el producto."
+                statusHint = "Sesión detectada • toca Escanear al ver el repuesto"
                 break
             }
 
@@ -153,7 +154,7 @@ fun MlBrowserDialog(
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = Color.White
+            color = MaterialTheme.colorScheme.background
         ) {
             Column(
                 modifier = Modifier
@@ -162,8 +163,8 @@ fun MlBrowserDialog(
                     .navigationBarsPadding()
             ) {
                 Surface(
-                    color = Color.White,
-                    border = BorderStroke(1.dp, SlateBorder)
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -174,7 +175,7 @@ fun MlBrowserDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Navegador Mercado Libre",
+                                    text = "Mercado Libre",
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -183,7 +184,7 @@ fun MlBrowserDialog(
                                     text = statusHint,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -201,9 +202,13 @@ fun MlBrowserDialog(
                             }
                         }
 
-                        // Auto-scan pause/resume banner
                         Surface(
-                            color = if (isScanPaused) MercadoAmberContainer.copy(alpha = 0.7f) else CobaltContainer.copy(alpha = 0.55f),
+                            color = if (isScanPaused) MercadoAmberContainer else MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isScanPaused) MercadoAmber.copy(alpha = 0.4f)
+                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -217,13 +222,9 @@ fun MlBrowserDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = if (isScanPaused) {
-                                        "Escaneo en pausa"
-                                    } else {
-                                        "Escaneo automático activo"
-                                    },
+                                    text = if (isScanPaused) "Pausado" else "Escaneo activo",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (isScanPaused) OnMercadoAmberContainer else CobaltPrimary,
+                                    color = if (isScanPaused) OnMercadoAmberContainer else MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.weight(1f)
                                 )
                                 TextButton(
@@ -231,9 +232,9 @@ fun MlBrowserDialog(
                                         userControlledPause = true
                                         isScanPaused = !isScanPaused
                                         statusHint = if (isScanPaused) {
-                                            "Escaneo pausado. Inicia sesión tranquilo y pulsa \"Escanear ahora\" cuando veas el repuesto."
+                                            "Pausado • toca Escanear al ver el repuesto"
                                         } else {
-                                            "Escaneo automático reanudado; esperando publicación estable..."
+                                            "Escaneo activo"
                                         }
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -245,7 +246,7 @@ fun MlBrowserDialog(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(if (isScanPaused) "Reanudar" else "Pausar escaneo")
+                                    Text(if (isScanPaused) "Reanudar" else "Pausar")
                                 }
                             }
                         }
@@ -254,7 +255,8 @@ fun MlBrowserDialog(
                             LinearProgressIndicator(
                                 progress = { loadProgress / 100f },
                                 modifier = Modifier.fillMaxWidth(),
-                                color = CobaltPrimary
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
                             )
                         }
                     }
@@ -287,7 +289,7 @@ fun MlBrowserDialog(
                                         lastPageFinishedAt = System.currentTimeMillis()
                                         if (!userControlledPause && MlWebViewExtractor.isAuthOrChallengeUrl(url)) {
                                             isScanPaused = true
-                                            statusHint = "Inicio de sesión / código detectado: escaneo pausado. Pulsa \"Escanear ahora\" al abrir el repuesto."
+                                            statusHint = "Sesión detectada • toca Escanear al ver el repuesto"
                                         }
                                     }
                                 }
@@ -299,9 +301,9 @@ fun MlBrowserDialog(
                 }
 
                 Surface(
-                    color = Color.White,
-                    shadowElevation = 6.dp,
-                    border = BorderStroke(1.dp, SlateBorder)
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Row(
                         modifier = Modifier
@@ -319,7 +321,7 @@ fun MlBrowserDialog(
                                     val extracted = MlWebViewExtractor.evaluateExtraction(view, currentUrl)
                                     if (MlWebViewExtractor.isAuthOrChallengeUrl(extracted.url) || extracted.challengeDetected) {
                                         isScanPaused = true
-                                        statusHint = "Aún estás en la pantalla de verificación/sesión. Termina de entrar al producto y luego pulsa \"Escanear ahora\"."
+                                        statusHint = "Completa la sesión y toca Escanear"
                                         return@launch
                                     }
                                     if (extracted.title.isNotBlank()) {
@@ -335,20 +337,23 @@ fun MlBrowserDialog(
                                         hasCompleted = true
                                         onCaptureBitmapWithAi(bmp)
                                     } else {
-                                        statusHint = "Espera a que cargue la página del repuesto e intenta nuevamente."
+                                        statusHint = "Espera que cargue la página"
                                     }
                                 }
                             },
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = CobaltPrimary),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
                             modifier = Modifier
-                                .weight(1.15f)
-                                .height(50.dp)
+                                .weight(1.1f)
+                                .height(48.dp)
                                 .testTag("ml_browser_scan_now_button")
                         ) {
                             Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Escanear ahora", maxLines = 1)
+                            Text("Escanear", maxLines = 1)
                         }
 
                         OutlinedButton(
@@ -367,14 +372,19 @@ fun MlBrowserDialog(
                                 }
                             },
                             shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, StudioGeminiBrush),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = StudioVioletContainer,
+                                contentColor = OnStudioVioletContainer
+                            ),
                             modifier = Modifier
-                                .weight(0.95f)
-                                .height(50.dp)
+                                .weight(0.9f)
+                                .height(48.dp)
                                 .testTag("ml_browser_ai_read_button")
                         ) {
                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Leer con IA", maxLines = 1)
+                            Text("Leer IA", maxLines = 1)
                         }
                     }
                 }

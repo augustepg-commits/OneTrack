@@ -38,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -46,12 +45,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
-import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.CobaltContainer
-import com.example.ui.theme.CobaltPrimary
+import com.example.ui.theme.OnStudioVioletContainer
 import com.example.ui.theme.ProfitEmerald
 import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.StudioGeminiBrush
+import com.example.ui.theme.StudioOnEmerald
+import com.example.ui.theme.StudioViolet
+import com.example.ui.theme.StudioVioletContainer
 import com.example.ui.viewmodel.PhotoStudioState
 
 @Composable
@@ -71,8 +71,9 @@ fun PhotoStudioDialog(
     Dialog(onDismissRequest = { if (!isProcessing) onDismiss() }) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color.White,
-            tonalElevation = 4.dp,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -83,18 +84,19 @@ fun PhotoStudioDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(CobaltContainer),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = StudioVioletContainer,
+                        border = BorderStroke(1.dp, StudioGeminiBrush),
+                        modifier = Modifier.size(38.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoFixHigh,
-                            contentDescription = null,
-                            tint = CobaltPrimary
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoFixHigh,
+                                contentDescription = null,
+                                tint = StudioViolet
+                            )
+                        }
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -110,11 +112,11 @@ fun PhotoStudioDialog(
                     }
                 }
 
-                // Preview Canvas
+                // Preview Canvas stays #FFFFFF inside a hairline dark frame so white-background isolation is clear
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color.White,
-                    border = BorderStroke(1.dp, SlateBorder),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(220.dp)
@@ -131,7 +133,11 @@ fun PhotoStudioDialog(
 
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (successState != null) ProfitEmeraldContainer else Color.Black.copy(alpha = 0.65f),
+                            color = if (successState != null) ProfitEmeraldContainer else Color.Black.copy(alpha = 0.72f),
+                            border = BorderStroke(
+                                0.75.dp,
+                                if (successState != null) ProfitEmerald.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.18f)
+                            ),
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .padding(8.dp)
@@ -152,7 +158,7 @@ fun PhotoStudioDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color.White.copy(alpha = 0.86f)),
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(
@@ -161,7 +167,7 @@ fun PhotoStudioDialog(
                                     modifier = Modifier.padding(16.dp)
                                 ) {
                                     CircularProgressIndicator(
-                                        color = if (studioState.isAiMode) BrandOrange else CobaltPrimary
+                                        color = if (studioState.isAiMode) StudioViolet else MaterialTheme.colorScheme.primary
                                     )
                                     Text(
                                         text = if (studioState.isAiMode) {
@@ -169,7 +175,8 @@ fun PhotoStudioDialog(
                                         } else {
                                             "Aumentando nitidez, luz y fondo blanco..."
                                         },
-                                        style = MaterialTheme.typography.labelMedium
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
@@ -225,9 +232,10 @@ fun PhotoStudioDialog(
                     enabled = !isProcessing,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = BrandOrange,
-                        contentColor = Color.White
+                        containerColor = StudioVioletContainer,
+                        contentColor = OnStudioVioletContainer
                     ),
+                    border = BorderStroke(1.dp, StudioGeminiBrush),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -242,6 +250,7 @@ fun PhotoStudioDialog(
                     onClick = { onEnhanceLocal(whitenBackground) },
                     enabled = !isProcessing,
                     shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -267,7 +276,10 @@ fun PhotoStudioDialog(
                         Button(
                             onClick = { onApplyEnhanced(successState.enhancedUri) },
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ProfitEmerald),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ProfitEmerald,
+                                contentColor = StudioOnEmerald
+                            ),
                             modifier = Modifier.testTag("studio_apply_button")
                         ) {
                             Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))

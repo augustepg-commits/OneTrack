@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_marauno_foreground_1797215315523"
+        android:drawable="@drawable/ic_sheet_logo_1797351368915"
         android:gravity="center" />
 </layer-list>

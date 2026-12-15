@@ -53,6 +53,18 @@
           "type": "array",
           "description": "Document IDs of compressed gallery photos stored in the photos subcollection."
         },
+        "collaboratorUids": {
+          "type": "array",
+          "description": "Authorized collaborator UIDs allowed to list/edit this product."
+        },
+        "createdByUid": {
+          "type": "string",
+          "description": "Optional UID of the user/collaborator who created this item."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Optional UID of the user/collaborator who last edited this item."
+        },
         "mlUrl": {
           "type": "string",
           "description": "Optional Mercado Libre Venezuela listing URL."
@@ -113,6 +125,10 @@
         "orderIndex": {
           "type": "integer",
           "description": "Display order index."
+        },
+        "collaboratorUids": {
+          "type": "array",
+          "description": "Authorized collaborator UIDs allowed to list this photo."
         },
         "createdAt": {
           "type": "string",
@@ -201,6 +217,119 @@
         "dayKey",
         "soldAt"
       ]
+    },
+    "WorkspaceInvite": {
+      "title": "WorkspaceInvite",
+      "description": "Email-verified invitation allowing a collaborator to edit an owner's inventory.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Owner display label."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Owner Google email."
+        },
+        "collaboratorEmail": {
+          "type": "string",
+          "description": "Lowercase Google email address of the invited collaborator."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACCEPTED"],
+          "description": "Invitation status."
+        },
+        "acceptedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the collaborator who accepted."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ownerName",
+        "ownerEmail",
+        "collaboratorEmail",
+        "status",
+        "createdAt"
+      ]
+    },
+    "CollaboratorMember": {
+      "title": "CollaboratorMember",
+      "description": "Active collaborator authorized to create and edit products in an owner's catalog.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string"
+        },
+        "collaboratorUid": {
+          "type": "string"
+        },
+        "collaboratorEmail": {
+          "type": "string"
+        },
+        "collaboratorName": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["EDITOR"]
+        },
+        "inviteCode": {
+          "type": "string"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "collaboratorUid",
+        "collaboratorEmail",
+        "collaboratorName",
+        "role",
+        "inviteCode",
+        "joinedAt"
+      ]
+    },
+    "JoinedWorkspace": {
+      "title": "JoinedWorkspace",
+      "description": "Collaborator's bookmark of a shared owner catalog workspace.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string"
+        },
+        "ownerName": {
+          "type": "string"
+        },
+        "ownerEmail": {
+          "type": "string"
+        },
+        "inviteCode": {
+          "type": "string"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ownerName",
+        "ownerEmail",
+        "inviteCode",
+        "joinedAt"
+      ]
     }
   },
   "firestore": {
@@ -208,7 +337,7 @@
       "schema": {
         "$ref": "#/entities/Product"
       },
-      "description": "User-owned spare parts inventory catalog."
+      "description": "User-owned spare parts inventory catalog with optional collaborator write access."
     },
     "/users/{userId}/products/{productId}/photos/{photoId}": {
       "schema": {
@@ -220,7 +349,25 @@
       "schema": {
         "$ref": "#/entities/SaleRecord"
       },
-      "description": "User-owned sales ledger with automated daily USD profits."
+      "description": "Owner-only sales ledger with automated daily USD profits."
+    },
+    "/users/{userId}/collaborators/{collaboratorUid}": {
+      "schema": {
+        "$ref": "#/entities/CollaboratorMember"
+      },
+      "description": "Owner's authorized collaborators list."
+    },
+    "/users/{userId}/joined_workspaces/{ownerUid}": {
+      "schema": {
+        "$ref": "#/entities/JoinedWorkspace"
+      },
+      "description": "Workspaces joined by a collaborator."
+    },
+    "/workspace_invites/{inviteCode}": {
+      "schema": {
+        "$ref": "#/entities/WorkspaceInvite"
+      },
+      "description": "Verified collaborator invitations keyed by invite code."
     }
   }
 }

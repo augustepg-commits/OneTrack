@@ -21,11 +21,16 @@ import com.example.data.model.ProductDraft
 import com.example.data.model.ProductPhoto
 import com.example.data.model.SaleChannel
 import com.example.data.model.UiState
+import com.example.data.share.PortableCatalogGenerator
 import com.example.data.share.ShareListingHelper
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -39,6 +44,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.UUID
 
 enum class CatalogFilter(val label: String) {
     ALL("Todos"),
@@ -85,21 +93,62 @@ sealed interface GeminiKeyUiState {
     data class Error(val message: String) : GeminiKeyUiState
 }
 
+enum class BatchItemStatus {
+    PENDING,
+    EXTRACTING,
+    READY,
+    NEEDS_BROWSER,
+    FAILED
+}
+
+data class BatchPublicationItem(
+    val id: String = UUID.randomUUID().toString(),
+    val sourceUrl: String = "",
+    val status: BatchItemStatus = BatchItemStatus.READY,
+    val statusNote: String? = null,
+    val title: String = "",
+    val description: String = "",
+    val sku: String = "",
+    val vehicleCompatibility: String = "",
+    val costUsdText: String = "",
+    val salePriceUsdText: String = "",
+    val stockText: String = "1",
+    val lowStockThresholdText: String = "2",
+    val photoUrls: List<String> = emptyList(),
+    val mlUrl: String? = null,
+    val mlItemId: String? = null,
+    val isSelected: Boolean = true
+)
+
+data class BatchImportUiState(
+    val items: List<BatchPublicationItem> = emptyList(),
+    val isExtracting: Boolean = false,
+    val extractedCount: Int = 0,
+    val extractTotalCount: Int = 0,
+    val isSavingBatch: Boolean = false,
+    val savedCount: Int = 0,
+    val saveTotalCount: Int = 0
+)
+
 class InventoryViewModel(
     private val repository: RepuestoDataSource,
     private val mlImporter: MercadoLibreImporter,
-    val currentUserId: String,
+    val signedInUserId: String,
+    val workspaceOwnerId: String = signedInUserId,
+    private val ownerCollaboratorUidsProvider: () -> List<String> = { emptyList() },
     appContext: Context? = null,
     private val devApiClient: GeminiDeveloperApiClient = GeminiDeveloperApiClient(),
     labelAnalyzerOverride: PartLabelAiAnalyzer? = null,
     photoStudioProcessorOverride: PhotoStudioProcessor? = null
 ) : ViewModel() {
 
+    val isOwnerWorkspace: Boolean = signedInUserId == workspaceOwnerId
+
     private val appCtx: Context? = appContext?.applicationContext
 
     @Volatile
     private var activeUserGeminiKey: String? = appContext?.let {
-        UserGeminiKeyStore.getApiKey(it, currentUserId)
+        UserGeminiKeyStore.getApiKey(it, signedInUserId)
     }
 
     private val labelAnalyzer: PartLabelAiAnalyzer = labelAnalyzerOverride
@@ -114,7 +163,7 @@ class InventoryViewModel(
             devApiClient = devApiClient
         )
 
-    val productsState: StateFlow<UiState<List<Product>>> = repository.observeProducts(currentUserId)
+    val productsState: StateFlow<UiState<List<Product>>> = repository.observeProducts(workspaceOwnerId)
         .map<List<Product>, UiState<List<Product>>> { UiState.Success(it) }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
@@ -208,6 +257,10 @@ class InventoryViewModel(
     private val _isSharing = MutableStateFlow(false)
     val isSharing: StateFlow<Boolean> = _isSharing.asStateFlow()
 
+    private val _batchState = MutableStateFlow(BatchImportUiState())
+    val batchState: StateFlow<BatchImportUiState> = _batchState.asStateFlow()
+    private var batchExtractionJob: Job? = null
+
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
 
@@ -221,7 +274,7 @@ class InventoryViewModel(
             _geminiKeyUiState.value = GeminiKeyUiState.Validating
             try {
                 val res = devApiClient.validateApiKey(cleaned)
-                UserGeminiKeyStore.saveApiKey(context, currentUserId, cleaned)
+                UserGeminiKeyStore.saveApiKey(context, signedInUserId, cleaned)
                 activeUserGeminiKey = cleaned
                 _maskedUserGeminiKey.value = UserGeminiKeyStore.maskKey(cleaned)
                 val imgNote = if (res.imageModel != null) {
@@ -245,7 +298,7 @@ class InventoryViewModel(
     }
 
     fun clearUserGeminiKey(context: Context) {
-        UserGeminiKeyStore.clearApiKey(context, currentUserId)
+        UserGeminiKeyStore.clearApiKey(context, signedInUserId)
         activeUserGeminiKey = null
         _maskedUserGeminiKey.value = null
         _geminiKeyUiState.value = GeminiKeyUiState.Idle
@@ -273,7 +326,7 @@ class InventoryViewModel(
 
         viewModelScope.launch {
             try {
-                val res = repository.getProductPhotosOnce(currentUserId, product.id)
+                val res = repository.getProductPhotosOnce(workspaceOwnerId, product.id)
                 res.onSuccess { photos ->
                     _localPhotosByProduct.update { map ->
                         map + (product.id to photos)
@@ -626,20 +679,22 @@ class InventoryViewModel(
                 val compressedBase64List = newPickedUris.mapNotNull { uri ->
                     ShareListingHelper.compressUriToBase64(context, uri)
                 }
+                val collabUids = if (isOwnerWorkspace) ownerCollaboratorUidsProvider() else emptyList()
                 val result = repository.saveProduct(
-                    userId = currentUserId,
+                    workspaceOwnerId = workspaceOwnerId,
                     existingProduct = existingProduct,
                     draft = draft,
                     existingLocalPhotoIdsToKeep = existingLocalPhotoIdsToKeep,
                     newLocalPhotosBase64 = compressedBase64List,
-                    removedLocalPhotoIds = removedLocalPhotoIds
+                    removedLocalPhotoIds = removedLocalPhotoIds,
+                    ownerCollaboratorUids = collabUids
                 )
                 result.fold(
                     onSuccess = { savedId ->
                         // Force refresh cached photos for this product
                         _localPhotosByProduct.update { it - savedId }
                         _snackbarEvents.tryEmit(
-                            if (existingProduct == null) "Repuesto guardado en tu inventario."
+                            if (existingProduct == null) "Repuesto guardado en el catálogo."
                             else "Repuesto actualizado."
                         )
                         onSuccess(savedId)
@@ -654,21 +709,386 @@ class InventoryViewModel(
         }
     }
 
+    // --- Unlimited Multi-URL & Batch Publication Queue ---
+
+    fun enqueueAndExtractMlUrls(rawInput: String) {
+        val urls = mlImporter.extractAllUrls(rawInput)
+        if (urls.isEmpty()) {
+            _snackbarEvents.tryEmit("No se detectaron URLs válidas de Mercado Libre.")
+            return
+        }
+
+        val existingUrls = _batchState.value.items.mapNotNull { it.mlUrl ?: it.sourceUrl.takeIf(String::isNotBlank) }.toSet()
+        val newUrls = urls.filter { it !in existingUrls }
+        if (newUrls.isEmpty()) {
+            _snackbarEvents.tryEmit("Esos enlaces ya están en tu lista actual.")
+            return
+        }
+
+        val newItems = newUrls.map { url ->
+            val fallback = mlImporter.buildFallbackImportedFromUrl(url)
+            BatchPublicationItem(
+                sourceUrl = url,
+                status = BatchItemStatus.PENDING,
+                statusNote = "En cola para extraer...",
+                title = fallback.title,
+                sku = fallback.sku,
+                stockText = "1",
+                lowStockThresholdText = "2",
+                mlUrl = fallback.mlUrl,
+                mlItemId = fallback.mlItemId.takeIf { it.isNotBlank() },
+                isSelected = true
+            )
+        }
+
+        _batchState.update { cur ->
+            cur.copy(items = cur.items + newItems)
+        }
+
+        launchBatchExtractionForPending()
+    }
+
+    private fun launchBatchExtractionForPending() {
+        batchExtractionJob?.cancel()
+        batchExtractionJob = viewModelScope.launch {
+            val pendingTargets = _batchState.value.items.filter {
+                it.status == BatchItemStatus.PENDING && (it.mlUrl ?: it.sourceUrl).isNotBlank()
+            }
+            if (pendingTargets.isEmpty()) {
+                _batchState.update { it.copy(isExtracting = false) }
+                return@launch
+            }
+
+            _batchState.update {
+                it.copy(
+                    isExtracting = true,
+                    extractedCount = 0,
+                    extractTotalCount = pendingTargets.size
+                )
+            }
+
+            try {
+                // Phase 1: Fast parallel API & HTML extraction (bounded 4 concurrent HTTP calls)
+                val semaphore = Semaphore(4)
+                val needsWebView = mutableListOf<BatchPublicationItem>()
+                var doneCount = 0
+
+                val outcomes = coroutineScope {
+                    pendingTargets.map { target ->
+                        async {
+                            semaphore.withPermit {
+                                val targetUrl = target.mlUrl ?: target.sourceUrl
+                                updateBatchItemInternal(target.id) {
+                                    it.copy(
+                                        status = BatchItemStatus.EXTRACTING,
+                                        statusNote = "Leyendo publicación..."
+                                    )
+                                }
+                                val res = mlImporter.importFromUrl(targetUrl, webPageExtractor = null)
+                                target to res
+                            }
+                        }
+                    }.awaitAll()
+                }
+
+                for ((target, result) in outcomes) {
+                    if (result.isSuccess) {
+                        val imported = result.getOrThrow()
+                        applyImportedToItem(target.id, imported)
+                        doneCount++
+                        _batchState.update { it.copy(extractedCount = doneCount) }
+                    } else if (appCtx != null) {
+                        needsWebView.add(target)
+                    } else {
+                        updateBatchItemInternal(target.id) {
+                            it.copy(
+                                status = BatchItemStatus.NEEDS_BROWSER,
+                                statusNote = "Completa datos o abre en navegador ML."
+                            )
+                        }
+                        doneCount++
+                        _batchState.update { it.copy(extractedCount = doneCount) }
+                    }
+                }
+
+                // Phase 2: Sequential Chromium headless fallback for items needing JS/cookies
+                val ctx = appCtx
+                if (ctx != null) {
+                    for (target in needsWebView) {
+                        val targetUrl = target.mlUrl ?: target.sourceUrl
+                        updateBatchItemInternal(target.id) {
+                            it.copy(
+                                status = BatchItemStatus.EXTRACTING,
+                                statusNote = "Cargando con sesión de Mercado Libre..."
+                            )
+                        }
+                        val webResult = mlImporter.importFromUrl(targetUrl) { webTarget ->
+                            MlWebViewExtractor.loadAndExtractHeadless(ctx, webTarget, timeoutMs = 11_000L)
+                        }
+                        webResult.fold(
+                            onSuccess = { imported -> applyImportedToItem(target.id, imported) },
+                            onFailure = { err ->
+                                val status = if (err is MlBrowserInteractionRequiredException) {
+                                    BatchItemStatus.NEEDS_BROWSER
+                                } else {
+                                    BatchItemStatus.FAILED
+                                }
+                                val resolvedFallbackUrl = (err as? MlBrowserInteractionRequiredException)?.url
+                                updateBatchItemInternal(target.id) { cur ->
+                                    cur.copy(
+                                        status = status,
+                                        statusNote = if (status == BatchItemStatus.NEEDS_BROWSER) {
+                                            "Requiere navegador ML para leer precio y fotos."
+                                        } else {
+                                            err.message ?: "No se pudo leer automáticamente; puedes completarlo manual."
+                                        },
+                                        mlUrl = resolvedFallbackUrl ?: cur.mlUrl
+                                    )
+                                }
+                            }
+                        )
+                        doneCount++
+                        _batchState.update { it.copy(extractedCount = doneCount) }
+                    }
+                }
+            } finally {
+                _batchState.update { it.copy(isExtracting = false) }
+            }
+        }
+    }
+
+    fun cancelBatchExtraction() {
+        batchExtractionJob?.cancel()
+        batchExtractionJob = null
+        _batchState.update { state ->
+            state.copy(
+                isExtracting = false,
+                items = state.items.map { item ->
+                    if (item.status == BatchItemStatus.PENDING || item.status == BatchItemStatus.EXTRACTING) {
+                        item.copy(
+                            status = BatchItemStatus.READY,
+                            statusNote = "Extracción detenida; editable manualmente."
+                        )
+                    } else {
+                        item
+                    }
+                }
+            )
+        }
+    }
+
+    fun addEmptyBatchPublication(count: Int = 1) {
+        val safeCount = count.coerceAtLeast(1)
+        val newRows = List(safeCount) {
+            BatchPublicationItem(
+                status = BatchItemStatus.READY,
+                statusNote = null,
+                stockText = "1",
+                lowStockThresholdText = "2",
+                isSelected = true
+            )
+        }
+        _batchState.update { it.copy(items = it.items + newRows) }
+    }
+
+    fun duplicateBatchItem(itemId: String) {
+        _batchState.update { state ->
+            val idx = state.items.indexOfFirst { it.id == itemId }
+            if (idx < 0) return@update state
+            val copy = state.items[idx].copy(id = UUID.randomUUID().toString())
+            val nextList = state.items.toMutableList().apply { add(idx + 1, copy) }
+            state.copy(items = nextList)
+        }
+    }
+
+    fun updateBatchItem(itemId: String, transform: (BatchPublicationItem) -> BatchPublicationItem) {
+        updateBatchItemInternal(itemId, transform)
+    }
+
+    private fun updateBatchItemInternal(itemId: String, transform: (BatchPublicationItem) -> BatchPublicationItem) {
+        _batchState.update { state ->
+            state.copy(
+                items = state.items.map { if (it.id == itemId) transform(it) else it }
+            )
+        }
+    }
+
+    fun addPhotoUrlsToBatchItem(itemId: String, rawPhotoUrlsText: String) {
+        val urls = mlImporter.extractAllPhotoUrls(rawPhotoUrlsText)
+        if (urls.isEmpty()) {
+            _snackbarEvents.tryEmit("No se detectaron URLs de imagen válidas (https://...).")
+            return
+        }
+        updateBatchItemInternal(itemId) { cur ->
+            cur.copy(photoUrls = (cur.photoUrls + urls).distinct())
+        }
+    }
+
+    fun removePhotoUrlFromBatchItem(itemId: String, photoUrl: String) {
+        updateBatchItemInternal(itemId) { cur ->
+            cur.copy(photoUrls = cur.photoUrls.filterNot { it == photoUrl })
+        }
+    }
+
+    fun removeBatchItem(itemId: String) {
+        _batchState.update { state ->
+            state.copy(items = state.items.filterNot { it.id == itemId })
+        }
+    }
+
+    fun clearBatchQueue() {
+        batchExtractionJob?.cancel()
+        batchExtractionJob = null
+        _batchState.value = BatchImportUiState()
+    }
+
+    fun applyBrowserExtractedToBatchItem(itemId: String, imported: ImportedMlProduct) {
+        applyImportedToItem(itemId, imported)
+    }
+
+    fun applyBitmapAiToBatchItem(context: Context, itemId: String, bitmap: android.graphics.Bitmap) {
+        viewModelScope.launch {
+            updateBatchItemInternal(itemId) {
+                it.copy(
+                    status = BatchItemStatus.EXTRACTING,
+                    statusNote = "Leyendo pantalla con Gemini IA..."
+                )
+            }
+            try {
+                val proposal = labelAnalyzer.analyzeListingScreenshot(bitmap)
+                applyImportedToItem(itemId, proposal.imported)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val errMsg = PartLabelAiAnalyzer.formatUserFriendlyAiError(
+                    e = e,
+                    fallbackMessage = "No se pudo leer con IA; edita manualmente."
+                )
+                updateBatchItemInternal(itemId) {
+                    it.copy(
+                        status = BatchItemStatus.NEEDS_BROWSER,
+                        statusNote = errMsg
+                    )
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    private fun applyImportedToItem(itemId: String, imported: ImportedMlProduct) {
+        updateBatchItemInternal(itemId) { cur ->
+            val mergedPhotos = (imported.photoUrls + cur.photoUrls).distinct()
+            cur.copy(
+                status = BatchItemStatus.READY,
+                statusNote = imported.currencyNote,
+                title = imported.title.ifBlank { cur.title },
+                description = imported.description.ifBlank { cur.description },
+                sku = imported.sku.ifBlank { cur.sku },
+                vehicleCompatibility = imported.vehicleCompatibility.ifBlank { cur.vehicleCompatibility },
+                salePriceUsdText = imported.salePriceUsd?.takeIf { it > 0.0 }?.toString() ?: cur.salePriceUsdText,
+                stockText = imported.stock.coerceAtLeast(1L).toString(),
+                photoUrls = mergedPhotos,
+                mlUrl = imported.mlUrl.ifBlank { cur.mlUrl ?: cur.sourceUrl },
+                mlItemId = imported.mlItemId.ifBlank { cur.mlItemId }
+            )
+        }
+    }
+
+    fun saveAllBatchPublications(onComplete: (savedCount: Int) -> Unit) {
+        val current = _batchState.value
+        if (current.isSavingBatch) return
+        val selectedItems = current.items.filter { it.isSelected }
+        if (selectedItems.isEmpty()) {
+            _snackbarEvents.tryEmit("Selecciona al menos una publicación para guardar.")
+            return
+        }
+        val missingTitles = selectedItems.count { it.title.trim().isEmpty() }
+        if (missingTitles > 0) {
+            _snackbarEvents.tryEmit("Falta el título en $missingTitles publicación(es) seleccionadas.")
+            return
+        }
+
+        val drafts = selectedItems.map { item ->
+            val cost = item.costUsdText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            val sale = item.salePriceUsdText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            val stock = item.stockText.toLongOrNull()?.coerceAtLeast(0L) ?: 1L
+            val lowStock = item.lowStockThresholdText.toLongOrNull()?.coerceAtLeast(0L) ?: 2L
+            val cleanMlUrl = item.mlUrl?.trim()?.takeIf { it.isNotEmpty() }
+            ProductDraft(
+                title = item.title.trim(),
+                description = item.description.trim(),
+                sku = item.sku.trim(),
+                vehicleCompatibility = item.vehicleCompatibility.trim(),
+                costUsd = cost,
+                salePriceUsd = sale,
+                stock = stock,
+                lowStockThreshold = lowStock,
+                channels = if (cleanMlUrl != null) listOf(SaleChannel.ML.code) else emptyList(),
+                photoUrls = item.photoUrls,
+                mlUrl = cleanMlUrl,
+                fbUrl = null,
+                mlItemId = item.mlItemId?.trim()?.takeIf { it.isNotEmpty() }
+            )
+        }
+
+        viewModelScope.launch {
+            _batchState.update {
+                it.copy(isSavingBatch = true, savedCount = 0, saveTotalCount = drafts.size)
+            }
+            try {
+                val collabUids = if (isOwnerWorkspace) ownerCollaboratorUidsProvider() else emptyList()
+                val res = repository.saveProductsBatch(
+                    workspaceOwnerId = workspaceOwnerId,
+                    drafts = drafts,
+                    ownerCollaboratorUids = collabUids,
+                    onProgress = { saved, total ->
+                        _batchState.update { it.copy(savedCount = saved, saveTotalCount = total) }
+                    }
+                )
+                res.fold(
+                    onSuccess = { savedIds ->
+                        val savedSet = selectedItems.map { it.id }.toSet()
+                        _batchState.update { st ->
+                            st.copy(
+                                isSavingBatch = false,
+                                items = st.items.filterNot { it.id in savedSet }
+                            )
+                        }
+                        _snackbarEvents.tryEmit("${savedIds.size} publicaciones agregadas al catálogo.")
+                        onComplete(savedIds.size)
+                    },
+                    onFailure = { err ->
+                        _batchState.update { it.copy(isSavingBatch = false) }
+                        _snackbarEvents.tryEmit(err.message ?: "Error al guardar el lote de publicaciones.")
+                    }
+                )
+            } catch (e: CancellationException) {
+                _batchState.update { it.copy(isSavingBatch = false) }
+                throw e
+            }
+        }
+    }
+
     fun adjustStock(product: Product, delta: Long) {
         val nextStock = (product.stock + delta).coerceAtLeast(0L)
         if (nextStock == product.stock) return
         viewModelScope.launch {
-            repository.adjustStock(currentUserId, product.id, nextStock).onFailure { err ->
+            repository.adjustStock(workspaceOwnerId, product.id, nextStock).onFailure { err ->
                 _snackbarEvents.tryEmit(err.message ?: "No se pudo actualizar el stock.")
             }
         }
     }
 
     fun deleteProduct(product: Product, onDeleted: () -> Unit) {
+        if (!isOwnerWorkspace) {
+            _snackbarEvents.tryEmit("Solo el propietario puede eliminar repuestos del inventario.")
+            return
+        }
         viewModelScope.launch {
             _isSaving.value = true
             try {
-                repository.deleteProduct(currentUserId, product.id, product.localPhotoIds).fold(
+                repository.deleteProduct(workspaceOwnerId, product.id, product.localPhotoIds).fold(
                     onSuccess = {
                         _localPhotosByProduct.update { it - product.id }
                         _snackbarEvents.tryEmit("Repuesto eliminado.")
@@ -692,12 +1112,16 @@ class InventoryViewModel(
         customerNote: String?,
         onSold: () -> Unit
     ) {
+        if (!isOwnerWorkspace) {
+            _snackbarEvents.tryEmit("Solo el propietario puede registrar ventas financieras.")
+            return
+        }
         if (_isSaving.value) return
         viewModelScope.launch {
             _isSaving.value = true
             try {
                 repository.recordSale(
-                    userId = currentUserId,
+                    workspaceOwnerId = workspaceOwnerId,
                     product = product,
                     quantity = quantity,
                     finalUnitSalePriceUsd = finalUnitPriceUsd,
@@ -738,7 +1162,7 @@ class InventoryViewModel(
                     if (cached != null && selectedLocalIds.all { it in cachedIds }) {
                         cached
                     } else {
-                        repository.getProductPhotosOnce(currentUserId, product.id).getOrDefault(emptyList())
+                        repository.getProductPhotosOnce(workspaceOwnerId, product.id).getOrDefault(emptyList())
                             .also { fetched ->
                                 _localPhotosByProduct.update { it + (product.id to fetched) }
                             }
@@ -756,6 +1180,67 @@ class InventoryViewModel(
                     includeLinks = includeLinks
                 ).onFailure {
                     _snackbarEvents.tryEmit("No se pudo abrir el menú para compartir.")
+                }
+            } finally {
+                _isSharing.value = false
+            }
+        }
+    }
+
+    fun exportMiniWebCatalog(
+        context: Context,
+        catalogTitle: String,
+        openPreviewOnly: Boolean = false
+    ) {
+        if (_isSharing.value) return
+        val allProducts = (productsState.value as? UiState.Success)?.data.orEmpty()
+        val availableProducts = allProducts.filter { it.stock > 0L }
+        if (availableProducts.isEmpty()) {
+            _snackbarEvents.tryEmit("No hay repuestos disponibles en stock para publicar en la Mini Web.")
+            return
+        }
+
+        viewModelScope.launch {
+            _isSharing.value = true
+            try {
+                val updatedPhotoMap = _localPhotosByProduct.value.toMutableMap()
+                for (product in availableProducts) {
+                    if (product.localPhotoIds.isEmpty()) continue
+                    val cached = updatedPhotoMap[product.id]
+                    val cachedIds = cached?.map { it.id }?.toSet() ?: emptySet()
+                    if (cached == null || !product.localPhotoIds.all { it in cachedIds }) {
+                        val fetched = repository.getProductPhotosOnce(workspaceOwnerId, product.id)
+                            .getOrDefault(emptyList())
+                        if (fetched.isNotEmpty()) {
+                            updatedPhotoMap[product.id] = fetched
+                        }
+                    }
+                }
+                _localPhotosByProduct.value = updatedPhotoMap
+
+                val sanitizedItems = PortableCatalogGenerator.buildSanitizedItems(
+                    products = availableProducts,
+                    localPhotosByProduct = updatedPhotoMap
+                )
+
+                val result = if (openPreviewOnly) {
+                    PortableCatalogGenerator.previewMiniWebInBrowser(
+                        context = context,
+                        catalogTitle = catalogTitle,
+                        items = sanitizedItems
+                    )
+                } else {
+                    PortableCatalogGenerator.shareMiniWebCatalog(
+                        context = context,
+                        catalogTitle = catalogTitle,
+                        items = sanitizedItems
+                    )
+                }
+                result.onFailure {
+                    _snackbarEvents.tryEmit(
+                        if (openPreviewOnly) "No se encontró un navegador para abrir la Mini Web."
+                        else "No se pudo compartir la Mini Web."
+                    )
                 }
             } finally {
                 _isSharing.value = false

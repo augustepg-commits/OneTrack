@@ -9,7 +9,8 @@ const fs = require("node:fs");
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "alice_repuestos_123";
-const BOB_UID = "bob_repuestos_456";
+const BOB_UID = "bob_colab_456";
+const CHARLIE_UID = "charlie_intruder_789";
 
 const [emulatorHost, emulatorPortStr] = (
   process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
@@ -40,7 +41,7 @@ beforeEach(async () => {
   }
 });
 
-function validProductPayload(userId, now) {
+function validProductPayload(userId, now, extra = {}) {
   return {
     userId,
     title: "Pastillas de freno delanteras Toyota Corolla 2015-2020",
@@ -58,6 +59,7 @@ function validProductPayload(userId, now) {
     mlItemId: "MLV123456789",
     createdAt: now,
     updatedAt: now,
+    ...extra,
   };
 }
 
@@ -79,7 +81,7 @@ function validSalePayload(userId, productId, now) {
   };
 }
 
-test("Unauthenticated user cannot read or write products, photos, or sales", async () => {
+test("Unauthenticated user cannot read or write products, photos, sales, or invites", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const now = new Date(Date.now() - 1000);
 
@@ -97,6 +99,7 @@ test("Unauthenticated user cannot read or write products, photos, or sales", asy
       .doc("sale_1")
       .set(validSalePayload(ALICE_UID, "prod_1", now))
   );
+  await assertFails(unauthDb.collection("workspace_invites").doc("RT-ABC123").get());
 });
 
 test("Authenticated owner: valid product create, stock update, details update, and delete succeed", async () => {
@@ -129,8 +132,20 @@ test("Authenticated owner: valid product create, stock update, details update, a
     })
   );
 
+  // Multi-URL (>10 photoUrls) and batch creation succeed without arbitrary cap
+  const manyPhotoUrls = Array.from({ length: 15 }, (_, idx) => `https://http2.mlstatic.com/D_NQ_NP_${idx}-MLV.jpg`);
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/products`)
+      .doc("prod_many_urls")
+      .set(validProductPayload(ALICE_UID, created, { photoUrls: manyPhotoUrls }))
+  );
+
   await assertSucceeds(
     aliceDb.collection(`users/${ALICE_UID}/products`).doc("prod_1").delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/products`).doc("prod_many_urls").delete()
   );
 });
 
@@ -195,7 +210,7 @@ test("Rejects invalid product payloads, @DocumentId 'id', ghost fields, and immu
   );
 });
 
-test("Cross-user isolation: Bob cannot access or modify Alice's products, photos, or sales", async () => {
+test("Cross-user isolation: unrelated Bob cannot access or modify Alice's products, photos, or sales", async () => {
   const created = new Date(Date.now() - 10000);
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
@@ -219,7 +234,10 @@ test("Cross-user isolation: Bob cannot access or modify Alice's products, photos
       .set(validSalePayload(ALICE_UID, "prod_alice", created));
   });
 
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
 
   await assertFails(bobDb.collection(`users/${ALICE_UID}/products`).get());
   await assertFails(
@@ -328,5 +346,206 @@ test("SaleRecord: owner create, query, delete, and invalid bounds check", async 
 
   await assertSucceeds(
     aliceDb.collection(`users/${ALICE_UID}/sales`).doc("sale_1").delete()
+  );
+});
+
+test("Collaborator workflow: email-verified invite acceptance, product/photo edits, least-privilege & revocation", async () => {
+  const now = new Date(Date.now() - 5000);
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+
+  // 1. Alice creates an invite for bob.colab@gmail.com
+  await assertSucceeds(
+    aliceDb.collection("workspace_invites").doc("RT-TEAM99").set({
+      ownerUid: ALICE_UID,
+      ownerName: "Repuestos Alice",
+      ownerEmail: "alice@example.com",
+      collaboratorEmail: "bob.colab@gmail.com",
+      status: "PENDING",
+      createdAt: now,
+    })
+  );
+
+  // 2. Spoofed / unverified email or wrong user CANNOT read, accept, or self-join
+  const unverifiedBobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob.colab@gmail.com",
+    email_verified: false,
+  }).firestore();
+  await assertFails(unverifiedBobDb.collection("workspace_invites").doc("RT-TEAM99").get());
+  await assertFails(
+    unverifiedBobDb
+      .collection(`users/${ALICE_UID}/collaborators`)
+      .doc(BOB_UID)
+      .set({
+        ownerUid: ALICE_UID,
+        collaboratorUid: BOB_UID,
+        collaboratorEmail: "bob.colab@gmail.com",
+        collaboratorName: "Bob",
+        role: "EDITOR",
+        inviteCode: "RT-TEAM99",
+        joinedAt: new Date(Date.now() - 1000),
+      })
+  );
+
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID, {
+    email: "charlie@gmail.com",
+    email_verified: true,
+  }).firestore();
+  await assertFails(charlieDb.collection("workspace_invites").doc("RT-TEAM99").get());
+  await assertFails(
+    charlieDb
+      .collection("workspace_invites")
+      .where("collaboratorEmail", "==", "bob.colab@gmail.com")
+      .get()
+  );
+
+  // 3. Verified Bob CAN discover invite, accept membership, mark invite ACCEPTED, and save joined workspace
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "Bob.Colab@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  await assertSucceeds(
+    bobDb
+      .collection("workspace_invites")
+      .where("collaboratorEmail", "==", "bob.colab@gmail.com")
+      .get()
+  );
+  await assertSucceeds(
+    bobDb.collection(`users/${ALICE_UID}/collaborators`).doc(BOB_UID).set({
+      ownerUid: ALICE_UID,
+      collaboratorUid: BOB_UID,
+      collaboratorEmail: "bob.colab@gmail.com",
+      collaboratorName: "Bob Mecánico",
+      role: "EDITOR",
+      inviteCode: "RT-TEAM99",
+      joinedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("workspace_invites").doc("RT-TEAM99").update({
+      status: "ACCEPTED",
+      acceptedByUid: BOB_UID,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection(`users/${BOB_UID}/joined_workspaces`).doc(ALICE_UID).set({
+      ownerUid: ALICE_UID,
+      ownerName: "Repuestos Alice",
+      ownerEmail: "alice@example.com",
+      inviteCode: "RT-TEAM99",
+      joinedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // 4. Alice creates an existing product and syncs collaboratorUids = [BOB_UID]
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/products`)
+      .doc("prod_shared")
+      .set(validProductPayload(ALICE_UID, now, { collaboratorUids: [BOB_UID] }))
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/products/prod_shared/photos`)
+      .doc("photo_shared")
+      .set({
+        userId: ALICE_UID,
+        productId: "prod_shared",
+        imageBase64: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==",
+        orderIndex: 0,
+        collaboratorUids: [BOB_UID],
+        createdAt: now,
+      })
+  );
+
+  // 5. Bob CAN list shared products via whereArrayContains, get product/photos, update details, create new product & photo
+  await assertSucceeds(
+    bobDb
+      .collection(`users/${ALICE_UID}/products`)
+      .where("collaboratorUids", "array-contains", BOB_UID)
+      .get()
+  );
+  await assertSucceeds(
+    bobDb.collection(`users/${ALICE_UID}/products`).doc("prod_shared").get()
+  );
+  await assertSucceeds(
+    bobDb.collection(`users/${ALICE_UID}/products`).doc("prod_shared").update({
+      title: "Pastillas Toyota Corolla Editadas por Bob",
+      salePriceUsd: 35.0,
+      updatedByUid: BOB_UID,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    bobDb
+      .collection(`users/${ALICE_UID}/products/prod_shared/photos`)
+      .where("collaboratorUids", "array-contains", BOB_UID)
+      .get()
+  );
+  await assertSucceeds(
+    bobDb
+      .collection(`users/${ALICE_UID}/products`)
+      .doc("prod_by_bob")
+      .set(
+        validProductPayload(ALICE_UID, new Date(Date.now() - 500), {
+          collaboratorUids: [BOB_UID],
+          createdByUid: BOB_UID,
+          updatedByUid: BOB_UID,
+        })
+      )
+  );
+  await assertSucceeds(
+    bobDb
+      .collection(`users/${ALICE_UID}/products/prod_by_bob/photos`)
+      .doc("photo_by_bob")
+      .set({
+        userId: ALICE_UID,
+        productId: "prod_by_bob",
+        imageBase64: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==",
+        orderIndex: 0,
+        collaboratorUids: [BOB_UID],
+        createdAt: new Date(Date.now() - 500),
+      })
+  );
+
+  // 6. Least-privilege: Bob CANNOT delete products, escalate collaboratorUids, or read/write Alice's sales
+  await assertFails(
+    bobDb.collection(`users/${ALICE_UID}/products`).doc("prod_shared").delete()
+  );
+  await assertFails(
+    bobDb.collection(`users/${ALICE_UID}/products`).doc("prod_shared").update({
+      collaboratorUids: [BOB_UID, CHARLIE_UID],
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/sales`).get());
+  await assertFails(
+    bobDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_by_bob")
+      .set(validSalePayload(ALICE_UID, "prod_shared", new Date(Date.now() - 300)))
+  );
+
+  // 7. Alice revokes Bob and strips collaboratorUids -> Bob immediately loses access
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/collaborators`).doc(BOB_UID).delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/products`).doc("prod_shared").update({
+      collaboratorUids: [],
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+  await assertFails(
+    bobDb.collection(`users/${ALICE_UID}/products`).doc("prod_shared").get()
+  );
+  await assertFails(
+    bobDb.collection(`users/${ALICE_UID}/products`).doc("prod_shared").update({
+      stock: 99,
+      updatedAt: new Date(Date.now() - 100),
+    })
   );
 });
