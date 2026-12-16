@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.RestoreFromTrash
@@ -144,6 +145,73 @@ fun SalesProfitScreen(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Channel filter chips (Todos / Mercado Libre / Facebook / WhatsApp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val allSelected = selectedChannel == null
+                Surface(
+                    onClick = { onChannelChange(null) },
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (allSelected) MaterialTheme.colorScheme.primaryContainer else ext.cardSurface,
+                    border = if (allSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(32.dp)
+                        .testTag("stats_channel_all")
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Todos",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (allSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                SaleChannel.entries.forEach { ch ->
+                    val selected = selectedChannel == ch
+                    Surface(
+                        onClick = { onChannelChange(if (selected) null else ch) },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else ext.cardSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(32.dp)
+                            .testTag("stats_channel_${ch.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            ChannelBrandBadgeIcon(channel = ch, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = ch.label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -353,6 +421,9 @@ private fun HeroProfitCard(
                 ) {
                     SmallStat("Ingresos", ShareListingHelper.formatUsd(summary.totalRevenueUsd))
                     SmallStat("Costo", ShareListingHelper.formatUsd(summary.totalCostUsd))
+                    if (summary.mlCommissionUsd > 0.0) {
+                        SmallStat("Com. ML 16%", "-${ShareListingHelper.formatUsd(summary.mlCommissionUsd)}")
+                    }
                     SmallStat("Unidades", "${summary.unitsSold} uds")
                 }
             }
@@ -454,15 +525,29 @@ private fun SaleRowCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    ChannelBrandBadgeIcon(
+                        channel = sale.saleChannel,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = sale.productTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val commissionTag = if (sale.saleChannel == SaleChannel.ML && sale.inferredCommissionUsd > 0.0) {
+                    " · Com.ML -${ShareListingHelper.formatUsd(sale.inferredCommissionUsd)}"
+                } else {
+                    ""
+                }
                 Text(
-                    text = sale.productTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${sale.quantity} x ${ShareListingHelper.formatUsd(sale.unitSalePriceUsd)} · $timeText",
+                    text = "${sale.quantity} x ${ShareListingHelper.formatUsd(sale.unitSalePriceUsd)}$commissionTag · $timeText",
                     style = OneStockMonoSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

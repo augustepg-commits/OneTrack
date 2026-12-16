@@ -7,8 +7,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,6 +88,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -132,10 +137,35 @@ fun OneStockTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                OneStockLogoMark(modifier = Modifier.size(28.dp))
+                OneStockWordmark()
+                if (isCollaboratorMode) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = ext.successContainer,
+                        border = BorderStroke(0.75.dp, ext.success.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = activeWorkspaceLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.onSuccessContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
             BadgedBox(
                 badge = {
                     if (pendingInvitesCount > 0) {
@@ -180,23 +210,6 @@ fun OneStockTopBar(
                     }
                 }
             }
-
-            if (isCollaboratorMode) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = ext.successContainer,
-                    border = BorderStroke(0.75.dp, ext.success.copy(alpha = 0.35f))
-                ) {
-                    Text(
-                        text = activeWorkspaceLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ext.onSuccessContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
         }
         HorizontalDivider(
             thickness = 1.dp,
@@ -213,6 +226,7 @@ fun OneStockBottomBar(
     onSelectCatalog: () -> Unit,
     onAddClick: () -> Unit,
     onCreateSaleClick: () -> Unit,
+    onCreateSaleLongPress: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalOneStockColors.current
@@ -284,13 +298,14 @@ fun OneStockBottomBar(
                 )
             }
 
-            // Right: Crear venta / Ganancias
+            // Right: Crear venta / Ganancias (tap for quick sale, long-press to pick multiple)
             if (showSalesAction) {
                 BottomBarNavTab(
                     label = "Crear venta",
                     icon = if (isSalesSelected) Icons.Rounded.PointOfSale else Icons.Outlined.PointOfSale,
                     selected = isSalesSelected,
                     onClick = onCreateSaleClick,
+                    onLongClick = onCreateSaleLongPress,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("nav_sales")
@@ -302,20 +317,35 @@ fun OneStockBottomBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BottomBarNavTab(
     label: String,
     icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clickable(onClick = onClick)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        onClick = onClick,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongClick()
+                        }
+                    )
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                }
+            )
             .padding(vertical = 4.dp)
     ) {
         Box(
@@ -397,12 +427,12 @@ fun OneStockMenuDrawerOverlay(
 
     AnimatedVisibility(
         visible = visible,
-        enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut()
+        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.CenterStart
+            contentAlignment = Alignment.CenterEnd
         ) {
             Surface(
                 color = ext.topBarSurface,
@@ -1065,19 +1095,24 @@ fun QuickStockAdjustSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun QuickSalePickerSheet(
     availableProducts: List<Product>,
     localPhotosByProduct: Map<String, List<ProductPhoto>>,
     todaySummary: ProfitSummary,
+    startInMultiSelect: Boolean = false,
     onSelectProductForSale: (Product) -> Unit,
+    onSelectMultipleForSale: (List<Pair<Product, Int>>) -> Unit = {},
     onOpenSalesStats: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val ext = LocalOneStockColors.current
+    val haptic = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
+    var multiSelectMode by remember(startInMultiSelect) { mutableStateOf(startInMultiSelect) }
+    var selectedQuantities by remember(startInMultiSelect) { mutableStateOf<Map<String, Int>>(emptyMap()) }
 
     val filtered = remember(availableProducts, query) {
         val q = query.trim().lowercase()
@@ -1089,6 +1124,15 @@ fun QuickSalePickerSheet(
                 it.vehicleCompatibility.lowercase().contains(q)
         }
     }
+
+    val selectedEntries = remember(selectedQuantities, availableProducts) {
+        val byId = availableProducts.associateBy { it.id }
+        selectedQuantities.entries.mapNotNull { (id, qty) ->
+            val p = byId[id]
+            if (p != null && p.stock > 0L) p to qty.coerceIn(1, p.stock.toInt()) else null
+        }
+    }
+    val selectedTotalUsd = selectedEntries.sumOf { (p, qty) -> p.salePriceUsd * qty }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1107,70 +1151,87 @@ fun QuickSalePickerSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Crear venta",
+                        text = if (multiSelectMode) "Crear venta (varios)" else "Crear venta",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Selecciona el repuesto vendido",
+                        text = if (multiSelectMode) {
+                            "Toca artículos o la cajita para añadir"
+                        } else {
+                            "Toca la cajita o mantén pulsado para elegir varios"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                OutlinedButton(
+                if (multiSelectMode) {
+                    TextButton(
+                        onClick = {
+                            multiSelectMode = false
+                            selectedQuantities = emptyMap()
+                        }
+                    ) {
+                        Text("Cancelar varios")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenSalesStats()
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BarChart,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Ganancias",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+            }
+
+            if (!multiSelectMode) {
+                Surface(
                     onClick = {
                         onDismiss()
                         onOpenSalesStats()
                     },
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    shape = RoundedCornerShape(12.dp),
+                    color = ext.successContainer,
+                    border = BorderStroke(1.dp, ext.success.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.BarChart,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Ganancias",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            }
-
-            Surface(
-                onClick = {
-                    onDismiss()
-                    onOpenSalesStats()
-                },
-                shape = RoundedCornerShape(12.dp),
-                color = ext.successContainer,
-                border = BorderStroke(1.dp, ext.success.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Hoy (${todaySummary.salesCount} ventas)",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ext.onSuccessContainer
-                    )
-                    Text(
-                        text = "+${ShareListingHelper.formatUsd(todaySummary.totalProfitUsd)}",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = InstrumentSansFontFamily,
-                            fontFeatureSettings = "tnum",
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = ext.onSuccessContainer
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Hoy (${todaySummary.salesCount} ventas)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ext.onSuccessContainer
+                        )
+                        Text(
+                            text = "+${ShareListingHelper.formatUsd(todaySummary.totalProfitUsd)}",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = InstrumentSansFontFamily,
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = ext.onSuccessContainer
+                        )
+                    }
                 }
             }
 
@@ -1202,20 +1263,48 @@ fun QuickSalePickerSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 360.dp),
+                        .heightIn(max = if (multiSelectMode) 300.dp else 360.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filtered, key = { it.id }) { product ->
                         val localThumb = localPhotosByProduct[product.id]?.firstOrNull()?.imageBase64
+                        val qtyInCart = selectedQuantities[product.id] ?: 0
+                        val inCart = qtyInCart > 0
+                        val maxQty = product.stock.toInt().coerceAtLeast(1)
+
                         Surface(
-                            onClick = {
-                                onDismiss()
-                                onSelectProductForSale(product)
-                            },
                             shape = RoundedCornerShape(12.dp),
-                            color = ext.cardSurface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
+                            color = if (inCart) ext.successContainer.copy(alpha = 0.55f) else ext.cardSurface,
+                            border = BorderStroke(
+                                width = if (inCart) 1.5.dp else 1.dp,
+                                color = if (inCart) ext.success else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .combinedClickable(
+                                    onClick = {
+                                        if (multiSelectMode) {
+                                            selectedQuantities = if (inCart) {
+                                                selectedQuantities - product.id
+                                            } else {
+                                                selectedQuantities + (product.id to 1)
+                                            }
+                                        } else {
+                                            onDismiss()
+                                            onSelectProductForSale(product)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        multiSelectMode = true
+                                        selectedQuantities = if (inCart) {
+                                            selectedQuantities
+                                        } else {
+                                            selectedQuantities + (product.id to 1)
+                                        }
+                                    }
+                                )
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1246,14 +1335,95 @@ fun QuickSalePickerSheet(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Icon(
-                                    imageVector = Icons.Rounded.PointOfSale,
-                                    contentDescription = "Registrar venta",
-                                    tint = ext.success
-                                )
+
+                                // Cash-register box button: tapping or holding activates/adds to multi-select
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (inCart) ext.success else ext.successContainer
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (inCart) ext.success else ext.success.copy(alpha = 0.45f),
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .combinedClickable(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                multiSelectMode = true
+                                                val next = (qtyInCart + 1).coerceAtMost(maxQty)
+                                                selectedQuantities = selectedQuantities + (product.id to next)
+                                            },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                multiSelectMode = true
+                                                val next = (qtyInCart + 1).coerceAtMost(maxQty)
+                                                selectedQuantities = selectedQuantities + (product.id to next)
+                                            }
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .testTag("quick_sale_box_${product.id}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PointOfSale,
+                                            contentDescription = "Añadir a venta múltiple",
+                                            tint = if (inCart) ext.onSuccess else ext.onSuccessContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        if (inCart) {
+                                            Text(
+                                                text = "${qtyInCart}x",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = InstrumentSansFontFamily,
+                                                    fontFeatureSettings = "tnum",
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = ext.onSuccess
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
+                }
+            }
+
+            if (multiSelectMode && selectedEntries.isNotEmpty()) {
+                val totalUnits = selectedEntries.sumOf { it.second }
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onSelectMultipleForSale(selectedEntries)
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ext.success,
+                        contentColor = ext.onSuccess
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("quick_sale_continue_multi_button")
+                ) {
+                    Icon(Icons.Rounded.PointOfSale, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Registrar (${selectedEntries.size} art. · $totalUnits uds · ${ShareListingHelper.formatUsd(selectedTotalUsd)})",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = InstrumentSansFontFamily,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 

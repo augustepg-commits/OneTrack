@@ -10,10 +10,28 @@ import com.google.firebase.firestore.ServerTimestamp
 
 enum class SaleChannel(val code: String, val label: String, val shortLabel: String) {
     ML("ML", "Mercado Libre", "ML"),
-    FB("FB", "Facebook Marketplace", "FB"),
-    DIRECT("DIRECT", "Directo / WhatsApp", "Directo");
+    FB("FB", "Facebook", "FB"),
+    DIRECT("DIRECT", "WhatsApp", "WhatsApp");
+
+    fun commissionRate(): Double = if (this == ML) ML_COMMISSION_RATE else 0.0
+
+    fun calculateCommissionUsd(unitSalePriceUsd: Double, quantity: Int): Double =
+        (unitSalePriceUsd * quantity) * commissionRate()
+
+    fun calculateNetProfitUsd(
+        unitCostUsd: Double,
+        unitSalePriceUsd: Double,
+        quantity: Int
+    ): Double {
+        val grossRevenue = unitSalePriceUsd * quantity
+        val commission = grossRevenue * commissionRate()
+        val totalCost = unitCostUsd * quantity
+        return grossRevenue - commission - totalCost
+    }
 
     companion object {
+        const val ML_COMMISSION_RATE = 0.16
+
         fun fromCode(raw: String?): SaleChannel =
             entries.firstOrNull { it.code == raw } ?: DIRECT
     }
@@ -116,6 +134,14 @@ data class SaleRecord(
     @get:Exclude
     val saleChannel: SaleChannel
         get() = SaleChannel.fromCode(channel)
+
+    @get:Exclude
+    val inferredCommissionUsd: Double
+        get() {
+            if (saleChannel != SaleChannel.ML) return 0.0
+            val diff = totalRevenueUsd - (unitCostUsd * quantity) - totalProfitUsd
+            return diff.coerceAtLeast(0.0)
+        }
 }
 
 @Immutable

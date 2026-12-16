@@ -48,6 +48,7 @@ data class DailyProfitBucket(
 data class ProfitSummary(
     val totalRevenueUsd: Double = 0.0,
     val totalCostUsd: Double = 0.0,
+    val mlCommissionUsd: Double = 0.0,
     val totalProfitUsd: Double = 0.0,
     val marginPercent: Double = 0.0,
     val unitsSold: Long = 0L,
@@ -183,6 +184,7 @@ class SalesViewModel(
         val mlSales = sales.filter { it.saleChannel == SaleChannel.ML }
         val fbSales = sales.filter { it.saleChannel == SaleChannel.FB }
         val directSales = sales.filter { it.saleChannel == SaleChannel.DIRECT }
+        val mlCommission = mlSales.sumOf { it.inferredCommissionUsd }
 
         val groupedByDay = sales.groupBy { it.dayKey }
             .entries
@@ -201,6 +203,7 @@ class SalesViewModel(
         return ProfitSummary(
             totalRevenueUsd = revenue,
             totalCostUsd = cost,
+            mlCommissionUsd = mlCommission,
             totalProfitUsd = profit,
             marginPercent = margin,
             unitsSold = units,

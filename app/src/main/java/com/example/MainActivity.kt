@@ -406,6 +406,7 @@ private fun AuthenticatedRepuestoApp(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showAddMenuSheet by remember { mutableStateOf(false) }
     var showQuickSalePicker by remember { mutableStateOf(false) }
+    var quickSaleStartMulti by remember { mutableStateOf(false) }
     var showImportMlSheet by remember { mutableStateOf(false) }
     var showProductFormSheet by remember { mutableStateOf(false) }
     var showGeminiKeyDialog by remember { mutableStateOf(false) }
@@ -418,7 +419,7 @@ private fun AuthenticatedRepuestoApp(
     var prefilledCroppedPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var prefilledManualUrl by remember { mutableStateOf<String?>(null) }
     var prefilledWarehouseLocation by remember { mutableStateOf("") }
-    var sellingProduct by remember { mutableStateOf<Product?>(null) }
+    var sellingItems by remember { mutableStateOf<List<Pair<Product, Int>>>(emptyList()) }
 
     val openImportMlAction = {
         inventoryViewModel.resetImportState()
@@ -476,7 +477,7 @@ private fun AuthenticatedRepuestoApp(
                 }
             },
             onRegisterSaleClick = {
-                sellingProduct = selectedProduct
+                sellingItems = listOf(selectedProduct to 1)
             },
             onShareToClient = { remoteUrls, localIds, includeLinks ->
                 inventoryViewModel.shareProduct(
@@ -527,7 +528,14 @@ private fun AuthenticatedRepuestoApp(
                             showSalesAction = !isCollaboratorMode,
                             onSelectCatalog = { currentTab = MainTab.CATALOG },
                             onAddClick = { showAddMenuSheet = true },
-                            onCreateSaleClick = { showQuickSalePicker = true }
+                            onCreateSaleClick = {
+                                quickSaleStartMulti = false
+                                showQuickSalePicker = true
+                            },
+                            onCreateSaleLongPress = {
+                                quickSaleStartMulti = true
+                                showQuickSalePicker = true
+                            }
                         )
                     }
                 }
@@ -597,6 +605,7 @@ private fun AuthenticatedRepuestoApp(
                                 todaySummary = todaySummary,
                                 isCollaboratorMode = isCollaboratorMode,
                                 activeWorkspaceLabel = activeWorkspace.ownerLabel,
+                                isSavingSale = isSaving,
                                 onSearchChange = inventoryViewModel::setSearchQuery,
                                 onFilterChange = inventoryViewModel::setFilter,
                                 onFilterStateChange = inventoryViewModel::updateFilterState,
@@ -609,10 +618,15 @@ private fun AuthenticatedRepuestoApp(
                                     { product -> inventoryViewModel.shareProduct(context, product) }
                                 },
                                 onSellClick = remember(inventoryViewModel) {
-                                    { product -> sellingProduct = product }
+                                    { product -> sellingItems = listOf(product to 1) }
                                 },
-                                onAdjustStock = remember(inventoryViewModel) {
-                                    { product, delta -> inventoryViewModel.adjustStock(product, delta) }
+                                onMultiSellConfirm = { items, channel, note, onDone ->
+                                    inventoryViewModel.recordMultiSale(
+                                        items = items,
+                                        channel = channel,
+                                        customerNote = note,
+                                        onSold = onDone
+                                    )
                                 },
                                 onOpenImportMl = openImportMlAction,
                                 onOpenAddManual = openManualAction,
@@ -646,7 +660,10 @@ private fun AuthenticatedRepuestoApp(
                 pendingInvitesCount = pendingInvitesForMe.size,
                 onDismiss = { showMenuDrawer = false },
                 onOpenStatsTab = { currentTab = MainTab.SALES },
-                onOpenQuickSale = { showQuickSalePicker = true },
+                onOpenQuickSale = {
+                    quickSaleStartMulti = false
+                    showQuickSalePicker = true
+                },
                 onOpenPortableCatalog = { showPortableCatalogDialog = true },
                 onOpenCollaborators = { showCollaboratorsDialog = true },
                 onSwitchToOwnCatalog = { collaboratorsViewModel?.switchToOwnWorkspace() },
@@ -686,7 +703,9 @@ private fun AuthenticatedRepuestoApp(
             availableProducts = availableProducts,
             localPhotosByProduct = localPhotosByProduct,
             todaySummary = todaySummary,
-            onSelectProductForSale = { product -> sellingProduct = product },
+            startInMultiSelect = quickSaleStartMulti,
+            onSelectProductForSale = { product -> sellingItems = listOf(product to 1) },
+            onSelectMultipleForSale = { items -> sellingItems = items },
             onOpenSalesStats = { currentTab = MainTab.SALES },
             onDismiss = { showQuickSalePicker = false }
         )
@@ -696,22 +715,21 @@ private fun AuthenticatedRepuestoApp(
         ImportMlSheet(
             importState = importState,
             activeBatchCount = batchState.items.size,
-            onImportClick = { url, _ ->
+            onImportClick = { url ->
                 inventoryViewModel.importFromMercadoLibre(url)
             },
-            onImportBatchUrls = { rawUrls, warehouseLoc ->
+            onImportBatchUrls = { rawUrls ->
                 showImportMlSheet = false
                 inventoryViewModel.resetImportState()
-                inventoryViewModel.enqueueAndExtractMlUrls(rawUrls, warehouseLoc)
+                inventoryViewModel.enqueueAndExtractMlUrls(rawUrls)
                 showBatchDialog = true
             },
-            onImportCatalogFile = { uri, warehouseLoc ->
+            onImportCatalogFile = { uri ->
                 showImportMlSheet = false
                 inventoryViewModel.resetImportState()
                 inventoryViewModel.importCatalogFile(
                     context = context,
-                    uri = uri,
-                    defaultWarehouseLocation = warehouseLoc
+                    uri = uri
                 ) {
                     showBatchDialog = true
                 }
@@ -727,17 +745,17 @@ private fun AuthenticatedRepuestoApp(
             onImportScreenshot = { uri ->
                 inventoryViewModel.importFromScreenshot(context, uri)
             },
-            onImportedReady = { imported, croppedUri, warehouseLoc ->
+            onImportedReady = { imported, croppedUri ->
                 showImportMlSheet = false
                 inventoryViewModel.resetImportState()
                 editingProduct = null
                 prefilledFromMl = imported
                 prefilledCroppedPhotoUri = croppedUri
                 prefilledManualUrl = null
-                prefilledWarehouseLocation = warehouseLoc
+                prefilledWarehouseLocation = ""
                 showProductFormSheet = true
             },
-            onCreateManualWithUrl = { rawUrl, warehouseLoc ->
+            onCreateManualWithUrl = { rawUrl ->
                 showImportMlSheet = false
                 inventoryViewModel.resetImportState()
                 val importer = MercadoLibreImporter()
@@ -761,7 +779,7 @@ private fun AuthenticatedRepuestoApp(
                 } else null
                 prefilledCroppedPhotoUri = null
                 prefilledManualUrl = cleanUrl
-                prefilledWarehouseLocation = warehouseLoc
+                prefilledWarehouseLocation = ""
                 showProductFormSheet = true
             },
             onBrowserExtracted = inventoryViewModel::completeBrowserImport,
@@ -869,23 +887,35 @@ private fun AuthenticatedRepuestoApp(
         )
     }
 
-    val activeSelling = sellingProduct
-    if (activeSelling != null) {
+    if (sellingItems.isNotEmpty()) {
         RegisterSaleSheet(
-            product = activeSelling,
+            initialItems = sellingItems,
+            availableProducts = availableProducts,
+            localPhotosByProduct = localPhotosByProduct,
             isSaving = isSaving,
-            onConfirmSale = { qty, finalPrice, channel, note ->
-                inventoryViewModel.recordSale(
-                    product = activeSelling,
-                    quantity = qty,
-                    finalUnitPriceUsd = finalPrice,
-                    channel = channel,
-                    customerNote = note
-                ) {
-                    sellingProduct = null
+            onConfirmSale = { items, channel, note ->
+                if (items.size == 1) {
+                    val only = items.first()
+                    inventoryViewModel.recordSale(
+                        product = only.product,
+                        quantity = only.quantity,
+                        finalUnitPriceUsd = only.finalUnitPriceUsd,
+                        channel = channel,
+                        customerNote = note
+                    ) {
+                        sellingItems = emptyList()
+                    }
+                } else {
+                    inventoryViewModel.recordMultiSale(
+                        items = items,
+                        channel = channel,
+                        customerNote = note
+                    ) {
+                        sellingItems = emptyList()
+                    }
                 }
             },
-            onDismiss = { sellingProduct = null }
+            onDismiss = { sellingItems = emptyList() }
         )
     }
 

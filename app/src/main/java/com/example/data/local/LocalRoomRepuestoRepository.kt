@@ -201,7 +201,11 @@ class LocalRoomRepuestoRepository(
 
         val now = System.currentTimeMillis()
         val totalRevenue = finalUnitSalePriceUsd * quantity
-        val totalProfit = (finalUnitSalePriceUsd - product.costUsd) * quantity
+        val totalProfit = channel.calculateNetProfitUsd(
+            unitCostUsd = product.costUsd,
+            unitSalePriceUsd = finalUnitSalePriceUsd,
+            quantity = quantity
+        )
         val saleEntity = LocalSaleEntity(
             id = UUID.randomUUID().toString(),
             productId = product.id,

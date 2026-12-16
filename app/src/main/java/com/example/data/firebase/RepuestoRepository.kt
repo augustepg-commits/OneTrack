@@ -455,7 +455,11 @@ class RepuestoRepository(
             val saleRef = db.collection("users").document(uid).collection("sales").document()
 
             val totalRevenue = finalUnitSalePriceUsd * quantity
-            val totalProfit = (finalUnitSalePriceUsd - product.costUsd) * quantity
+            val totalProfit = channel.calculateNetProfitUsd(
+                unitCostUsd = product.costUsd,
+                unitSalePriceUsd = finalUnitSalePriceUsd,
+                quantity = quantity
+            )
             val dayKey = currentVenezuelaDayKey()
             val cleanNote = customerNote?.trim()?.takeIf { it.isNotEmpty() }?.take(300)
             val thumbUrl = product.photoUrls.firstOrNull()?.takeIf { it.isNotBlank() }?.take(800)

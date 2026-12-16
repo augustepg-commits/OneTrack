@@ -13,6 +13,7 @@ import android.util.Base64
 import androidx.core.content.FileProvider
 import com.example.data.model.Product
 import com.example.data.model.ProductPhoto
+import com.example.data.model.SaleChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -20,7 +21,10 @@ import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 object ShareListingHelper {
@@ -55,6 +59,105 @@ object ShareListingHelper {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val text = buildCustomerShareText(product, includeLinks)
         clipboard.setPrimaryClip(ClipData.newPlainText(product.title, text))
+    }
+
+    data class ReceiptLineItem(
+        val title: String,
+        val quantity: Int,
+        val unitPriceUsd: Double
+    )
+
+    fun normalizeWhatsAppPhone(rawPhone: String): String {
+        val digits = rawPhone.filter { it.isDigit() }
+        if (digits.length < 7) return ""
+        return when {
+            digits.length == 11 && digits.startsWith("0") -> "58${digits.drop(1)}"
+            digits.length == 10 && (digits.startsWith("412") || digits.startsWith("414") ||
+                digits.startsWith("424") || digits.startsWith("416") || digits.startsWith("426")) -> "58$digits"
+            else -> digits
+        }
+    }
+
+    fun buildWhatsAppReceiptText(
+        items: List<ReceiptLineItem>,
+        channel: SaleChannel,
+        customerName: String?,
+        customerPhone: String?,
+        note: String?,
+        dateTimeText: String? = null
+    ): String {
+        val formattedDate = dateTimeText ?: SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("America/Caracas")
+        }.format(Date())
+        val total = items.sumOf { it.unitPriceUsd * it.quantity }
+        val sb = StringBuilder()
+        sb.append("*RECIBO DE COMPRA · OneStock*\n")
+        sb.append("Fecha: ").append(formattedDate).append('\n')
+        if (!customerName.isNullOrBlank()) {
+            sb.append("Cliente: ").append(customerName.trim()).append('\n')
+        }
+        if (!customerPhone.isNullOrBlank()) {
+            sb.append("Teléfono: ").append(customerPhone.trim()).append('\n')
+        }
+        sb.append("Canal: ").append(channel.label).append('\n')
+        sb.append("------------------------\n")
+        for (item in items) {
+            val lineTotal = item.unitPriceUsd * item.quantity
+            sb.append("• ").append(item.quantity).append("x ")
+                .append(item.title.trim())
+                .append(" — ").append(formatUsd(lineTotal))
+            if (item.quantity > 1) {
+                sb.append(" (").append(formatUsd(item.unitPriceUsd)).append(" c/u)")
+            }
+            sb.append('\n')
+        }
+        sb.append("------------------------\n")
+        sb.append("*Total: ").append(formatUsd(total)).append(" USD*\n")
+        if (!note.isNullOrBlank()) {
+            sb.append("Nota: ").append(note.trim()).append('\n')
+        }
+        sb.append("¡Gracias por su compra!")
+        return sb.toString().trim()
+    }
+
+    fun shareReceiptViaWhatsApp(
+        context: Context,
+        rawPhone: String,
+        receiptText: String
+    ): Result<Unit> = try {
+        val digits = normalizeWhatsAppPhone(rawPhone)
+        if (digits.isNotEmpty()) {
+            val waUri = Uri.parse("https://wa.me/$digits?text=${Uri.encode(receiptText)}")
+            val viewIntent = Intent(Intent.ACTION_VIEW, waUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(viewIntent)
+                Result.success(Unit)
+            } catch (_: Exception) {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, receiptText)
+                }
+                context.startActivity(
+                    Intent.createChooser(shareIntent, "Enviar recibo por WhatsApp")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                Result.success(Unit)
+            }
+        } else {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, receiptText)
+            }
+            context.startActivity(
+                Intent.createChooser(shareIntent, "Enviar recibo por WhatsApp")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            Result.success(Unit)
+        }
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     fun createCameraCaptureUri(context: Context): Uri {

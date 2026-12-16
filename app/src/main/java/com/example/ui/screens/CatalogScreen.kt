@@ -11,9 +11,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,13 +47,14 @@ import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -67,7 +68,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -87,20 +87,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.Product
 import com.example.data.model.ProductPhoto
+import com.example.data.model.SaleChannel
 import com.example.data.model.UiState
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.ProductThumbnailImage
-import com.example.ui.components.QuickStockAdjustSheet
 import com.example.ui.components.StockBadge
 import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
@@ -111,6 +114,7 @@ import com.example.ui.viewmodel.CatalogQuantityFilter
 import com.example.ui.viewmodel.CatalogSortOrder
 import com.example.ui.viewmodel.CatalogSummary
 import com.example.ui.viewmodel.CatalogTypeFilter
+import com.example.ui.viewmodel.InventoryViewModel
 import com.example.ui.viewmodel.ProfitSummary
 import java.text.NumberFormat
 import java.util.Locale
@@ -126,6 +130,7 @@ fun CatalogScreen(
     todaySummary: ProfitSummary,
     isCollaboratorMode: Boolean = false,
     activeWorkspaceLabel: String = "Mi inventario",
+    isSavingSale: Boolean = false,
     onSearchChange: (String) -> Unit,
     onFilterChange: (CatalogFilter) -> Unit,
     onFilterStateChange: (CatalogFilterState) -> Unit,
@@ -134,7 +139,7 @@ fun CatalogScreen(
     onProductClick: (Product) -> Unit,
     onShareClick: (Product) -> Unit,
     onSellClick: (Product) -> Unit,
-    onAdjustStock: (Product, Long) -> Unit,
+    onMultiSellConfirm: (items: List<InventoryViewModel.MultiSaleItemInput>, channel: SaleChannel, customerNote: String?, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
     onOpenImportMl: () -> Unit,
     onOpenAddManual: () -> Unit,
     onOpenSalesTab: () -> Unit,
@@ -144,18 +149,32 @@ fun CatalogScreen(
     val context = LocalContext.current
     val ext = LocalOneStockColors.current
     val selectedIds = remember { mutableStateListOf<String>() }
-    var adjustTargetProduct by remember { mutableStateOf<Product?>(null) }
+    var multiSaleCart by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var showMultiSaleCheckout by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
 
     val selectionMode = selectedIds.isNotEmpty()
-    if (selectionMode) {
+    val multiSaleMode = multiSaleCart.isNotEmpty()
+    if (multiSaleMode) {
+        BackHandler { multiSaleCart = emptyMap() }
+    } else if (selectionMode) {
         BackHandler { selectedIds.clear() }
     }
 
-    val liveAdjustProduct = remember(adjustTargetProduct, productsState) {
-        val target = adjustTargetProduct ?: return@remember null
-        val all = (productsState as? UiState.Success)?.data.orEmpty()
-        all.firstOrNull { it.id == target.id } ?: target
+    val allProducts = (productsState as? UiState.Success)?.data.orEmpty()
+    LaunchedEffect(allProducts) {
+        if (multiSaleCart.isNotEmpty()) {
+            val validById = allProducts.associateBy { it.id }
+            val cleaned = multiSaleCart.mapNotNull { (id, qty) ->
+                val prod = validById[id]
+                if (prod != null && prod.stock > 0L) {
+                    id to qty.coerceIn(1, prod.stock.toInt())
+                } else null
+            }.toMap()
+            if (cleaned != multiSaleCart) {
+                multiSaleCart = cleaned
+            }
+        }
     }
 
     Box(
@@ -348,7 +367,7 @@ fun CatalogScreen(
                                 start = 16.dp,
                                 end = 16.dp,
                                 top = 2.dp,
-                                bottom = if (selectionMode) 112.dp else 32.dp
+                                bottom = if (selectionMode || multiSaleMode) 112.dp else 32.dp
                             ),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -499,13 +518,25 @@ fun CatalogScreen(
                                         }
                                     }
                                     val isSelected = product.id in selectedIds
+                                    val multiSaleQty = multiSaleCart[product.id] ?: 0
                                     ProductCatalogCard(
                                         product = product,
                                         localThumbBase64 = localThumb,
                                         isSelected = isSelected,
                                         selectionMode = selectionMode,
+                                        multiSaleMode = multiSaleMode,
+                                        multiSaleQty = multiSaleQty,
+                                        isCollaboratorMode = isCollaboratorMode,
                                         onProductClick = {
-                                            if (selectionMode) {
+                                            if (multiSaleMode) {
+                                                if (product.stock > 0L) {
+                                                    multiSaleCart = if (multiSaleQty > 0) {
+                                                        multiSaleCart - product.id
+                                                    } else {
+                                                        multiSaleCart + (product.id to 1)
+                                                    }
+                                                }
+                                            } else if (selectionMode) {
                                                 if (isSelected) selectedIds.remove(product.id)
                                                 else selectedIds.add(product.id)
                                             } else {
@@ -513,11 +544,38 @@ fun CatalogScreen(
                                             }
                                         },
                                         onLongClick = {
-                                            if (isSelected) selectedIds.remove(product.id)
-                                            else selectedIds.add(product.id)
+                                            if (multiSaleMode) {
+                                                if (product.stock > 0L) {
+                                                    multiSaleCart = if (multiSaleQty > 0) {
+                                                        multiSaleCart - product.id
+                                                    } else {
+                                                        multiSaleCart + (product.id to 1)
+                                                    }
+                                                }
+                                            } else {
+                                                if (isSelected) selectedIds.remove(product.id)
+                                                else selectedIds.add(product.id)
+                                            }
                                         },
                                         onShareClick = { onShareClick(product) },
-                                        onAdjustClick = { adjustTargetProduct = product }
+                                        onSellTap = {
+                                            if (!isCollaboratorMode && product.stock > 0L) {
+                                                if (multiSaleMode) {
+                                                    val maxQty = product.stock.toInt().coerceAtLeast(1)
+                                                    val next = (multiSaleQty + 1).coerceAtMost(maxQty)
+                                                    multiSaleCart = multiSaleCart + (product.id to next)
+                                                } else {
+                                                    onSellClick(product)
+                                                }
+                                            }
+                                        },
+                                        onSellLongPress = {
+                                            if (!isCollaboratorMode && product.stock > 0L) {
+                                                selectedIds.clear()
+                                                val currentQty = (multiSaleCart[product.id] ?: 0).coerceAtLeast(1)
+                                                multiSaleCart = multiSaleCart + (product.id to currentQty)
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -529,7 +587,7 @@ fun CatalogScreen(
 
         // Multi-selection floating share bar
         AnimatedVisibility(
-            visible = selectionMode,
+            visible = selectionMode && !multiSaleMode,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier
@@ -600,6 +658,84 @@ fun CatalogScreen(
                 }
             }
         }
+
+        // Multi-sale floating cart bar (triggered by long-pressing Vender cash register button)
+        val cartProductEntries = remember(multiSaleCart, allProducts) {
+            val byId = allProducts.associateBy { it.id }
+            multiSaleCart.entries.mapNotNull { (id, qty) ->
+                val prod = byId[id]
+                if (prod != null && prod.stock > 0L) prod to qty else null
+            }
+        }
+        AnimatedVisibility(
+            visible = cartProductEntries.isNotEmpty(),
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            val totalUnits = cartProductEntries.sumOf { it.second }
+            val totalUsd = cartProductEntries.sumOf { (prod, qty) -> prod.salePriceUsd * qty }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shadowElevation = 6.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    IconButton(
+                        onClick = { multiSaleCart = emptyMap() },
+                        modifier = Modifier.testTag("cancel_multi_sale_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cancelar venta múltiple",
+                            tint = MaterialTheme.colorScheme.inverseOnSurface
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "${cartProductEntries.size} pub. · $totalUnits uds",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = InstrumentSansFontFamily,
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = MaterialTheme.colorScheme.inverseOnSurface
+                        )
+                        Text(
+                            text = "${ShareListingHelper.formatUsd(totalUsd)} · Toca más tarjetas",
+                            style = OneStockMonoSmall,
+                            color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
+                    }
+                    Button(
+                        onClick = { showMultiSaleCheckout = true },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ext.success,
+                            contentColor = ext.onSuccess
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("multi_sale_checkout_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PointOfSale,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cobrar")
+                    }
+                }
+            }
+        }
     }
 
     if (showFilterSheet) {
@@ -613,22 +749,40 @@ fun CatalogScreen(
         )
     }
 
-    val currentAdjustProduct = liveAdjustProduct
-    if (currentAdjustProduct != null) {
-        QuickStockAdjustSheet(
-            product = currentAdjustProduct,
-            showSellButton = !isCollaboratorMode,
-            onApplyDelta = { delta ->
-                onAdjustStock(currentAdjustProduct, delta)
-            },
-            onRegisterSale = {
-                onSellClick(currentAdjustProduct)
-            },
-            onOpenDetail = {
-                onProductClick(currentAdjustProduct)
-            },
-            onDismiss = { adjustTargetProduct = null }
-        )
+    if (showMultiSaleCheckout) {
+        val byId = remember(allProducts) { allProducts.associateBy { it.id } }
+        val checkoutItems = remember(multiSaleCart, byId) {
+            multiSaleCart.entries.mapNotNull { (id, qty) ->
+                val prod = byId[id]
+                if (prod != null && prod.stock > 0L) prod to qty else null
+            }
+        }
+        val availableList = remember(allProducts) {
+            allProducts.filter { it.stock > 0L }
+        }
+        if (checkoutItems.isNotEmpty()) {
+            RegisterSaleSheet(
+                initialItems = checkoutItems,
+                availableProducts = availableList,
+                localPhotosByProduct = localPhotosByProduct,
+                isSaving = isSavingSale,
+                onUpdateExternalQuantity = { productId, nextQty ->
+                    multiSaleCart = multiSaleCart + (productId to nextQty)
+                },
+                onRemoveExternalItem = { productId ->
+                    multiSaleCart = multiSaleCart - productId
+                },
+                onConfirmSale = { items, channel, note ->
+                    onMultiSellConfirm(items, channel, note) {
+                        showMultiSaleCheckout = false
+                        multiSaleCart = emptyMap()
+                    }
+                },
+                onDismiss = { showMultiSaleCheckout = false }
+            )
+        } else {
+            showMultiSaleCheckout = false
+        }
     }
 }
 
@@ -888,30 +1042,43 @@ private fun ProductCatalogCard(
     localThumbBase64: String?,
     isSelected: Boolean,
     selectionMode: Boolean,
+    multiSaleMode: Boolean,
+    multiSaleQty: Int,
+    isCollaboratorMode: Boolean,
     onProductClick: () -> Unit,
     onLongClick: () -> Unit,
     onShareClick: () -> Unit,
-    onAdjustClick: () -> Unit
+    onSellTap: () -> Unit,
+    onSellLongPress: () -> Unit
 ) {
     val ext = LocalOneStockColors.current
+    val haptic = LocalHapticFeedback.current
+    val inMultiSale = multiSaleQty > 0
+    val canSell = !isCollaboratorMode && product.stock > 0L
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
                 onClick = onProductClick,
                 onLongClick = onLongClick
             )
             .testTag("product_card_${product.id}"),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = ext.cardSurface),
         border = BorderStroke(
-            width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            width = if (inMultiSale || isSelected) 2.dp else 1.dp,
+            color = when {
+                inMultiSale -> ext.success
+                isSelected -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.outlineVariant
+            }
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column {
+            // Large square thumbnail
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -925,7 +1092,6 @@ private fun ProductCatalogCard(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Top-left semantic status badge
                 StockBadge(
                     stock = product.stock,
                     lowStockThreshold = product.lowStockThreshold,
@@ -935,7 +1101,38 @@ private fun ProductCatalogCard(
                         .padding(8.dp)
                 )
 
-                if (selectionMode) {
+                if (multiSaleMode && product.stock > 0L) {
+                    if (inMultiSale) {
+                        Surface(
+                            color = ext.success,
+                            contentColor = ext.onSuccess,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                        ) {
+                            Text(
+                                text = "${multiSaleQty}x",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = InstrumentSansFontFamily,
+                                    fontFeatureSettings = "tnum",
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.35f))
+                                .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                        )
+                    }
+                } else if (selectionMode) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -988,86 +1185,215 @@ private fun ProductCatalogCard(
 
             Column(
                 modifier = Modifier.padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                val metaLine = listOfNotNull(
-                    product.sku.takeIf { it.isNotBlank() },
-                    product.warehouseLocation.takeIf { it.isNotBlank() },
-                    ShareListingHelper.formatUsd(product.salePriceUsd)
-                ).joinToString(" · ")
-
-                Text(
-                    text = metaLine,
-                    style = OneStockMonoSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
+                // 1. Title directly below photo (slightly larger, ellipsis when cut off)
                 Text(
                     text = product.title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     minLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
 
-                HorizontalDivider(
-                    thickness = 0.75.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                )
-
+                // 2. Code below title (smaller mono font) + "Stock: N"
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "${product.stock} uds",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = InstrumentSansFontFamily,
-                            fontFeatureSettings = "tnum"
+                    val codeLabel = product.sku.ifBlank {
+                        product.mlItemId?.takeIf { it.isNotBlank() } ?: "SIN-COD"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        border = BorderStroke(
+                            0.75.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                         ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
-                    )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onShareClick)
-                                .testTag("card_share_${product.id}"),
-                            contentAlignment = Alignment.Center
+                        Text(
+                            text = codeLabel,
+                            style = OneStockMonoSmall.copy(
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    val stockColor = when {
+                        product.stock <= 0L -> MaterialTheme.colorScheme.error
+                        product.stock <= product.lowStockThreshold -> ext.warning
+                        else -> ext.success
+                    }
+                    Text(
+                        text = "Stock: ${product.stock}",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = InstrumentSansFontFamily,
+                            fontFeatureSettings = "tnum",
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = stockColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                // 3. Price below code (same primary color, left-aligned)
+                Text(
+                    text = ShareListingHelper.formatUsd(product.salePriceUsd),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = InstrumentSansFontFamily,
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Vehicle compatibility
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DirectionsCar,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = product.vehicleCompatibility.ifBlank { "Universal / Varios" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                HorizontalDivider(
+                    thickness = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+
+                // Bottom 2 action buttons: Enviar (left) + Cash Register Vender (right, long-press for multi-sale)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ext.surfaceInput)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                            .clickable(onClick = onShareClick)
+                            .testTag("card_share_${product.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Share,
-                                contentDescription = "Enviar al cliente",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                contentDescription = "Enviar",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Enviar",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onAdjustClick)
-                                .testTag("card_adjust_${product.id}"),
-                            contentAlignment = Alignment.Center
+                    }
+
+                    val sellBg = when {
+                        !canSell -> ext.surfaceInput.copy(alpha = 0.55f)
+                        inMultiSale -> ext.success
+                        else -> ext.successContainer
+                    }
+                    val sellFg = when {
+                        !canSell -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        inMultiSale -> ext.onSuccess
+                        else -> ext.onSuccessContainer
+                    }
+                    val sellBorder = when {
+                        !canSell -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        inMultiSale -> ext.success
+                        else -> ext.success.copy(alpha = 0.45f)
+                    }
+                    val sellLabel = when {
+                        !multiSaleMode -> "Vender"
+                        inMultiSale -> "+1 ($multiSaleQty)"
+                        else -> "Añadir"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(sellBg)
+                            .border(1.dp, sellBorder, RoundedCornerShape(10.dp))
+                            .combinedClickable(
+                                enabled = canSell,
+                                onClick = onSellTap,
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSellLongPress()
+                                }
+                            )
+                            .testTag("card_sell_${product.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = "Ajustar stock o vender",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
+                                imageVector = Icons.Rounded.PointOfSale,
+                                contentDescription = "Vender",
+                                tint = sellFg,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = sellLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = InstrumentSansFontFamily,
+                                    fontFeatureSettings = "tnum",
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = sellFg,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }

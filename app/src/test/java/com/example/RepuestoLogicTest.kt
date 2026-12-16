@@ -197,4 +197,56 @@ class RepuestoLogicTest {
         val code = com.example.data.firebase.RepuestoRepository.generateInviteCode()
         assertEquals(true, code.matches(Regex("^RT-[A-Z0-9]{6}$")))
     }
+
+    @Test
+    fun saleChannelMl_deducts16PercentCommissionFromNetProfit() {
+        val channelMl = com.example.data.model.SaleChannel.ML
+        val channelFb = com.example.data.model.SaleChannel.FB
+        val channelWa = com.example.data.model.SaleChannel.DIRECT
+
+        // Gross: 2 * $100 = $200, Cost: 2 * $50 = $100
+        // ML 16% fee: $32 -> Net profit = $200 - $32 - $100 = $68
+        assertEquals(32.0, channelMl.calculateCommissionUsd(100.0, 2), 0.001)
+        assertEquals(68.0, channelMl.calculateNetProfitUsd(50.0, 100.0, 2), 0.001)
+
+        // FB & WhatsApp: 0% fee -> Net profit = $100
+        assertEquals(0.0, channelFb.calculateCommissionUsd(100.0, 2), 0.001)
+        assertEquals(100.0, channelFb.calculateNetProfitUsd(50.0, 100.0, 2), 0.001)
+        assertEquals(100.0, channelWa.calculateNetProfitUsd(50.0, 100.0, 2), 0.001)
+
+        val mlRecord = com.example.data.model.SaleRecord(
+            quantity = 2L,
+            unitCostUsd = 50.0,
+            unitSalePriceUsd = 100.0,
+            totalRevenueUsd = 200.0,
+            totalProfitUsd = 68.0,
+            channel = com.example.data.model.SaleChannel.ML.code
+        )
+        assertEquals(32.0, mlRecord.inferredCommissionUsd, 0.001)
+    }
+
+    @Test
+    fun whatsAppReceiptAndPhoneNormalization_formatProperly() {
+        assertEquals("584141234567", com.example.data.share.ShareListingHelper.normalizeWhatsAppPhone("0414-123 4567"))
+        assertEquals("584121234567", com.example.data.share.ShareListingHelper.normalizeWhatsAppPhone("+58 412 1234567"))
+        assertEquals("", com.example.data.share.ShareListingHelper.normalizeWhatsAppPhone("123"))
+
+        val receipt = com.example.data.share.ShareListingHelper.buildWhatsAppReceiptText(
+            items = listOf(
+                com.example.data.share.ShareListingHelper.ReceiptLineItem("Sensor M12", 2, 25.0),
+                com.example.data.share.ShareListingHelper.ReceiptLineItem("Relé 24V", 1, 15.0)
+            ),
+            channel = com.example.data.model.SaleChannel.DIRECT,
+            customerName = "Carlos",
+            customerPhone = "04141234567",
+            note = "Envío MRW",
+            dateTimeText = "16/12/2026 05:00"
+        )
+        assertEquals(true, receipt.contains("RECIBO DE COMPRA"))
+        assertEquals(true, receipt.contains("Cliente: Carlos"))
+        assertEquals(true, receipt.contains("2x Sensor M12 — $50.00"))
+        assertEquals(true, receipt.contains("1x Relé 24V — $15.00"))
+        assertEquals(true, receipt.contains("*Total: $65.00 USD*"))
+        assertEquals(true, receipt.contains("Canal: WhatsApp"))
+    }
 }

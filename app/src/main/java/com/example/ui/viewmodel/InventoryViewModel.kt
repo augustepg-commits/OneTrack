@@ -1222,7 +1222,11 @@ class InventoryViewModel(
                     customerNote = customerNote
                 ).fold(
                     onSuccess = {
-                        val profit = (finalUnitPriceUsd - product.costUsd) * quantity
+                        val profit = channel.calculateNetProfitUsd(
+                            unitCostUsd = product.costUsd,
+                            unitSalePriceUsd = finalUnitPriceUsd,
+                            quantity = quantity
+                        )
                         _snackbarEvents.tryEmit(
                             "Venta registrada: +${ShareListingHelper.formatUsd(profit)} USD de ganancia"
                         )
@@ -1232,6 +1236,72 @@ class InventoryViewModel(
                         _snackbarEvents.tryEmit(err.message ?: "No se pudo registrar la venta.")
                     }
                 )
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    data class MultiSaleItemInput(
+        val product: Product,
+        val quantity: Int,
+        val finalUnitPriceUsd: Double
+    )
+
+    fun recordMultiSale(
+        items: List<MultiSaleItemInput>,
+        channel: SaleChannel = SaleChannel.DIRECT,
+        customerNote: String?,
+        onSold: () -> Unit
+    ) {
+        if (!isOwnerWorkspace) {
+            _snackbarEvents.tryEmit("Solo el propietario puede registrar ventas financieras.")
+            return
+        }
+        if (items.isEmpty() || _isSaving.value) return
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                var successCount = 0
+                var totalProfit = 0.0
+                var firstError: String? = null
+                for (entry in items) {
+                    val res = repository.recordSale(
+                        workspaceOwnerId = workspaceOwnerId,
+                        product = entry.product,
+                        quantity = entry.quantity,
+                        finalUnitSalePriceUsd = entry.finalUnitPriceUsd,
+                        channel = channel,
+                        customerNote = customerNote
+                    )
+                    res.fold(
+                        onSuccess = {
+                            successCount++
+                            totalProfit += channel.calculateNetProfitUsd(
+                                unitCostUsd = entry.product.costUsd,
+                                unitSalePriceUsd = entry.finalUnitPriceUsd,
+                                quantity = entry.quantity
+                            )
+                        },
+                        onFailure = { err ->
+                            if (firstError == null) {
+                                firstError = "${entry.product.title}: ${err.message ?: "error al vender"}"
+                            }
+                        }
+                    )
+                }
+                if (successCount > 0) {
+                    val profitStr = ShareListingHelper.formatUsd(totalProfit)
+                    val msg = if (successCount == items.size) {
+                        "Venta múltiple ($successCount pub.): +$profitStr USD de ganancia"
+                    } else {
+                        "Se registraron $successCount de ${items.size} publicaciones (+$profitStr USD). ${firstError.orEmpty()}"
+                    }
+                    _snackbarEvents.tryEmit(msg)
+                    onSold()
+                } else {
+                    _snackbarEvents.tryEmit(firstError ?: "No se pudieron registrar las ventas.")
+                }
             } finally {
                 _isSaving.value = false
             }

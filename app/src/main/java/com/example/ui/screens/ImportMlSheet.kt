@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
@@ -75,13 +74,13 @@ import com.example.ui.viewmodel.MlImportState
 fun ImportMlSheet(
     importState: MlImportState,
     activeBatchCount: Int = 0,
-    onImportClick: (url: String, warehouseLocation: String) -> Unit,
-    onImportBatchUrls: (rawUrls: String, warehouseLocation: String) -> Unit = { _, _ -> },
-    onImportCatalogFile: (uri: Uri, warehouseLocation: String) -> Unit = { _, _ -> },
+    onImportClick: (url: String) -> Unit,
+    onImportBatchUrls: (rawUrls: String) -> Unit = {},
+    onImportCatalogFile: (uri: Uri) -> Unit = {},
     onOpenBatchComposer: () -> Unit = {},
     onImportScreenshot: (Uri) -> Unit,
-    onImportedReady: (ImportedMlProduct, Uri?, warehouseLocation: String) -> Unit,
-    onCreateManualWithUrl: (url: String, warehouseLocation: String) -> Unit,
+    onImportedReady: (ImportedMlProduct, Uri?) -> Unit,
+    onCreateManualWithUrl: (url: String) -> Unit,
     onBrowserExtracted: (ImportedMlProduct) -> Unit = {},
     onBrowserCaptureBitmapWithAi: (Bitmap) -> Unit = {},
     onResetImportState: () -> Unit = {},
@@ -94,7 +93,6 @@ fun ImportMlSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showUrlInputPanel by remember { mutableStateOf(false) }
     var urlInput by remember { mutableStateOf("") }
-    var warehouseLocation by remember { mutableStateOf("") }
     var manualBrowserUrl by remember { mutableStateOf<String?>(null) }
 
     val detectedUrls = remember(urlInput) {
@@ -113,7 +111,7 @@ fun ImportMlSheet(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            onImportCatalogFile(uri, warehouseLocation.trim())
+            onImportCatalogFile(uri)
         }
     }
 
@@ -121,8 +119,7 @@ fun ImportMlSheet(
         if (importState is MlImportState.Success) {
             onImportedReady(
                 importState.result,
-                importState.croppedPhotoUri,
-                warehouseLocation.trim()
+                importState.croppedPhotoUri
             )
         } else if (importState is MlImportState.Error || importState is MlImportState.Challenge) {
             showUrlInputPanel = true
@@ -283,27 +280,6 @@ fun ImportMlSheet(
                 }
             }
 
-            // Warehouse location option available for both ML URLs and JSON/Excel imports
-            OutlinedTextField(
-                value = warehouseLocation,
-                onValueChange = { warehouseLocation = it },
-                label = { Text("Ubicación en el almacén (opcional)") },
-                placeholder = { Text("Ej: Estante A-04, Pasillo 2") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.LocationOn,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = studioOutlinedFieldColors(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("ml_warehouse_location_input")
-            )
-
             // Expandable Multi-URL Importer Card
             AnimatedVisibility(visible = showUrlInputPanel) {
                 Card(
@@ -372,11 +348,10 @@ fun ImportMlSheet(
 
                         Button(
                             onClick = {
-                                val loc = warehouseLocation.trim()
                                 if (detectedUrls.size >= 2) {
-                                    onImportBatchUrls(urlInput, loc)
+                                    onImportBatchUrls(urlInput)
                                 } else {
-                                    onImportClick(urlInput, loc)
+                                    onImportClick(urlInput)
                                 }
                             },
                             enabled = urlInput.isNotBlank() && !isLoading,
@@ -415,7 +390,7 @@ fun ImportMlSheet(
 
                         if (detectedUrls.size == 1) {
                             TextButton(
-                                onClick = { onImportBatchUrls(urlInput, warehouseLocation.trim()) },
+                                onClick = { onImportBatchUrls(urlInput) },
                                 enabled = !isLoading,
                                 modifier = Modifier
                                     .align(Alignment.CenterHorizontally)
@@ -509,7 +484,7 @@ fun ImportMlSheet(
                             if (urlInput.isNotBlank()) {
                                 OutlinedButton(
                                     onClick = {
-                                        onCreateManualWithUrl(urlInput.trim(), warehouseLocation.trim())
+                                        onCreateManualWithUrl(urlInput.trim())
                                     },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                     shape = RoundedCornerShape(999.dp),
