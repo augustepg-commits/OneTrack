@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -202,20 +203,27 @@ fun ClientCatalogScreen(
                     )
                 }
             } else {
+                val clientGridState = rememberLazyGridState()
                 LazyVerticalGrid(
+                    state = clientGridState,
                     columns = GridCells.Adaptive(minSize = 164.dp),
                     contentPadding = PaddingValues(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(filtered, key = { it.id }) { product ->
+                    items(
+                        items = filtered,
+                        key = { it.id },
+                        contentType = { "client_product_card" }
+                    ) { product ->
+                        val localThumb = localPhotosByProduct[product.id]?.firstOrNull()?.imageBase64
                         LaunchedEffect(product.id, product.localPhotoIds) {
-                            if (product.photoUrls.isEmpty() && product.localPhotoIds.isNotEmpty()) {
+                            if (localThumb == null && product.photoUrls.isEmpty() && product.localPhotoIds.isNotEmpty()) {
                                 onEnsurePhotosLoaded(product)
                             }
                         }
-                        val localThumb = localPhotosByProduct[product.id]?.firstOrNull()?.imageBase64
+                        val handleInspect = remember(product) { { inspectProduct = product } }
                         Card(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -223,7 +231,7 @@ fun ClientCatalogScreen(
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { inspectProduct = product }
+                                .clickable(onClick = handleInspect)
                                 .testTag("client_product_card_${product.id}")
                         ) {
                             Column {
@@ -333,7 +341,8 @@ fun ClientCatalogScreen(
                                         remoteUrl = remoteUrls[page],
                                         localBase64 = null,
                                         contentDescription = "${selected.title} foto ${page + 1}",
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize(),
+                                        targetSizePx = 1080
                                     )
                                 } else {
                                     val localPhoto = localPhotos[page - remoteUrls.size]
@@ -341,7 +350,8 @@ fun ClientCatalogScreen(
                                         remoteUrl = null,
                                         localBase64 = localPhoto.imageBase64,
                                         contentDescription = "${selected.title} foto ${page + 1}",
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize(),
+                                        targetSizePx = 1080
                                     )
                                 }
                             }

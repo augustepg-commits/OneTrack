@@ -9,6 +9,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -109,6 +113,24 @@ private const val KEY_LOCAL_MODE = "local_mode_enabled"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val appCtx = applicationContext
+        Coil.setImageLoader(
+            ImageLoader.Builder(appCtx)
+                .memoryCache {
+                    MemoryCache.Builder(appCtx)
+                        .maxSizePercent(0.25)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(appCtx.cacheDir.resolve("coil_image_cache"))
+                        .maxSizeBytes(50L * 1024L * 1024L)
+                        .build()
+                }
+                .allowRgb565(true)
+                .respectCacheHeaders(false)
+                .build()
+        )
         configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
@@ -542,14 +564,14 @@ private fun AuthenticatedRepuestoApp(
                                 onSearchChange = inventoryViewModel::setSearchQuery,
                                 onFilterChange = inventoryViewModel::setFilter,
                                 onEnsurePhotosLoaded = inventoryViewModel::ensureLocalPhotosLoaded,
-                                onProductClick = { product ->
-                                    selectedProductId = product.id
+                                onProductClick = remember(inventoryViewModel) {
+                                    { product -> selectedProductId = product.id }
                                 },
-                                onShareClick = { product ->
-                                    inventoryViewModel.shareProduct(context, product)
+                                onShareClick = remember(inventoryViewModel, context) {
+                                    { product -> inventoryViewModel.shareProduct(context, product) }
                                 },
-                                onSellClick = { product ->
-                                    sellingProduct = product
+                                onSellClick = remember(inventoryViewModel) {
+                                    { product -> sellingProduct = product }
                                 },
                                 onOpenImportMl = {
                                     inventoryViewModel.resetImportState()

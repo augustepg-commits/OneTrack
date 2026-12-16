@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,16 +22,26 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.data.model.SaleChannel
 import com.example.data.share.ShareListingHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.DangerRed
@@ -58,36 +70,110 @@ fun studioOutlinedFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.col
     cursorColor = MaterialTheme.colorScheme.primary
 )
 
+private object Base64BitmapMemoryCache {
+    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024L / 8L)
+        .toInt()
+        .coerceIn(8 * 1024, 32 * 1024)
+
+    private val cache = object : LruCache<String, ImageBitmap>(maxKb) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int {
+            // Estimate ~4 bytes/px in KB (safe upper bound even for RGB_565)
+            return ((value.width * value.height * 4) / 1024).coerceAtLeast(1)
+        }
+    }
+
+    fun get(key: String): ImageBitmap? = cache.get(key)
+
+    fun put(key: String, bitmap: ImageBitmap) {
+        cache.put(key, bitmap)
+    }
+}
+
+private fun decodeSampledBase64Bitmap(base64: String, maxSidePx: Int): ImageBitmap? {
+    val bytes = ShareListingHelper.decodeBase64Bytes(base64) ?: return null
+    if (bytes.isEmpty()) return null
+    val options = BitmapFactory.Options()
+    if (maxSidePx > 0) {
+        options.inJustDecodeBounds = true
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        var sampleSize = 1
+        while ((options.outWidth / sampleSize) > maxSidePx * 2 ||
+            (options.outHeight / sampleSize) > maxSidePx * 2
+        ) {
+            sampleSize *= 2
+        }
+        options.inJustDecodeBounds = false
+        options.inSampleSize = sampleSize
+    }
+    options.inPreferredConfig = Bitmap.Config.RGB_565
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+}
+
 @Composable
 fun ProductThumbnailImage(
     remoteUrl: String?,
     localBase64: String?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    targetSizePx: Int = 420
 ) {
     val bgColor = MaterialTheme.colorScheme.surfaceVariant
+    val context = LocalContext.current
     when {
         !remoteUrl.isNullOrBlank() -> {
-            SubcomposeAsyncImage(
-                model = remoteUrl,
-                contentDescription = contentDescription,
-                contentScale = contentScale,
-                modifier = modifier.background(bgColor),
-                loading = {
-                    PlaceholderPartBox(modifier = Modifier.fillMaxSize())
-                },
-                error = {
-                    if (!localBase64.isNullOrBlank()) {
-                        Base64Image(localBase64, contentDescription, modifier.fillMaxSize(), contentScale)
-                    } else {
+            val request = remember(remoteUrl, targetSizePx, context) {
+                ImageRequest.Builder(context)
+                    .data(remoteUrl)
+                    .crossfade(false)
+                    .apply {
+                        if (targetSizePx > 0) {
+                            size(targetSizePx)
+                            precision(Precision.INEXACT)
+                        }
+                    }
+                    .build()
+            }
+            var remoteLoaded by remember(remoteUrl) { mutableStateOf(false) }
+            var remoteError by remember(remoteUrl) { mutableStateOf(false) }
+
+            Box(modifier = modifier.background(bgColor)) {
+                if (remoteError && !localBase64.isNullOrBlank()) {
+                    Base64Image(
+                        base64 = localBase64,
+                        contentDescription = contentDescription,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = contentScale,
+                        maxSidePx = targetSizePx
+                    )
+                } else {
+                    if (!remoteLoaded) {
                         PlaceholderPartBox(modifier = Modifier.fillMaxSize())
                     }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = contentDescription,
+                        contentScale = contentScale,
+                        modifier = Modifier.fillMaxSize(),
+                        onSuccess = {
+                            remoteLoaded = true
+                            remoteError = false
+                        },
+                        onError = {
+                            remoteError = true
+                        }
+                    )
                 }
-            )
+            }
         }
         !localBase64.isNullOrBlank() -> {
-            Base64Image(localBase64, contentDescription, modifier, contentScale)
+            Base64Image(
+                base64 = localBase64,
+                contentDescription = contentDescription,
+                modifier = modifier,
+                contentScale = contentScale,
+                maxSidePx = targetSizePx
+            )
         }
         else -> {
             PlaceholderPartBox(modifier = modifier)
@@ -100,16 +186,29 @@ fun Base64Image(
     base64: String,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    maxSidePx: Int = 420
 ) {
-    val imageBitmap = remember(base64) {
-        ShareListingHelper.decodeBase64Bytes(base64)?.let { bytes ->
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    val cacheKey = remember(base64, maxSidePx) {
+        val head = if (base64.length > 24) base64.substring(0, 24) else base64
+        "${maxSidePx}_${base64.length}_${base64.hashCode()}_$head"
+    }
+    val cachedBitmap = remember(cacheKey) { Base64BitmapMemoryCache.get(cacheKey) }
+    val imageBitmap by produceState(initialValue = cachedBitmap, key1 = cacheKey) {
+        if (value == null) {
+            val decoded = withContext(Dispatchers.Default) {
+                decodeSampledBase64Bitmap(base64, maxSidePx)
+            }
+            if (decoded != null) {
+                Base64BitmapMemoryCache.put(cacheKey, decoded)
+            }
+            value = decoded
         }
     }
-    if (imageBitmap != null) {
+    val bitmap = imageBitmap
+    if (bitmap != null) {
         Image(
-            bitmap = imageBitmap,
+            bitmap = bitmap,
             contentDescription = contentDescription,
             contentScale = contentScale,
             modifier = modifier

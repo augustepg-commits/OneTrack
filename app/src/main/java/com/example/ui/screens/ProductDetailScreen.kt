@@ -298,13 +298,15 @@ fun ProductDetailScreen(
                                         remoteUrl = item.url,
                                         localBase64 = null,
                                         contentDescription = "${product.title} foto ${page + 1}",
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize(),
+                                        targetSizePx = 1080
                                     )
                                     is DetailPhotoItem.Local -> ProductThumbnailImage(
                                         remoteUrl = null,
                                         localBase64 = item.photo.imageBase64,
                                         contentDescription = "${product.title} foto ${page + 1}",
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize(),
+                                        targetSizePx = 1080
                                     )
                                 }
                             }

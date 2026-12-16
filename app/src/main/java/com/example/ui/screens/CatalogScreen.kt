@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -533,7 +534,9 @@ fun CatalogScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
+                        val gridState = rememberLazyGridState()
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Adaptive(minSize = 164.dp),
                             contentPadding = PaddingValues(
                                 start = 16.dp,
@@ -546,7 +549,11 @@ fun CatalogScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             if (!isCollaboratorMode) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                item(
+                                    key = "today_profit_banner",
+                                    contentType = "today_banner",
+                                    span = { GridItemSpan(maxLineSpan) }
+                                ) {
                                     TodayProfitBanner(
                                         todaySummary = todaySummary,
                                         inventoryValueUsd = catalogSummary.totalSaleValueUsd,
@@ -556,7 +563,11 @@ fun CatalogScreen(
                             }
 
                             if (filteredProducts.isEmpty()) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                item(
+                                    key = "empty_search_card",
+                                    contentType = "empty_search",
+                                    span = { GridItemSpan(maxLineSpan) }
+                                ) {
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
                                         color = MaterialTheme.colorScheme.surface,
@@ -586,21 +597,22 @@ fun CatalogScreen(
                             } else {
                                 items(
                                     items = filteredProducts,
-                                    key = { it.id }
+                                    key = { it.id },
+                                    contentType = { "product_card" }
                                 ) { product ->
+                                    val localThumb = localPhotosByProduct[product.id]?.firstOrNull()?.imageBase64
                                     LaunchedEffect(product.id, product.localPhotoIds) {
-                                        if (product.photoUrls.isEmpty() && product.localPhotoIds.isNotEmpty()) {
+                                        if (localThumb == null && product.photoUrls.isEmpty() && product.localPhotoIds.isNotEmpty()) {
                                             onEnsurePhotosLoaded(product)
                                         }
                                     }
-                                    val localThumb = localPhotosByProduct[product.id]?.firstOrNull()?.imageBase64
                                     ProductCatalogCard(
                                         product = product,
                                         localThumbBase64 = localThumb,
                                         showSellButton = !isCollaboratorMode,
-                                        onClick = { onProductClick(product) },
-                                        onShareClick = { onShareClick(product) },
-                                        onSellClick = { onSellClick(product) }
+                                        onProductClick = onProductClick,
+                                        onShareClick = onShareClick,
+                                        onSellClick = onSellClick
                                     )
                                 }
                             }
@@ -892,14 +904,18 @@ private fun ProductCatalogCard(
     product: Product,
     localThumbBase64: String?,
     showSellButton: Boolean = true,
-    onClick: () -> Unit,
-    onShareClick: () -> Unit,
-    onSellClick: () -> Unit
+    onProductClick: (Product) -> Unit,
+    onShareClick: (Product) -> Unit,
+    onSellClick: (Product) -> Unit
 ) {
+    val handleCardClick = remember(product, onProductClick) { { onProductClick(product) } }
+    val handleShareClick = remember(product, onShareClick) { { onShareClick(product) } }
+    val handleSellClick = remember(product, onSellClick) { { onSellClick(product) } }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = handleCardClick)
             .testTag("product_card_${product.id}"),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1014,7 +1030,7 @@ private fun ProductCatalogCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedButton(
-                        onClick = onShareClick,
+                        onClick = handleShareClick,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -1039,7 +1055,7 @@ private fun ProductCatalogCard(
 
                     if (showSellButton) {
                         Button(
-                            onClick = onSellClick,
+                            onClick = handleSellClick,
                             enabled = product.stock > 0L,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             shape = RoundedCornerShape(10.dp),

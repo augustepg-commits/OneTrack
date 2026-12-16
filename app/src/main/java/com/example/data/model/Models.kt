@@ -1,6 +1,7 @@
 package com.example.data.model
 
 import androidx.annotation.Keep
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.Exclude
@@ -24,6 +25,7 @@ sealed interface UiState<out T> {
     data class Error(val message: String) : UiState<Nothing>
 }
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class Product(
@@ -78,6 +80,7 @@ data class Product(
         get() = photoUrls.size + localPhotoIds.size
 }
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class ProductPhoto(
@@ -90,6 +93,7 @@ data class ProductPhoto(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class SaleRecord(
@@ -113,6 +117,7 @@ data class SaleRecord(
         get() = SaleChannel.fromCode(channel)
 }
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class WorkspaceInvite(
@@ -126,6 +131,7 @@ data class WorkspaceInvite(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class CollaboratorMember(
@@ -139,6 +145,7 @@ data class CollaboratorMember(
     @ServerTimestamp val joinedAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class JoinedWorkspace(
