@@ -1,5 +1,5 @@
 {
-  "name": "RepuestosTrack",
+  "name": "OneStock",
   "description": "Gestor de inventario, importación desde Mercado Libre Venezuela, envío de fichas a clientes y cálculo diario de ganancias en USD.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"] 

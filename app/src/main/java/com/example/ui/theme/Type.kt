@@ -8,108 +8,150 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val GoogleSansFamily = FontFamily(
-    Font(R.font.google_sans, FontWeight.Normal),
-    Font(R.font.google_sans, FontWeight.Medium),
-    Font(R.font.google_sans, FontWeight.SemiBold),
-    Font(R.font.google_sans, FontWeight.Bold),
-    Font(R.font.google_sans, FontWeight.ExtraBold),
+val AlataFontFamily = FontFamily(
+    Font(R.font.alata, FontWeight.Normal),
+    Font(R.font.alata, FontWeight.Medium),
+    Font(R.font.alata, FontWeight.SemiBold),
+    Font(R.font.alata, FontWeight.Bold)
+)
+
+val InstrumentSansFontFamily = FontFamily(
+    Font(R.font.instrument_sans, FontWeight.Normal),
+    Font(R.font.instrument_sans, FontWeight.Medium),
+    Font(R.font.instrument_sans, FontWeight.SemiBold),
+    Font(R.font.instrument_sans, FontWeight.Bold)
+)
+
+val SplineSansMonoFontFamily = FontFamily(
+    Font(R.font.spline_sans_mono, FontWeight.Normal),
+    Font(R.font.spline_sans_mono, FontWeight.Medium),
+    Font(R.font.spline_sans_mono, FontWeight.SemiBold),
+    Font(R.font.spline_sans_mono, FontWeight.Bold)
+)
+
+// Alias preserved for existing tabular-number call sites
+val GoogleSansFamily = InstrumentSansFontFamily
+
+val OneStockMonoMedium = TextStyle(
+    fontFamily = SplineSansMonoFontFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 13.sp,
+    lineHeight = 18.sp,
+    letterSpacing = 0.sp
+)
+
+val OneStockMonoSmall = TextStyle(
+    fontFamily = SplineSansMonoFontFamily,
+    fontWeight = FontWeight.Normal,
+    fontSize = 11.sp,
+    lineHeight = 16.sp,
+    letterSpacing = 0.sp
 )
 
 val RepuestoTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = GoogleSansFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 57.sp,
-        lineHeight = 64.sp,
-        letterSpacing = (-0.25).sp
+        fontFamily = AlataFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 36.sp,
+        lineHeight = 44.sp,
+        letterSpacing = (-0.5).sp
     ),
     displayMedium = TextStyle(
-        fontFamily = GoogleSansFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 45.sp,
-        lineHeight = 52.sp
-    ),
-    displaySmall = TextStyle(
-        fontFamily = GoogleSansFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = AlataFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 32.sp,
         lineHeight = 38.sp,
-        letterSpacing = (-0.4).sp
+        letterSpacing = (-0.3).sp
     ),
-    headlineLarge = TextStyle(
-        fontFamily = GoogleSansFamily,
-        fontWeight = FontWeight.Bold,
+    displaySmall = TextStyle(
+        fontFamily = AlataFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 28.sp,
         lineHeight = 34.sp,
         letterSpacing = (-0.25).sp
     ),
-    headlineMedium = TextStyle(
-        fontFamily = GoogleSansFamily,
-        fontWeight = FontWeight.Bold,
+    headlineLarge = TextStyle(
+        fontFamily = AlataFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.2).sp
+        lineHeight = 32.sp,
+        letterSpacing = (-0.25).sp
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = AlataFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 20.sp,
+        lineHeight = 28.sp,
+        letterSpacing = 0.sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = GoogleSansFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = AlataFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 20.sp,
         lineHeight = 26.sp,
         letterSpacing = (-0.15).sp
     ),
     titleLarge = TextStyle(
-        fontFamily = GoogleSansFamily,
+        fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
-        lineHeight = 24.sp
+        lineHeight = 26.sp,
+        letterSpacing = 0.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = GoogleSansFamily,
+        fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = GoogleSansFamily,
+        fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 20.sp
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = GoogleSansFamily,
+        fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
-        lineHeight = 22.sp
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = GoogleSansFamily,
+        fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 20.sp
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = GoogleSansFamily,
+        fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp
+        lineHeight = 16.sp,
+        letterSpacing = 0.1.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = GoogleSansFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = InstrumentSansFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
-        lineHeight = 20.sp
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = GoogleSansFamily,
+        fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
-        lineHeight = 16.sp
+        lineHeight = 16.sp,
+        letterSpacing = 0.2.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = GoogleSansFamily,
+        fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 14.sp
+        lineHeight = 14.sp,
+        letterSpacing = 0.3.sp
     )
 )

@@ -1,91 +1,194 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val StudioDarkColorScheme = darkColorScheme(
-    primary = CobaltPrimary,
-    onPrimary = StudioOnPrimary,
-    primaryContainer = CobaltContainer,
-    onPrimaryContainer = OnCobaltContainer,
-    secondary = MercadoAmber,
-    onSecondary = StudioOnAmber,
-    secondaryContainer = MercadoAmberContainer,
-    onSecondaryContainer = OnMercadoAmberContainer,
-    tertiary = ProfitEmerald,
-    onTertiary = StudioOnEmerald,
-    tertiaryContainer = ProfitEmeraldContainer,
-    onTertiaryContainer = OnProfitEmeraldContainer,
-    background = StudioCanvas,
-    onBackground = StudioTextPrimary,
-    surface = StudioIsland,
-    onSurface = StudioTextPrimary,
-    surfaceVariant = StudioIslandElevated,
-    onSurfaceVariant = StudioTextSecondary,
-    surfaceContainerLowest = StudioCanvas,
-    surfaceContainerLow = StudioInputSurface,
-    surfaceContainer = StudioIsland,
-    surfaceContainerHigh = StudioIslandElevated,
-    surfaceContainerHighest = Color(0xFF262C38),
-    outline = StudioBorderStrong,
-    outlineVariant = StudioBorder,
-    error = DangerRed,
-    onError = StudioOnDanger,
-    errorContainer = DangerRedContainer,
-    onErrorContainer = OnDangerRedContainer
+enum class OneStockThemeMode(val label: String) {
+    SYSTEM("Sistema"),
+    LIGHT("Claro"),
+    DARK("Oscuro")
+}
+
+@Immutable
+data class OneStockExtendedColors(
+    val isDark: Boolean,
+    val cardSurface: Color,
+    val surfaceInput: Color,
+    val topBarSurface: Color,
+    val mediaSurface: Color,
+    val success: Color,
+    val onSuccess: Color,
+    val successContainer: Color,
+    val onSuccessContainer: Color,
+    val warning: Color,
+    val onWarning: Color,
+    val warningContainer: Color,
+    val onWarningContainer: Color,
+    val badgeAvailableBg: Color,
+    val badgeAvailableFg: Color,
+    val badgeWarningBg: Color,
+    val badgeWarningFg: Color,
+    val badgeOutBg: Color,
+    val badgeOutFg: Color,
+    val aiAccent: Color,
+    val aiContainer: Color,
+    val onAiContainer: Color
 )
 
-private val StudioLightColorScheme = lightColorScheme(
-    primary = LightPrimary,
-    onPrimary = Color.White,
-    primaryContainer = LightPrimaryContainer,
-    onPrimaryContainer = LightOnPrimaryContainer,
-    secondary = Color(0xFFB06000),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFEF3C7),
-    onSecondaryContainer = Color(0xFF422006),
-    tertiary = Color(0xFF137333),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFE6F4EA),
-    onTertiaryContainer = Color(0xFF0D4E23),
-    background = LightCanvas,
-    onBackground = LightTextPrimary,
-    surface = LightIsland,
-    onSurface = LightTextPrimary,
-    surfaceVariant = LightIslandElevated,
-    onSurfaceVariant = LightTextSecondary,
-    outline = LightBorder,
-    outlineVariant = LightBorder,
-    error = Color(0xFFD93025),
-    onError = Color.White,
-    errorContainer = Color(0xFFFCE8E6),
-    onErrorContainer = Color(0xFF601410)
+private val LightOneStockExtended = OneStockExtendedColors(
+    isDark = false,
+    cardSurface = OneStockLightSurfaceContainerLowest,
+    surfaceInput = OneStockLightSurfaceContainerLow,
+    topBarSurface = OneStockLightSurfaceContainerLowest,
+    mediaSurface = OneStockLightSurfaceContainerLow,
+    success = OneStockSuccess,
+    onSuccess = OneStockOnSuccess,
+    successContainer = OneStockSuccessContainer,
+    onSuccessContainer = OneStockOnSuccessContainer,
+    warning = OneStockWarning,
+    onWarning = OneStockOnWarning,
+    warningContainer = OneStockWarningContainer,
+    onWarningContainer = OneStockOnWarningContainer,
+    badgeAvailableBg = OneStockSuccessContainer,
+    badgeAvailableFg = OneStockOnSuccessContainer,
+    badgeWarningBg = OneStockWarningContainer,
+    badgeWarningFg = OneStockOnWarningContainer,
+    badgeOutBg = OneStockLightErrorContainer,
+    badgeOutFg = OneStockLightOnErrorContainer,
+    aiAccent = Color(0xFF6D28D9),
+    aiContainer = Color(0xFFEDE9FE),
+    onAiContainer = Color(0xFF2E1065)
+)
+
+private val DarkOneStockExtended = OneStockExtendedColors(
+    isDark = true,
+    cardSurface = OneStockDarkSurfaceContainerLow,
+    surfaceInput = OneStockDarkSurfaceContainer,
+    topBarSurface = OneStockDarkSurfaceContainerLow,
+    mediaSurface = OneStockDarkSurfaceContainer,
+    success = OneStockDarkSuccess,
+    onSuccess = OneStockDarkOnSuccess,
+    successContainer = OneStockDarkSuccessContainer,
+    onSuccessContainer = OneStockDarkOnSuccessContainer,
+    warning = OneStockDarkWarning,
+    onWarning = OneStockDarkOnWarning,
+    warningContainer = OneStockDarkWarningContainer,
+    onWarningContainer = OneStockDarkOnWarningContainer,
+    badgeAvailableBg = OneStockSuccessContainer,
+    badgeAvailableFg = OneStockOnSuccessContainer,
+    badgeWarningBg = OneStockWarningContainer,
+    badgeWarningFg = OneStockOnWarningContainer,
+    badgeOutBg = OneStockDarkErrorContainer,
+    badgeOutFg = OneStockDarkOnErrorContainer,
+    aiAccent = Color(0xFFC4B5FD),
+    aiContainer = Color(0xFF251E42),
+    onAiContainer = Color(0xFFE9DDFF)
+)
+
+val LocalOneStockColors = staticCompositionLocalOf { LightOneStockExtended }
+
+private val OneStockDarkColorScheme = darkColorScheme(
+    primary = OneStockDarkPrimary,
+    onPrimary = OneStockDarkOnPrimary,
+    primaryContainer = OneStockDarkPrimaryContainer,
+    onPrimaryContainer = OneStockDarkOnPrimaryContainer,
+    secondary = OneStockDarkSecondary,
+    onSecondary = OneStockDarkOnSecondary,
+    secondaryContainer = OneStockDarkSecondaryContainer,
+    onSecondaryContainer = OneStockDarkOnSecondaryContainer,
+    tertiary = OneStockDarkTertiary,
+    onTertiary = OneStockDarkOnTertiary,
+    tertiaryContainer = OneStockDarkTertiaryContainer,
+    onTertiaryContainer = OneStockDarkOnTertiaryContainer,
+    error = OneStockDarkError,
+    onError = OneStockDarkOnError,
+    errorContainer = OneStockDarkErrorContainer,
+    onErrorContainer = OneStockDarkOnErrorContainer,
+    background = OneStockDarkBackground,
+    onBackground = OneStockDarkOnBackground,
+    surface = OneStockDarkSurface,
+    onSurface = OneStockDarkOnSurface,
+    surfaceVariant = OneStockDarkSurfaceVariant,
+    onSurfaceVariant = OneStockDarkOnSurfaceVariant,
+    surfaceContainerLowest = OneStockDarkSurfaceContainerLowest,
+    surfaceContainerLow = OneStockDarkSurfaceContainerLow,
+    surfaceContainer = OneStockDarkSurfaceContainer,
+    surfaceContainerHigh = OneStockDarkSurfaceContainerHigh,
+    surfaceContainerHighest = OneStockDarkSurfaceContainerHighest,
+    outline = OneStockDarkOutline,
+    outlineVariant = OneStockDarkOutlineVariant,
+    inverseSurface = OneStockDarkInverseSurface,
+    inverseOnSurface = OneStockDarkInverseOnSurface,
+    inversePrimary = OneStockDarkInversePrimary
+)
+
+private val OneStockLightColorScheme = lightColorScheme(
+    primary = OneStockLightPrimary,
+    onPrimary = OneStockLightOnPrimary,
+    primaryContainer = OneStockLightPrimaryContainer,
+    onPrimaryContainer = OneStockLightOnPrimaryContainer,
+    secondary = OneStockLightSecondary,
+    onSecondary = OneStockLightOnSecondary,
+    secondaryContainer = OneStockLightSecondaryContainer,
+    onSecondaryContainer = OneStockLightOnSecondaryContainer,
+    tertiary = OneStockLightTertiary,
+    onTertiary = OneStockLightOnTertiary,
+    tertiaryContainer = OneStockLightTertiaryContainer,
+    onTertiaryContainer = OneStockLightOnTertiaryContainer,
+    error = OneStockLightError,
+    onError = OneStockLightOnError,
+    errorContainer = OneStockLightErrorContainer,
+    onErrorContainer = OneStockLightOnErrorContainer,
+    background = OneStockLightBackground,
+    onBackground = OneStockLightOnBackground,
+    surface = OneStockLightSurface,
+    onSurface = OneStockLightOnSurface,
+    surfaceVariant = OneStockLightSurfaceVariant,
+    onSurfaceVariant = OneStockLightOnSurfaceVariant,
+    surfaceContainerLowest = OneStockLightSurfaceContainerLowest,
+    surfaceContainerLow = OneStockLightSurfaceContainerLow,
+    surfaceContainer = OneStockLightSurfaceContainer,
+    surfaceContainerHigh = OneStockLightSurfaceContainerHigh,
+    surfaceContainerHighest = OneStockLightSurfaceContainerHighest,
+    outline = OneStockLightOutline,
+    outlineVariant = OneStockLightOutlineVariant,
+    inverseSurface = OneStockLightInverseSurface,
+    inverseOnSurface = OneStockLightInverseOnSurface,
+    inversePrimary = OneStockLightInversePrimary
 )
 
 val RepuestoShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
     extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable
 fun RepuestoTrackTheme(
-    darkTheme: Boolean = true,
+    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) StudioDarkColorScheme else StudioLightColorScheme
+    val colorScheme = if (darkTheme) OneStockDarkColorScheme else OneStockLightColorScheme
+    val extendedColors = if (darkTheme) DarkOneStockExtended else LightOneStockExtended
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = RepuestoTypography,
-        shapes = RepuestoShapes,
-        content = content
-    )
+    CompositionLocalProvider(LocalOneStockColors provides extendedColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = RepuestoTypography,
+            shapes = RepuestoShapes,
+            content = content
+        )
+    }
 }

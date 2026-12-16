@@ -10,6 +10,7 @@ import com.example.data.ai.GeminiDeveloperApiClient
 import com.example.data.ai.PartLabelAiAnalyzer
 import com.example.data.ai.PhotoStudioProcessor
 import com.example.data.ai.UserGeminiKeyStore
+import com.example.data.importer.CatalogFileImporter
 import com.example.data.importer.MercadoLibreImporter
 import com.example.data.importer.MlBrowserInteractionRequiredException
 import com.example.data.importer.MlWebViewExtractor
@@ -26,11 +27,13 @@ import com.example.data.share.ShareListingHelper
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -55,6 +58,49 @@ enum class CatalogFilter(val label: String) {
     OUT_OF_STOCK("Agotados")
 }
 
+enum class CatalogTypeFilter(val label: String) {
+    ALL("Todos"),
+    MERCADO_LIBRE("Mercado Libre"),
+    FACEBOOK("Facebook"),
+    DIRECT("Directo / Manual"),
+    WITH_LOCATION("Con ubicación"),
+    WITHOUT_LOCATION("Sin ubicación"),
+    WITH_PHOTOS("Con fotos"),
+    WITHOUT_PHOTOS("Sin fotos")
+}
+
+enum class CatalogQuantityFilter(val label: String) {
+    ANY("Todas"),
+    ONE_TO_FIVE("1 a 5 uds"),
+    SIX_TO_TWENTY("6 a 20 uds"),
+    OVER_TWENTY("Más de 20 uds"),
+    ZERO("0 uds")
+}
+
+enum class CatalogSortOrder(val label: String) {
+    RECENT("Más recientes"),
+    STOCK_DESC("Mayor cantidad"),
+    STOCK_ASC("Menor cantidad"),
+    PRICE_DESC("Mayor precio"),
+    PRICE_ASC("Menor precio"),
+    TITLE_ASC("Nombre A-Z")
+}
+
+data class CatalogFilterState(
+    val availability: CatalogFilter = CatalogFilter.ALL,
+    val type: CatalogTypeFilter = CatalogTypeFilter.ALL,
+    val quantity: CatalogQuantityFilter = CatalogQuantityFilter.ANY,
+    val sortOrder: CatalogSortOrder = CatalogSortOrder.RECENT
+) {
+    val activeCount: Int
+        get() = listOf(
+            availability != CatalogFilter.ALL,
+            type != CatalogTypeFilter.ALL,
+            quantity != CatalogQuantityFilter.ANY,
+            sortOrder != CatalogSortOrder.RECENT
+        ).count { it }
+}
+
 data class CatalogSummary(
     val totalProducts: Int = 0,
     val totalUnits: Long = 0L,
@@ -70,13 +116,6 @@ sealed interface MlImportState {
     data class Success(val result: ImportedMlProduct, val croppedPhotoUri: Uri? = null) : MlImportState
     data class Challenge(val url: String, val message: String) : MlImportState
     data class Error(val message: String, val fallbackUrl: String? = null) : MlImportState
-}
-
-sealed interface AiScanState {
-    data object Idle : AiScanState
-    data class Loading(val capturedUri: Uri) : AiScanState
-    data class Success(val suggestion: AiLabelSuggestion, val capturedUri: Uri) : AiScanState
-    data class Error(val message: String, val capturedUri: Uri? = null) : AiScanState
 }
 
 sealed interface PhotoStudioState {
@@ -110,6 +149,7 @@ data class BatchPublicationItem(
     val description: String = "",
     val sku: String = "",
     val vehicleCompatibility: String = "",
+    val warehouseLocation: String = "",
     val costUsdText: String = "",
     val salePriceUsdText: String = "",
     val stockText: String = "1",
@@ -183,30 +223,60 @@ class InventoryViewModel(
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    private val _selectedFilter = MutableStateFlow(CatalogFilter.ALL)
-    val selectedFilter: StateFlow<CatalogFilter> = _selectedFilter.asStateFlow()
+    private val _filterState = MutableStateFlow(CatalogFilterState())
+    val filterState: StateFlow<CatalogFilterState> = _filterState.asStateFlow()
 
     val filteredProducts: StateFlow<List<Product>> = combine(
         productsState,
         _searchQuery,
-        _selectedFilter
+        _filterState
     ) { state, query, filter ->
         val items = (state as? UiState.Success)?.data ?: emptyList()
         val q = query.trim().lowercase()
-        items.filter { product ->
+        val filtered = items.filter { product ->
             val matchesQuery = q.isEmpty() ||
                 product.title.lowercase().contains(q) ||
                 product.sku.lowercase().contains(q) ||
+                product.warehouseLocation.lowercase().contains(q) ||
                 product.vehicleCompatibility.lowercase().contains(q) ||
                 product.description.lowercase().contains(q)
 
-            val matchesFilter = when (filter) {
+            val matchesAvailability = when (filter.availability) {
                 CatalogFilter.ALL -> true
                 CatalogFilter.IN_STOCK -> product.stock > 0L
                 CatalogFilter.LOW_STOCK -> product.isLowStock
                 CatalogFilter.OUT_OF_STOCK -> product.isOutOfStock
             }
-            matchesQuery && matchesFilter
+
+            val matchesType = when (filter.type) {
+                CatalogTypeFilter.ALL -> true
+                CatalogTypeFilter.MERCADO_LIBRE -> product.hasMl
+                CatalogTypeFilter.FACEBOOK -> product.hasFb
+                CatalogTypeFilter.DIRECT -> !product.hasMl && !product.hasFb
+                CatalogTypeFilter.WITH_LOCATION -> product.warehouseLocation.isNotBlank()
+                CatalogTypeFilter.WITHOUT_LOCATION -> product.warehouseLocation.isBlank()
+                CatalogTypeFilter.WITH_PHOTOS -> product.totalPhotoCount > 0
+                CatalogTypeFilter.WITHOUT_PHOTOS -> product.totalPhotoCount == 0
+            }
+
+            val matchesQuantity = when (filter.quantity) {
+                CatalogQuantityFilter.ANY -> true
+                CatalogQuantityFilter.ONE_TO_FIVE -> product.stock in 1L..5L
+                CatalogQuantityFilter.SIX_TO_TWENTY -> product.stock in 6L..20L
+                CatalogQuantityFilter.OVER_TWENTY -> product.stock > 20L
+                CatalogQuantityFilter.ZERO -> product.stock <= 0L
+            }
+
+            matchesQuery && matchesAvailability && matchesType && matchesQuantity
+        }
+
+        when (filter.sortOrder) {
+            CatalogSortOrder.RECENT -> filtered
+            CatalogSortOrder.STOCK_DESC -> filtered.sortedByDescending { it.stock }
+            CatalogSortOrder.STOCK_ASC -> filtered.sortedBy { it.stock }
+            CatalogSortOrder.PRICE_DESC -> filtered.sortedByDescending { it.salePriceUsd }
+            CatalogSortOrder.PRICE_ASC -> filtered.sortedBy { it.salePriceUsd }
+            CatalogSortOrder.TITLE_ASC -> filtered.sortedBy { it.title.lowercase() }
         }
     }.stateIn(
         scope = viewModelScope,
@@ -238,9 +308,6 @@ class InventoryViewModel(
 
     private val _importState = MutableStateFlow<MlImportState>(MlImportState.Idle)
     val importState: StateFlow<MlImportState> = _importState.asStateFlow()
-
-    private val _aiScanState = MutableStateFlow<AiScanState>(AiScanState.Idle)
-    val aiScanState: StateFlow<AiScanState> = _aiScanState.asStateFlow()
 
     private val _photoStudioState = MutableStateFlow<PhotoStudioState>(PhotoStudioState.Idle)
     val photoStudioState: StateFlow<PhotoStudioState> = _photoStudioState.asStateFlow()
@@ -314,7 +381,15 @@ class InventoryViewModel(
     }
 
     fun setFilter(filter: CatalogFilter) {
-        _selectedFilter.value = filter
+        _filterState.update { it.copy(availability = filter) }
+    }
+
+    fun updateFilterState(newState: CatalogFilterState) {
+        _filterState.value = newState
+    }
+
+    fun resetFilters() {
+        _filterState.value = CatalogFilterState()
     }
 
     fun ensureLocalPhotosLoaded(product: Product) {
@@ -467,63 +542,6 @@ class InventoryViewModel(
 
     fun resetImportState() {
         _importState.value = MlImportState.Idle
-    }
-
-    fun analyzeLabelPhoto(context: Context, imageUri: Uri) {
-        viewModelScope.launch {
-            _aiScanState.value = AiScanState.Loading(imageUri)
-            var bitmap: android.graphics.Bitmap? = null
-            try {
-                bitmap = ShareListingHelper.decodeUprightBitmapFromUri(context, imageUri, maxSide = 1280)
-                if (bitmap == null) {
-                    _aiScanState.value = AiScanState.Error(
-                        message = "No se pudo leer la foto capturada. Intenta tomarla nuevamente.",
-                        capturedUri = imageUri
-                    )
-                    return@launch
-                }
-
-                val aiResult = labelAnalyzer.analyzeLabelBitmap(bitmap)
-                val marketLookup = mlImporter.searchReferenceData(
-                    sku = aiResult.sku,
-                    queries = aiResult.searchQueries
-                )
-                val finalPrice = if (aiResult.suggestedPriceUsd > 0.0) {
-                    aiResult.suggestedPriceUsd
-                } else {
-                    marketLookup.medianUsdPrice ?: 0.0
-                }
-                val enriched = aiResult.copy(
-                    suggestedPriceUsd = finalPrice,
-                    suggestedPhotoUrls = marketLookup.photoUrls,
-                    mlPriceReferenceNote = marketLookup.priceReferenceNote
-                )
-                _aiScanState.value = AiScanState.Success(enriched, imageUri)
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "AI label analysis timed out", e)
-                _aiScanState.value = AiScanState.Error(
-                    message = "El análisis de IA tardó demasiado. Verifica tu conexión e inténtalo de nuevo.",
-                    capturedUri = imageUri
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "AI label analysis failed", e)
-                _aiScanState.value = AiScanState.Error(
-                    message = PartLabelAiAnalyzer.formatUserFriendlyAiError(
-                        e = e,
-                        fallbackMessage = "No se pudo analizar la etiqueta con IA."
-                    ),
-                    capturedUri = imageUri
-                )
-            } finally {
-                bitmap?.recycle()
-            }
-        }
-    }
-
-    fun resetAiScanState() {
-        _aiScanState.value = AiScanState.Idle
     }
 
     fun enhancePhotoLocally(
@@ -711,7 +729,7 @@ class InventoryViewModel(
 
     // --- Unlimited Multi-URL & Batch Publication Queue ---
 
-    fun enqueueAndExtractMlUrls(rawInput: String) {
+    fun enqueueAndExtractMlUrls(rawInput: String, defaultWarehouseLocation: String = "") {
         val urls = mlImporter.extractAllUrls(rawInput)
         if (urls.isEmpty()) {
             _snackbarEvents.tryEmit("No se detectaron URLs válidas de Mercado Libre.")
@@ -725,6 +743,7 @@ class InventoryViewModel(
             return
         }
 
+        val cleanWarehouse = defaultWarehouseLocation.trim().take(120)
         val newItems = newUrls.map { url ->
             val fallback = mlImporter.buildFallbackImportedFromUrl(url)
             BatchPublicationItem(
@@ -733,6 +752,7 @@ class InventoryViewModel(
                 statusNote = "En cola para extraer...",
                 title = fallback.title,
                 sku = fallback.sku,
+                warehouseLocation = cleanWarehouse,
                 stockText = "1",
                 lowStockThresholdText = "2",
                 mlUrl = fallback.mlUrl,
@@ -746,6 +766,78 @@ class InventoryViewModel(
         }
 
         launchBatchExtractionForPending()
+    }
+
+    fun applyWarehouseLocationToBatch(location: String) {
+        val clean = location.trim().take(120)
+        _batchState.update { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    if (item.isSelected) item.copy(warehouseLocation = clean) else item
+                }
+            )
+        }
+    }
+
+    fun importCatalogFile(
+        context: Context,
+        uri: Uri,
+        defaultWarehouseLocation: String = "",
+        onOpenedBatch: () -> Unit
+    ) {
+        val cleanDefaultLocation = defaultWarehouseLocation.trim().take(120)
+        viewModelScope.launch {
+            val parseResult = withContext(Dispatchers.IO) {
+                CatalogFileImporter.parseFromUri(context, uri)
+            }
+            parseResult.fold(
+                onSuccess = { imported ->
+                    val newItems = imported.rows.map { row ->
+                        val normalizedMlUrl = row.mlUrl?.let { mlImporter.normalizeUrl(it) ?: it }
+                        val resolvedLocation = row.warehouseLocation.ifBlank { cleanDefaultLocation }
+                        val needsMlExtraction = row.title.isBlank() && !normalizedMlUrl.isNullOrBlank()
+                        val fallback = if (needsMlExtraction && normalizedMlUrl != null) {
+                            mlImporter.buildFallbackImportedFromUrl(normalizedMlUrl)
+                        } else null
+
+                        BatchPublicationItem(
+                            sourceUrl = normalizedMlUrl.orEmpty(),
+                            status = if (needsMlExtraction) BatchItemStatus.PENDING else BatchItemStatus.READY,
+                            statusNote = if (needsMlExtraction) {
+                                "En cola para extraer de Mercado Libre..."
+                            } else {
+                                "Importado de ${imported.fileName}"
+                            },
+                            title = row.title.ifBlank { fallback?.title.orEmpty() },
+                            description = row.description,
+                            sku = row.sku.ifBlank { fallback?.sku.orEmpty() },
+                            vehicleCompatibility = row.vehicleCompatibility,
+                            warehouseLocation = resolvedLocation,
+                            costUsdText = row.costUsd?.takeIf { it > 0.0 }?.toString() ?: "",
+                            salePriceUsdText = row.salePriceUsd?.takeIf { it > 0.0 }?.toString() ?: "",
+                            stockText = row.stock.coerceAtLeast(0L).toString(),
+                            lowStockThresholdText = row.lowStockThreshold.coerceIn(0L, 1000L).toString(),
+                            photoUrls = row.photoUrls,
+                            mlUrl = normalizedMlUrl,
+                            mlItemId = fallback?.mlItemId?.takeIf { it.isNotBlank() }
+                                ?: normalizedMlUrl?.let { mlImporter.extractMlvId(it) },
+                            isSelected = true
+                        )
+                    }
+                    _batchState.update { cur ->
+                        cur.copy(items = cur.items + newItems)
+                    }
+                    _snackbarEvents.tryEmit("${newItems.size} fila(s) cargadas desde ${imported.fileName}.")
+                    onOpenedBatch()
+                    if (newItems.any { it.status == BatchItemStatus.PENDING }) {
+                        launchBatchExtractionForPending()
+                    }
+                },
+                onFailure = { err ->
+                    _snackbarEvents.tryEmit(err.message ?: "No se pudo leer el archivo seleccionado.")
+                }
+            )
+        }
     }
 
     private fun launchBatchExtractionForPending() {
@@ -1020,6 +1112,7 @@ class InventoryViewModel(
                 description = item.description.trim(),
                 sku = item.sku.trim(),
                 vehicleCompatibility = item.vehicleCompatibility.trim(),
+                warehouseLocation = item.warehouseLocation.trim(),
                 costUsd = cost,
                 salePriceUsd = sale,
                 stock = stock,

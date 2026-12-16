@@ -3,72 +3,136 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// Google AI Studio / Android Studio Islands / Antigravity Obsidian Surfaces
-val StudioCanvas = Color(0xFF0E1014)
-val StudioIsland = Color(0xFF171A21)
-val StudioIslandElevated = Color(0xFF1F242E)
-val StudioInputSurface = Color(0xFF141820)
-val StudioLogoSurface = Color(0xFF000000)
-val StudioBorder = Color(0xFF2B313D)
-val StudioBorderStrong = Color(0xFF3C4454)
+// OneStock Light Color Tokens
+val OneStockLightPrimary = Color(0xFF005BBF)
+val OneStockLightOnPrimary = Color(0xFFFFFFFF)
+val OneStockLightPrimaryContainer = Color(0xFF1A73E8)
+val OneStockLightOnPrimaryContainer = Color(0xFFFFFFFF)
+val OneStockLightSecondary = Color(0xFF475E8C)
+val OneStockLightOnSecondary = Color(0xFFFFFFFF)
+val OneStockLightSecondaryContainer = Color(0xFFD8E2FF)
+val OneStockLightOnSecondaryContainer = Color(0xFF15305B)
+val OneStockLightTertiary = Color(0xFF9E4300)
+val OneStockLightOnTertiary = Color(0xFFFFFFFF)
+val OneStockLightTertiaryContainer = Color(0xFFFFDBCB)
+val OneStockLightOnTertiaryContainer = Color(0xFF341100)
+val OneStockLightError = Color(0xFFBA1A1A)
+val OneStockLightOnError = Color(0xFFFFFFFF)
+val OneStockLightErrorContainer = Color(0xFFFFDAD6)
+val OneStockLightOnErrorContainer = Color(0xFF93000A)
+val OneStockLightBackground = Color(0xFFF9F9FF)
+val OneStockLightOnBackground = Color(0xFF191C23)
+val OneStockLightSurface = Color(0xFFF9F9FF)
+val OneStockLightSurfaceDim = Color(0xFFD8D9E3)
+val OneStockLightSurfaceBright = Color(0xFFFFFFFF)
+val OneStockLightSurfaceContainerLowest = Color(0xFFFFFFFF)
+val OneStockLightSurfaceContainerLow = Color(0xFFF2F3FD)
+val OneStockLightSurfaceContainer = Color(0xFFECEDF7)
+val OneStockLightSurfaceContainerHigh = Color(0xFFE6E8F2)
+val OneStockLightSurfaceContainerHighest = Color(0xFFE0E2EC)
+val OneStockLightOnSurface = Color(0xFF191C23)
+val OneStockLightSurfaceVariant = Color(0xFFDEE2F2)
+val OneStockLightOnSurfaceVariant = Color(0xFF414754)
+val OneStockLightOutline = Color(0xFF727785)
+val OneStockLightOutlineVariant = Color(0xFFC1C6D6)
+val OneStockLightInverseSurface = Color(0xFF2D3038)
+val OneStockLightInverseOnSurface = Color(0xFFEFF0FA)
+val OneStockLightInversePrimary = Color(0xFFADC7FF)
 
-// Text Hierarchy
-val StudioTextPrimary = Color(0xFFE8EAED)
-val StudioTextSecondary = Color(0xFF9AA0A6)
-val StudioTextMuted = Color(0xFF747B84)
+// OneStock Dark Color Tokens
+val OneStockDarkPrimary = Color(0xFFADC7FF)
+val OneStockDarkOnPrimary = Color(0xFF002E68)
+val OneStockDarkPrimaryContainer = Color(0xFF1A73E8)
+val OneStockDarkOnPrimaryContainer = Color(0xFFFFFFFF)
+val OneStockDarkSecondary = Color(0xFFAFC7FB)
+val OneStockDarkOnSecondary = Color(0xFF15305B)
+val OneStockDarkSecondaryContainer = Color(0xFF2E4673)
+val OneStockDarkOnSecondaryContainer = Color(0xFFD8E2FF)
+val OneStockDarkTertiary = Color(0xFFFFB691)
+val OneStockDarkOnTertiary = Color(0xFF552100)
+val OneStockDarkTertiaryContainer = Color(0xFF783100)
+val OneStockDarkOnTertiaryContainer = Color(0xFFFFDBCB)
+val OneStockDarkError = Color(0xFFFFB4AB)
+val OneStockDarkOnError = Color(0xFF690005)
+val OneStockDarkErrorContainer = Color(0xFF93000A)
+val OneStockDarkOnErrorContainer = Color(0xFFFFDAD6)
+val OneStockDarkBackground = Color(0xFF10131A)
+val OneStockDarkOnBackground = Color(0xFFE0E2EC)
+val OneStockDarkSurface = Color(0xFF10131A)
+val OneStockDarkSurfaceDim = Color(0xFF10131A)
+val OneStockDarkSurfaceBright = Color(0xFF363941)
+val OneStockDarkSurfaceContainerLowest = Color(0xFF0B0E15)
+val OneStockDarkSurfaceContainerLow = Color(0xFF191C23)
+val OneStockDarkSurfaceContainer = Color(0xFF1D2027)
+val OneStockDarkSurfaceContainerHigh = Color(0xFF272A31)
+val OneStockDarkSurfaceContainerHighest = Color(0xFF32353C)
+val OneStockDarkOnSurface = Color(0xFFE0E2EC)
+val OneStockDarkSurfaceVariant = Color(0xFF414754)
+val OneStockDarkOnSurfaceVariant = Color(0xFFC1C6D6)
+val OneStockDarkOutline = Color(0xFF8B909F)
+val OneStockDarkOutlineVariant = Color(0xFF414754)
+val OneStockDarkInverseSurface = Color(0xFFE0E2EC)
+val OneStockDarkInverseOnSurface = Color(0xFF2D3038)
+val OneStockDarkInversePrimary = Color(0xFF005BC0)
 
-// Primary Periwinkle Blue (Google AI Studio / Gemini)
-val CobaltPrimary = Color(0xFF8AB4F8)
-val CobaltPrimaryVibrant = Color(0xFFA8C7FA)
-val StudioOnPrimary = Color(0xFF062E6F)
-val CobaltContainer = Color(0xFF152A4A)
-val OnCobaltContainer = Color(0xFFD3E3FD)
+// OneStock Semantic Status Tokens
+val OneStockSuccess = Color(0xFF137333)
+val OneStockOnSuccess = Color(0xFFFFFFFF)
+val OneStockSuccessContainer = Color(0xFFE6F4EA)
+val OneStockOnSuccessContainer = Color(0xFF0D652D)
 
-// Gemini / Antigravity Violet-Cyan Accents
-val StudioViolet = Color(0xFFC4B5FD)
-val StudioOnViolet = Color(0xFF24144E)
-val StudioVioletContainer = Color(0xFF251E42)
-val OnStudioVioletContainer = Color(0xFFE9DDFF)
-val StudioCyan = Color(0xFF67E8F9)
+val OneStockDarkSuccess = Color(0xFF6DD58C)
+val OneStockDarkOnSuccess = Color(0xFF052E16)
+val OneStockDarkSuccessContainer = Color(0xFF103221)
+val OneStockDarkOnSuccessContainer = Color(0xFFA8F0BE)
 
-// Semantic Accents (Google Dark Tonal)
-val MercadoAmber = Color(0xFFF6C358)
-val StudioOnAmber = Color(0xFF382602)
-val MercadoAmberContainer = Color(0xFF33270D)
-val OnMercadoAmberContainer = Color(0xFFFDE39C)
+val OneStockWarning = Color(0xFFB06000)
+val OneStockOnWarning = Color(0xFFFFFFFF)
+val OneStockWarningContainer = Color(0xFFFEF7E0)
+val OneStockOnWarningContainer = Color(0xFF8D4D00)
 
-val ProfitEmerald = Color(0xFF6DD58C)
-val StudioOnEmerald = Color(0xFF052E16)
-val ProfitEmeraldContainer = Color(0xFF103221)
-val OnProfitEmeraldContainer = Color(0xFFA8F0BE)
+val OneStockDarkWarning = Color(0xFFF6C358)
+val OneStockDarkOnWarning = Color(0xFF382602)
+val OneStockDarkWarningContainer = Color(0xFF33270D)
+val OneStockDarkOnWarningContainer = Color(0xFFFDE39C)
 
-val DangerRed = Color(0xFFF28B82)
-val StudioOnDanger = Color(0xFF4D110D)
-val DangerRedContainer = Color(0xFF3D1719)
-val OnDangerRedContainer = Color(0xFFFFDAD6)
+// Legacy/Accent compatibility tokens harmonized with OneStock
+val StudioCanvas = OneStockDarkBackground
+val StudioIsland = OneStockDarkSurfaceContainerLow
+val StudioIslandElevated = OneStockDarkSurfaceContainerHigh
+val StudioInputSurface = OneStockDarkSurfaceContainer
+val StudioLogoSurface = Color(0xFF0B0E15)
+val StudioBorder = OneStockDarkOutlineVariant
+val StudioBorderStrong = OneStockDarkOutline
 
-// Light fallback tokens (Google Material 3 Light)
-val LightCanvas = Color(0xFFF8F9FA)
-val LightIsland = Color(0xFFFFFFFF)
-val LightIslandElevated = Color(0xFFF1F3F4)
-val LightBorder = Color(0xFFDADCE0)
-val LightPrimary = Color(0xFF1A73E8)
-val LightPrimaryContainer = Color(0xFFD2E3FC)
-val LightOnPrimaryContainer = Color(0xFF041E49)
-val LightTextPrimary = Color(0xFF202124)
-val LightTextSecondary = Color(0xFF5F6368)
+val CobaltPrimary = OneStockDarkPrimary
+val CobaltContainer = OneStockDarkSecondaryContainer
+val OnCobaltContainer = OneStockDarkOnSecondaryContainer
+
+val StudioViolet = Color(0xFF7C3AED)
+val StudioOnViolet = Color(0xFFFFFFFF)
+val StudioVioletContainer = Color(0xFFEDE9FE)
+val OnStudioVioletContainer = Color(0xFF2E1065)
+
+val MercadoAmber = OneStockWarning
+val StudioOnAmber = Color(0xFFFFFFFF)
+val MercadoAmberContainer = OneStockWarningContainer
+val OnMercadoAmberContainer = OneStockOnWarningContainer
+
+val ProfitEmerald = OneStockSuccess
+val StudioOnEmerald = Color(0xFFFFFFFF)
+val ProfitEmeraldContainer = OneStockSuccessContainer
+val OnProfitEmeraldContainer = OneStockOnSuccessContainer
+
+val DangerRed = OneStockLightError
+val StudioOnDanger = OneStockLightOnError
+val DangerRedContainer = OneStockLightErrorContainer
+val OnDangerRedContainer = OneStockLightOnErrorContainer
 
 val StudioGeminiBrush = Brush.linearGradient(
     colors = listOf(
-        Color(0xFF8AB4F8),
-        Color(0xFFA78BFA),
-        Color(0xFF67E8F9)
-    )
-)
-
-val StudioHeroBackdropBrush = Brush.verticalGradient(
-    colors = listOf(
-        Color(0xFF131926),
-        Color(0xFF0E1014)
+        Color(0xFF06B6D4),
+        Color(0xFF2563EB),
+        Color(0xFF7C3AED)
     )
 )

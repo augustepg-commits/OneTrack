@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,46 +30,207 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.data.model.SaleChannel
 import com.example.data.share.ShareListingHelper
+import com.example.ui.theme.InstrumentSansFontFamily
+import com.example.ui.theme.LocalOneStockColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.example.ui.theme.CobaltContainer
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.DangerRed
-import com.example.ui.theme.DangerRedContainer
-import com.example.ui.theme.GoogleSansFamily
-import com.example.ui.theme.MercadoAmber
-import com.example.ui.theme.MercadoAmberContainer
-import com.example.ui.theme.OnCobaltContainer
-import com.example.ui.theme.OnDangerRedContainer
-import com.example.ui.theme.OnMercadoAmberContainer
-import com.example.ui.theme.OnProfitEmeraldContainer
-import com.example.ui.theme.ProfitEmerald
-import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.StudioInputSurface
 
 @Composable
-fun studioOutlinedFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = StudioInputSurface,
-    unfocusedContainerColor = StudioInputSurface,
-    focusedBorderColor = MaterialTheme.colorScheme.primary,
-    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-    focusedLabelColor = MaterialTheme.colorScheme.primary,
-    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-    cursorColor = MaterialTheme.colorScheme.primary
-)
+fun OneStockLogoMark(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val s = size.minDimension / 512f
+        val bracketBrush = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF06B6D4),
+                Color(0xFF2563EB),
+                Color(0xFF7C3AED)
+            ),
+            start = Offset(80f * s, 80f * s),
+            end = Offset(432f * s, 432f * s)
+        )
+        val stroke = Stroke(
+            width = 28f * s,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+
+        // Four scanner corner brackets
+        val tl = Path().apply {
+            moveTo(88f * s, 188f * s)
+            lineTo(88f * s, 124f * s)
+            quadraticTo(88f * s, 88f * s, 124f * s, 88f * s)
+            lineTo(188f * s, 88f * s)
+        }
+        val tr = Path().apply {
+            moveTo(324f * s, 88f * s)
+            lineTo(388f * s, 88f * s)
+            quadraticTo(424f * s, 88f * s, 424f * s, 124f * s)
+            lineTo(424f * s, 188f * s)
+        }
+        val bl = Path().apply {
+            moveTo(88f * s, 324f * s)
+            lineTo(88f * s, 388f * s)
+            quadraticTo(88f * s, 424f * s, 124f * s, 424f * s)
+            lineTo(188f * s, 424f * s)
+        }
+        val br = Path().apply {
+            moveTo(324f * s, 424f * s)
+            lineTo(388f * s, 424f * s)
+            quadraticTo(424f * s, 424f * s, 424f * s, 388f * s)
+            lineTo(424f * s, 324f * s)
+        }
+        drawPath(tl, brush = bracketBrush, style = stroke)
+        drawPath(tr, brush = bracketBrush, style = stroke)
+        drawPath(bl, brush = bracketBrush, style = stroke)
+        drawPath(br, brush = bracketBrush, style = stroke)
+
+        // Top face
+        val topFace = Path().apply {
+            moveTo(256f * s, 136f * s)
+            lineTo(352f * s, 191f * s)
+            lineTo(256f * s, 246f * s)
+            lineTo(160f * s, 191f * s)
+            close()
+        }
+        drawPath(
+            topFace,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF22D3EE), Color(0xFF0EA5E9)),
+                start = Offset(170f * s, 130f * s),
+                end = Offset(342f * s, 230f * s)
+            )
+        )
+        val topFacet = Path().apply {
+            moveTo(256f * s, 136f * s)
+            lineTo(352f * s, 191f * s)
+            lineTo(256f * s, 191f * s)
+            close()
+        }
+        drawPath(topFacet, color = Color(0xFF0284C7), alpha = 0.45f)
+
+        // Left face
+        val leftFace = Path().apply {
+            moveTo(154f * s, 202f * s)
+            lineTo(250f * s, 257f * s)
+            lineTo(250f * s, 368f * s)
+            lineTo(154f * s, 313f * s)
+            close()
+        }
+        drawPath(
+            leftFace,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF06B6D4), Color(0xFF2563EB)),
+                start = Offset(150f * s, 195f * s),
+                end = Offset(250f * s, 370f * s)
+            )
+        )
+        val leftFacet = Path().apply {
+            moveTo(154f * s, 202f * s)
+            lineTo(250f * s, 368f * s)
+            lineTo(154f * s, 313f * s)
+            close()
+        }
+        drawPath(leftFacet, color = Color(0xFF1D4ED8), alpha = 0.35f)
+
+        // Right face
+        val rightFace = Path().apply {
+            moveTo(358f * s, 202f * s)
+            lineTo(262f * s, 257f * s)
+            lineTo(262f * s, 368f * s)
+            lineTo(358f * s, 313f * s)
+            close()
+        }
+        drawPath(
+            rightFace,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF2563EB), Color(0xFF312E81)),
+                start = Offset(262f * s, 195f * s),
+                end = Offset(362f * s, 370f * s)
+            )
+        )
+        val rightFacet = Path().apply {
+            moveTo(358f * s, 202f * s)
+            lineTo(262f * s, 368f * s)
+            lineTo(358f * s, 313f * s)
+            close()
+        }
+        drawPath(rightFacet, color = Color(0xFF1E1B4B), alpha = 0.4f)
+
+        // Package tape accent
+        val tapeTop = Path().apply {
+            moveTo(201f * s, 168f * s)
+            lineTo(221f * s, 156f * s)
+            lineTo(317f * s, 211f * s)
+            lineTo(297f * s, 223f * s)
+            close()
+        }
+        drawPath(tapeTop, color = Color(0xFF1E3A8A))
+
+        val tapeSide = Path().apply {
+            moveTo(297f * s, 223f * s)
+            lineTo(317f * s, 211f * s)
+            lineTo(317f * s, 258f * s)
+            lineTo(297f * s, 270f * s)
+            close()
+        }
+        drawPath(tapeSide, color = Color(0xFF172554))
+    }
+}
+
+@Composable
+fun OneStockWordmark(modifier: Modifier = Modifier) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = onSurface, fontWeight = FontWeight.SemiBold)) {
+                append("One")
+            }
+            withStyle(SpanStyle(color = onSurfaceVariant, fontWeight = FontWeight.SemiBold)) {
+                append("Stock")
+            }
+        },
+        style = MaterialTheme.typography.titleLarge,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun studioOutlinedFieldColors(): TextFieldColors {
+    val ext = LocalOneStockColors.current
+    return OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = ext.cardSurface,
+        unfocusedContainerColor = ext.cardSurface,
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        focusedLabelColor = MaterialTheme.colorScheme.primary,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+        cursorColor = MaterialTheme.colorScheme.primary
+    )
+}
 
 private object Base64BitmapMemoryCache {
     private val maxKb = (Runtime.getRuntime().maxMemory() / 1024L / 8L)
@@ -77,7 +239,6 @@ private object Base64BitmapMemoryCache {
 
     private val cache = object : LruCache<String, ImageBitmap>(maxKb) {
         override fun sizeOf(key: String, value: ImageBitmap): Int {
-            // Estimate ~4 bytes/px in KB (safe upper bound even for RGB_565)
             return ((value.width * value.height * 4) / 1024).coerceAtLeast(1)
         }
     }
@@ -118,7 +279,8 @@ fun ProductThumbnailImage(
     contentScale: ContentScale = ContentScale.Crop,
     targetSizePx: Int = 420
 ) {
-    val bgColor = MaterialTheme.colorScheme.surfaceVariant
+    val ext = LocalOneStockColors.current
+    val bgColor = ext.mediaSurface
     val context = LocalContext.current
     when {
         !remoteUrl.isNullOrBlank() -> {
@@ -220,8 +382,9 @@ fun Base64Image(
 
 @Composable
 fun PlaceholderPartBox(modifier: Modifier = Modifier) {
+    val ext = LocalOneStockColors.current
     Box(
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier = modifier.background(ext.mediaSurface),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -235,60 +398,73 @@ fun PlaceholderPartBox(modifier: Modifier = Modifier) {
 
 @Composable
 fun ChannelBadge(channelCode: String, modifier: Modifier = Modifier) {
+    val ext = LocalOneStockColors.current
     val channel = SaleChannel.fromCode(channelCode)
     val (bg, fg, border) = when (channel) {
-        SaleChannel.ML -> Triple(MercadoAmberContainer, OnMercadoAmberContainer, MercadoAmber.copy(alpha = 0.42f))
-        SaleChannel.FB -> Triple(CobaltContainer, OnCobaltContainer, CobaltPrimary.copy(alpha = 0.42f))
-        SaleChannel.DIRECT -> Triple(ProfitEmeraldContainer, OnProfitEmeraldContainer, ProfitEmerald.copy(alpha = 0.42f))
+        SaleChannel.ML -> Triple(ext.warningContainer, ext.onWarningContainer, ext.warning.copy(alpha = 0.35f))
+        SaleChannel.FB -> Triple(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        SaleChannel.DIRECT -> Triple(ext.successContainer, ext.onSuccessContainer, ext.success.copy(alpha = 0.35f))
     }
     Surface(
         modifier = modifier,
         color = bg,
         contentColor = fg,
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(999.dp),
         border = BorderStroke(0.75.dp, border)
     ) {
         Text(
             text = channel.shortLabel,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = GoogleSansFamily,
+                fontFamily = InstrumentSansFontFamily,
                 fontFeatureSettings = "tnum",
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold
             ),
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
         )
     }
 }
 
 private data class BadgePalette(
     val label: String,
-    val bg: androidx.compose.ui.graphics.Color,
-    val fg: androidx.compose.ui.graphics.Color,
-    val border: androidx.compose.ui.graphics.Color
+    val bg: Color,
+    val fg: Color
 )
 
 @Composable
-fun StockBadge(stock: Long, lowStockThreshold: Long, modifier: Modifier = Modifier) {
+fun StockBadge(
+    stock: Long,
+    lowStockThreshold: Long,
+    modifier: Modifier = Modifier,
+    compactStatusOnly: Boolean = false
+) {
+    val ext = LocalOneStockColors.current
     val palette = when {
-        stock <= 0L -> BadgePalette("Agotado", DangerRedContainer, OnDangerRedContainer, DangerRed.copy(alpha = 0.4f))
-        stock <= lowStockThreshold -> BadgePalette("Bajo: $stock", MercadoAmberContainer, OnMercadoAmberContainer, MercadoAmber.copy(alpha = 0.4f))
-        else -> BadgePalette("Stock: $stock", ProfitEmeraldContainer, OnProfitEmeraldContainer, ProfitEmerald.copy(alpha = 0.4f))
+        stock <= 0L -> BadgePalette("Agotado", ext.badgeOutBg, ext.badgeOutFg)
+        stock <= lowStockThreshold -> BadgePalette(
+            if (compactStatusOnly) "Stock bajo" else "Stock bajo: $stock",
+            ext.badgeWarningBg,
+            ext.badgeWarningFg
+        )
+        else -> BadgePalette(
+            if (compactStatusOnly) "Disponible" else "Disponible: $stock",
+            ext.badgeAvailableBg,
+            ext.badgeAvailableFg
+        )
     }
     Surface(
         modifier = modifier,
         color = palette.bg,
         contentColor = palette.fg,
-        shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(0.75.dp, palette.border)
+        shape = RoundedCornerShape(999.dp)
     ) {
         Text(
             text = palette.label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = GoogleSansFamily,
+                fontFamily = InstrumentSansFontFamily,
                 fontFeatureSettings = "tnum",
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Medium
             ),
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }

@@ -6,9 +6,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +38,9 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Sell
@@ -57,6 +62,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -84,14 +90,8 @@ import com.example.data.model.ProductPhoto
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.Base64Image
 import com.example.ui.components.studioOutlinedFieldColors
-import com.example.ui.theme.GoogleSansFamily
-import com.example.ui.theme.OnStudioVioletContainer
-import com.example.ui.theme.ProfitEmerald
-import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.StudioGeminiBrush
-import com.example.ui.theme.StudioInputSurface
-import com.example.ui.theme.StudioViolet
-import com.example.ui.theme.StudioVioletContainer
+import com.example.ui.theme.InstrumentSansFontFamily
+import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.viewmodel.PhotoStudioState
 import kotlinx.coroutines.launch
 
@@ -126,7 +126,7 @@ fun ProductFormSheet(
     existingLocalPhotos: List<ProductPhoto>,
     prefilledFromMl: ImportedMlProduct?,
     prefilledManualUrl: String?,
-    prefilledFromAi: AiPrefillPayload? = null,
+    prefilledWarehouseLocation: String = "",
     prefilledCroppedPhotoUri: Uri? = null,
     photoStudioState: PhotoStudioState = PhotoStudioState.Idle,
     isSaving: Boolean,
@@ -144,45 +144,40 @@ fun ProductFormSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val ext = LocalOneStockColors.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var title by remember(editingProduct, prefilledFromMl, prefilledFromAi) {
+    var title by remember(editingProduct, prefilledFromMl) {
         mutableStateOf(
             editingProduct?.title
                 ?: prefilledFromMl?.title
-                ?: prefilledFromAi?.suggestion?.suggestedTitle
                 ?: ""
         )
     }
-    var description by remember(editingProduct, prefilledFromMl, prefilledFromAi) {
+    var description by remember(editingProduct, prefilledFromMl) {
         mutableStateOf(
             editingProduct?.description
                 ?: prefilledFromMl?.description
-                ?: prefilledFromAi?.suggestion?.description
                 ?: ""
         )
     }
-    var sku by remember(editingProduct, prefilledFromMl, prefilledFromAi) {
+    var sku by remember(editingProduct, prefilledFromMl) {
         mutableStateOf(
             editingProduct?.sku
                 ?: prefilledFromMl?.sku
-                ?: prefilledFromAi?.suggestion?.sku
                 ?: ""
         )
     }
-    var vehicleCompatibility by remember(editingProduct, prefilledFromMl, prefilledFromAi) {
+    var vehicleCompatibility by remember(editingProduct, prefilledFromMl) {
         mutableStateOf(
             editingProduct?.vehicleCompatibility
                 ?: prefilledFromMl?.vehicleCompatibility
-                ?: prefilledFromAi?.suggestion?.vehicleCompatibility
                 ?: ""
         )
     }
-    var salePriceText by remember(editingProduct, prefilledFromMl, prefilledFromAi) {
-        val initial = editingProduct?.salePriceUsd
-            ?: prefilledFromMl?.salePriceUsd
-            ?: prefilledFromAi?.suggestion?.suggestedPriceUsd
+    var salePriceText by remember(editingProduct, prefilledFromMl) {
+        val initial = editingProduct?.salePriceUsd ?: prefilledFromMl?.salePriceUsd
         mutableStateOf(if (initial != null && initial > 0.0) initial.toString() else "")
     }
     var costText by remember(editingProduct) {
@@ -199,13 +194,22 @@ fun ProductFormSheet(
     var mlUrl by remember(editingProduct, prefilledFromMl, prefilledManualUrl) {
         mutableStateOf(editingProduct?.mlUrl ?: prefilledFromMl?.mlUrl ?: prefilledManualUrl ?: "")
     }
+    var warehouseLocation by remember(editingProduct, prefilledWarehouseLocation) {
+        mutableStateOf(editingProduct?.warehouseLocation ?: prefilledWarehouseLocation)
+    }
+    var showMoreDetails by remember(editingProduct, prefilledFromMl, prefilledManualUrl) {
+        mutableStateOf(
+            editingProduct != null ||
+                prefilledFromMl != null ||
+                !prefilledManualUrl.isNullOrBlank()
+        )
+    }
 
-    val remotePhotoUrls = remember(editingProduct, prefilledFromMl, prefilledFromAi) {
+    val remotePhotoUrls = remember(editingProduct, prefilledFromMl) {
         mutableStateListOf<String>().apply {
             addAll(
                 editingProduct?.photoUrls
                     ?: prefilledFromMl?.photoUrls
-                    ?: prefilledFromAi?.selectedRemoteUrls
                     ?: emptyList()
             )
         }
@@ -214,11 +218,9 @@ fun ProductFormSheet(
         mutableStateListOf<ProductPhoto>().apply { addAll(existingLocalPhotos) }
     }
     val removedLocalPhotoIds = remember { mutableStateListOf<String>() }
-    val newPickedUris = remember(prefilledFromAi, prefilledCroppedPhotoUri) {
+    val newPickedUris = remember(prefilledCroppedPhotoUri) {
         mutableStateListOf<Uri>().apply {
-            val captured = prefilledFromAi?.capturedPhotoUri
-            if (captured != null) add(captured)
-            if (prefilledCroppedPhotoUri != null && prefilledCroppedPhotoUri != captured) {
+            if (prefilledCroppedPhotoUri != null) {
                 add(prefilledCroppedPhotoUri)
             }
         }
@@ -272,7 +274,7 @@ fun ProductFormSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = ext.topBarSurface
     ) {
         Column(
             modifier = Modifier
@@ -285,18 +287,18 @@ fun ProductFormSheet(
             Text(
                 text = when {
                     editingProduct != null -> "Editar repuesto"
-                    prefilledFromAi != null -> "Revisar IA"
                     prefilledFromMl != null -> "Revisar ML"
                     else -> "Nuevo repuesto"
                 },
-                style = MaterialTheme.typography.headlineSmall
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
             )
 
             if (prefilledFromMl?.currencyNote != null) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
                 ) {
                     Text(
                         text = prefilledFromMl.currencyNote,
@@ -307,32 +309,10 @@ fun ProductFormSheet(
                 }
             }
 
-            if (prefilledFromAi != null) {
-                val note = listOfNotNull(
-                    prefilledFromAi.suggestion.priceRangeNote.takeIf { it.isNotBlank() },
-                    prefilledFromAi.suggestion.mlPriceReferenceNote
-                ).joinToString("\n")
-                if (note.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ProfitEmeraldContainer,
-                        border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
-            }
-
             // Card 1: Photos
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = StudioInputSurface),
+                colors = CardDefaults.cardColors(containerColor = ext.surfaceInput),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(
@@ -357,9 +337,10 @@ fun ProductFormSheet(
                             Text(
                                 text = "Fotos (${remotePhotoUrls.size + keptLocalPhotos.size + newPickedUris.size})",
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = GoogleSansFamily,
+                                    fontFamily = InstrumentSansFontFamily,
                                     fontFeatureSettings = "tnum"
-                                )
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         if (isAutoEnhancing) {
@@ -453,7 +434,7 @@ fun ProductFormSheet(
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                containerColor = ext.cardSurface,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
                             contentPadding = PaddingValues(0.dp),
@@ -477,7 +458,7 @@ fun ProductFormSheet(
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                containerColor = ext.cardSurface,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
                             contentPadding = PaddingValues(0.dp),
@@ -497,7 +478,7 @@ fun ProductFormSheet(
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                containerColor = ext.cardSurface,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
                             contentPadding = PaddingValues(0.dp),
@@ -516,8 +497,8 @@ fun ProductFormSheet(
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = StudioVioletContainer.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, StudioGeminiBrush),
+                        color = ext.aiContainer,
+                        border = BorderStroke(1.dp, ext.aiAccent.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -528,19 +509,19 @@ fun ProductFormSheet(
                             Icon(
                                 imageVector = Icons.Rounded.AutoFixHigh,
                                 contentDescription = null,
-                                tint = StudioViolet,
+                                tint = ext.aiAccent,
                                 modifier = Modifier.size(20.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Estudio automático",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = OnStudioVioletContainer
+                                    color = ext.onAiContainer
                                 )
                                 Text(
                                     text = "Mejora luz y fondo",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = ext.onAiContainer.copy(alpha = 0.78f)
                                 )
                             }
                             Switch(
@@ -553,10 +534,10 @@ fun ProductFormSheet(
                 }
             }
 
-            // Card 2: Price & Stock
+            // Card 2: Essential Fields (Title, Price, Stock, Warehouse Location)
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = StudioInputSurface),
+                colors = CardDefaults.cardColors(containerColor = ext.surfaceInput),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(
@@ -570,12 +551,13 @@ fun ProductFormSheet(
                         Icon(
                             imageVector = Icons.Rounded.Sell,
                             contentDescription = null,
-                            tint = ProfitEmerald,
+                            tint = ext.success,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Precio y Stock",
-                            style = MaterialTheme.typography.titleSmall
+                            text = "Datos principales",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
@@ -595,29 +577,12 @@ fun ProductFormSheet(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
-                            value = costText,
-                            onValueChange = { costText = it },
-                            label = { Text("Costo $") },
-                            placeholder = { Text("0.00") },
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = GoogleSansFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = studioOutlinedFieldColors(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("product_cost_input")
-                        )
-                        OutlinedTextField(
                             value = salePriceText,
                             onValueChange = { salePriceText = it },
                             label = { Text("Venta $") },
                             placeholder = { Text("0.00") },
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = GoogleSansFamily,
+                                fontFamily = InstrumentSansFontFamily,
                                 fontFeatureSettings = "tnum"
                             ),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -625,46 +590,15 @@ fun ProductFormSheet(
                             shape = RoundedCornerShape(12.dp),
                             colors = studioOutlinedFieldColors(),
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(1.1f)
                                 .testTag("product_sale_price_input")
                         )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ProfitEmeraldContainer,
-                        border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Ganancia",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "${if (liveProfit >= 0) "+" else ""}${ShareListingHelper.formatUsd(liveProfit)} (${String.format("%.0f", liveMargin)}%)",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = GoogleSansFamily,
-                                    fontFeatureSettings = "tnum",
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = if (liveProfit >= 0) ProfitEmerald else MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = stockText,
                             onValueChange = { stockText = it.filter { c -> c.isDigit() } },
                             label = { Text("Stock") },
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = GoogleSansFamily,
+                                fontFamily = InstrumentSansFontFamily,
                                 fontFeatureSettings = "tnum"
                             ),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -672,105 +606,206 @@ fun ProductFormSheet(
                             shape = RoundedCornerShape(12.dp),
                             colors = studioOutlinedFieldColors(),
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(0.9f)
                                 .testTag("product_stock_input")
                         )
-                        OutlinedTextField(
-                            value = lowStockText,
-                            onValueChange = { lowStockText = it.filter { c -> c.isDigit() } },
-                            label = { Text("Mínimo") },
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = GoogleSansFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = studioOutlinedFieldColors(),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-
-            // Card 3: Details & Links
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = StudioInputSurface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Detalles",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = sku,
-                            onValueChange = { sku = it },
-                            label = { Text("Código / SKU") },
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = GoogleSansFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = studioOutlinedFieldColors(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("product_sku_input")
-                        )
-                        OutlinedTextField(
-                            value = vehicleCompatibility,
-                            onValueChange = { vehicleCompatibility = it },
-                            label = { Text("Vehículo") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = studioOutlinedFieldColors(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("product_vehicle_input")
-                        )
                     }
 
                     OutlinedTextField(
-                        value = mlUrl,
-                        onValueChange = { mlUrl = it },
-                        label = { Text("Enlace ML") },
+                        value = warehouseLocation,
+                        onValueChange = { warehouseLocation = it },
+                        label = { Text("Ubicación en almacén") },
+                        placeholder = { Text("Ej: Estante A-04, Pasillo 2") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.LocationOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = studioOutlinedFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = description,
-                        onValueChange = { description = it },
-                        label = { Text("Descripción") },
-                        placeholder = { Text("Marca, estado, medidas...") },
-                        minLines = 2,
-                        maxLines = 5,
                         shape = RoundedCornerShape(12.dp),
                         colors = studioOutlinedFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("product_description_input")
+                            .testTag("product_warehouse_input")
                     )
+                }
+            }
+
+            // Card 3: Collapsible Optional Details (Cost, Min Stock, SKU, Vehicle, ML Link, Description)
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = ext.surfaceInput),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showMoreDetails = !showMoreDetails }
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("toggle_more_details_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Más detalles (opcional)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Costo, SKU, vehículo, enlace y notas",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = if (showMoreDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (showMoreDetails) "Ocultar detalles" else "Mostrar detalles",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showMoreDetails) {
+                        Column(
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = costText,
+                                    onValueChange = { costText = it },
+                                    label = { Text("Costo $") },
+                                    placeholder = { Text("0.00") },
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        fontFamily = InstrumentSansFontFamily,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = studioOutlinedFieldColors(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("product_cost_input")
+                                )
+                                OutlinedTextField(
+                                    value = lowStockText,
+                                    onValueChange = { lowStockText = it.filter { c -> c.isDigit() } },
+                                    label = { Text("Stock mínimo") },
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        fontFamily = InstrumentSansFontFamily,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = studioOutlinedFieldColors(),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            if (parsedCost > 0.0 || parsedSale > 0.0) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (liveProfit >= 0) ext.successContainer else MaterialTheme.colorScheme.errorContainer,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (liveProfit >= 0) ext.success.copy(alpha = 0.35f)
+                                        else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Ganancia estimada",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (liveProfit >= 0) ext.onSuccessContainer else MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        Text(
+                                            text = "${if (liveProfit >= 0) "+" else ""}${ShareListingHelper.formatUsd(liveProfit)} (${String.format("%.0f", liveMargin)}%)",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontFamily = InstrumentSansFontFamily,
+                                                fontFeatureSettings = "tnum",
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = if (liveProfit >= 0) ext.success else MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = sku,
+                                    onValueChange = { sku = it },
+                                    label = { Text("Código / SKU") },
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        fontFamily = InstrumentSansFontFamily,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = studioOutlinedFieldColors(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("product_sku_input")
+                                )
+                                OutlinedTextField(
+                                    value = vehicleCompatibility,
+                                    onValueChange = { vehicleCompatibility = it },
+                                    label = { Text("Vehículo") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = studioOutlinedFieldColors(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("product_vehicle_input")
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = mlUrl,
+                                onValueChange = { mlUrl = it },
+                                label = { Text("Enlace ML") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = studioOutlinedFieldColors(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            OutlinedTextField(
+                                value = description,
+                                onValueChange = { description = it },
+                                label = { Text("Descripción") },
+                                placeholder = { Text("Marca, estado, medidas...") },
+                                minLines = 2,
+                                maxLines = 5,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = studioOutlinedFieldColors(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("product_description_input")
+                            )
+                        }
+                    }
                 }
             }
 
@@ -801,6 +836,7 @@ fun ProductFormSheet(
                         description = description.trim(),
                         sku = sku.trim(),
                         vehicleCompatibility = vehicleCompatibility.trim(),
+                        warehouseLocation = warehouseLocation.trim(),
                         costUsd = cost,
                         salePriceUsd = sale,
                         stock = stockText.toLongOrNull() ?: 0L,
@@ -819,7 +855,7 @@ fun ProductFormSheet(
                     )
                 },
                 enabled = !isSaving,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -857,7 +893,7 @@ fun ProductFormSheet(
         }
         AlertDialog(
             onDismissRequest = { showAddPhotoUrlDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = ext.topBarSurface,
             title = { Text("URLs de fotos") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -905,7 +941,7 @@ fun ProductFormSheet(
                                 "$newUniqueCount URL(s) nuevas (${parsedUrls.size - newUniqueCount} ya agregadas)"
                             },
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = GoogleSansFamily,
+                                fontFamily = InstrumentSansFontFamily,
                                 fontFeatureSettings = "tnum"
                             ),
                             color = MaterialTheme.colorScheme.primary
@@ -916,6 +952,7 @@ fun ProductFormSheet(
             confirmButton = {
                 Button(
                     enabled = newUniqueCount > 0,
+                    shape = RoundedCornerShape(999.dp),
                     onClick = {
                         parsedUrls.forEach { url ->
                             if (url !in remotePhotoUrls) {
@@ -987,56 +1024,63 @@ private fun RemovableThumbBox(
     onOpenStudio: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val ext = LocalOneStockColors.current
     Box(
         modifier = Modifier
             .size(96.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
+            .background(ext.mediaSurface)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
     ) {
         content()
-        Surface(
+        IconButton(
             onClick = onRemove,
-            shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.72f),
-            contentColor = Color.White,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(4.dp)
-                .size(24.dp)
+            modifier = Modifier.align(Alignment.TopEnd)
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.72f)),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Quitar foto",
+                    tint = Color.White,
                     modifier = Modifier.size(14.dp)
                 )
             }
         }
-        Surface(
-            onClick = onOpenStudio,
-            shape = RoundedCornerShape(8.dp),
-            color = StudioVioletContainer.copy(alpha = 0.94f),
-            contentColor = OnStudioVioletContainer,
-            border = BorderStroke(0.75.dp, StudioViolet.copy(alpha = 0.6f)),
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(4.dp)
+                .minimumInteractiveComponentSize()
+                .clickable(onClick = onOpenStudio)
+                .padding(4.dp),
+            contentAlignment = Alignment.BottomStart
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = ext.aiContainer.copy(alpha = 0.94f),
+                contentColor = ext.onAiContainer,
+                border = BorderStroke(0.75.dp, ext.aiAccent.copy(alpha = 0.6f))
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoFixHigh,
-                    contentDescription = "Abrir Estudio Fotográfico",
-                    modifier = Modifier.size(12.dp)
-                )
-                Text(
-                    text = "Estudio",
-                    style = MaterialTheme.typography.labelSmall
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoFixHigh,
+                        contentDescription = "Abrir Estudio Fotográfico",
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "Estudio",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             }
         }
     }

@@ -25,6 +25,10 @@
           "type": "string",
           "description": "Compatible vehicle makes, models, and years."
         },
+        "warehouseLocation": {
+          "type": "string",
+          "description": "Optional warehouse aisle, shelf, or bin location."
+        },
         "costUsd": {
           "type": "number",
           "description": "Purchase/replacement cost per unit in USD."

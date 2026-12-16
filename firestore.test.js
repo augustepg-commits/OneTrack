@@ -123,22 +123,36 @@ test("Authenticated owner: valid product create, stock update, details update, a
     })
   );
 
-  // Full details update action (createdAt preserved)
+  // Full details update action (createdAt preserved) + warehouseLocation
   await assertSucceeds(
     aliceDb.collection(`users/${ALICE_UID}/products`).doc("prod_1").update({
       title: "Pastillas de freno cerámicas Toyota Corolla",
+      warehouseLocation: "Estante B-04",
       salePriceUsd: 34.0,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Multi-URL (>10 photoUrls) and batch creation succeed without arbitrary cap
+  // Oversized warehouseLocation (>120 chars) rejected
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/products`).doc("prod_1").update({
+      warehouseLocation: "X".repeat(121),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Multi-URL (>10 photoUrls), warehouseLocation, and batch creation succeed without arbitrary cap
   const manyPhotoUrls = Array.from({ length: 15 }, (_, idx) => `https://http2.mlstatic.com/D_NQ_NP_${idx}-MLV.jpg`);
   await assertSucceeds(
     aliceDb
       .collection(`users/${ALICE_UID}/products`)
       .doc("prod_many_urls")
-      .set(validProductPayload(ALICE_UID, created, { photoUrls: manyPhotoUrls }))
+      .set(
+        validProductPayload(ALICE_UID, created, {
+          photoUrls: manyPhotoUrls,
+          warehouseLocation: "Pasillo 3 · Caja 2",
+        })
+      )
   );
 
   await assertSucceeds(

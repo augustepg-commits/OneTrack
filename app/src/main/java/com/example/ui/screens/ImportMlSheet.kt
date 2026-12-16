@@ -7,12 +7,14 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -23,14 +25,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DynamicFeed
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Screenshot
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -63,16 +66,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.importer.MercadoLibreImporter
 import com.example.data.model.ImportedMlProduct
 import com.example.ui.components.studioOutlinedFieldColors
-import com.example.ui.theme.GoogleSansFamily
-import com.example.ui.theme.MercadoAmber
-import com.example.ui.theme.MercadoAmberContainer
-import com.example.ui.theme.OnMercadoAmberContainer
-import com.example.ui.theme.OnStudioVioletContainer
-import com.example.ui.theme.StudioGeminiBrush
-import com.example.ui.theme.StudioInputSurface
-import com.example.ui.theme.StudioOnAmber
-import com.example.ui.theme.StudioViolet
-import com.example.ui.theme.StudioVioletContainer
+import com.example.ui.theme.InstrumentSansFontFamily
+import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.viewmodel.MlImportState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,12 +75,13 @@ import com.example.ui.viewmodel.MlImportState
 fun ImportMlSheet(
     importState: MlImportState,
     activeBatchCount: Int = 0,
-    onImportClick: (String) -> Unit,
-    onImportBatchUrls: (String) -> Unit = {},
+    onImportClick: (url: String, warehouseLocation: String) -> Unit,
+    onImportBatchUrls: (rawUrls: String, warehouseLocation: String) -> Unit = { _, _ -> },
+    onImportCatalogFile: (uri: Uri, warehouseLocation: String) -> Unit = { _, _ -> },
     onOpenBatchComposer: () -> Unit = {},
     onImportScreenshot: (Uri) -> Unit,
-    onImportedReady: (ImportedMlProduct, Uri?) -> Unit,
-    onCreateManualWithUrl: (String) -> Unit,
+    onImportedReady: (ImportedMlProduct, Uri?, warehouseLocation: String) -> Unit,
+    onCreateManualWithUrl: (url: String, warehouseLocation: String) -> Unit,
     onBrowserExtracted: (ImportedMlProduct) -> Unit = {},
     onBrowserCaptureBitmapWithAi: (Bitmap) -> Unit = {},
     onResetImportState: () -> Unit = {},
@@ -94,8 +90,11 @@ fun ImportMlSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val ext = LocalOneStockColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showUrlInputPanel by remember { mutableStateOf(false) }
     var urlInput by remember { mutableStateOf("") }
+    var warehouseLocation by remember { mutableStateOf("") }
     var manualBrowserUrl by remember { mutableStateOf<String?>(null) }
 
     val detectedUrls = remember(urlInput) {
@@ -110,9 +109,23 @@ fun ImportMlSheet(
         }
     }
 
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportCatalogFile(uri, warehouseLocation.trim())
+        }
+    }
+
     LaunchedEffect(importState) {
         if (importState is MlImportState.Success) {
-            onImportedReady(importState.result, importState.croppedPhotoUri)
+            onImportedReady(
+                importState.result,
+                importState.croppedPhotoUri,
+                warehouseLocation.trim()
+            )
+        } else if (importState is MlImportState.Error || importState is MlImportState.Challenge) {
+            showUrlInputPanel = true
         }
     }
 
@@ -122,7 +135,7 @@ fun ImportMlSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = ext.topBarSurface
     ) {
         Column(
             modifier = Modifier
@@ -138,186 +151,78 @@ fun ImportMlSheet(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MercadoAmberContainer,
-                    border = BorderStroke(1.dp, MercadoAmber.copy(alpha = 0.4f))
+                    color = ext.warningContainer,
+                    border = BorderStroke(1.dp, ext.warning.copy(alpha = 0.4f))
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Link,
                         contentDescription = null,
-                        tint = OnMercadoAmberContainer,
+                        tint = ext.onWarningContainer,
                         modifier = Modifier.padding(8.dp)
                     )
                 }
                 Column {
                     Text(
-                        text = "Importar ML",
-                        style = MaterialTheme.typography.titleLarge
+                        text = "Enlace Mercado Libre",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "1 o varios enlaces sin límite",
+                        text = "Agrega URLs o importa JSON / Excel",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Card 1: URL Import
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = StudioInputSurface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = urlInput,
-                        onValueChange = { urlInput = it },
-                        label = { Text("URLs Mercado Libre") },
-                        placeholder = { Text("https://articulo.mercadolibre.com.ve/MLV-...\nhttps://meli.la/...") },
-                        trailingIcon = {
-                            IconButton(
-                                onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
-                                    if (!clipText.isNullOrBlank()) {
-                                        urlInput = if (urlInput.isBlank()) {
-                                            clipText.trim()
-                                        } else {
-                                            "${urlInput.trimEnd()}\n${clipText.trim()}"
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.testTag("ml_paste_clipboard_button")
-                            ) {
-                                Icon(Icons.Rounded.ContentPaste, contentDescription = "Pegar enlaces")
-                            }
-                        },
-                        singleLine = false,
-                        minLines = 3,
-                        maxLines = 7,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = studioOutlinedFieldColors(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("ml_url_input")
-                    )
-
-                    if (detectedUrls.isNotEmpty()) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MercadoAmberContainer,
-                            border = BorderStroke(1.dp, MercadoAmber.copy(alpha = 0.35f))
-                        ) {
-                            Text(
-                                text = "${detectedUrls.size} enlace(s) detectado(s)",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = GoogleSansFamily,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = OnMercadoAmberContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-
-                    Button(
-                        onClick = {
-                            if (detectedUrls.size >= 2) {
-                                onImportBatchUrls(urlInput)
-                            } else {
-                                onImportClick(urlInput)
-                            }
-                        },
-                        enabled = urlInput.isNotBlank() && !isLoading,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MercadoAmber,
-                            contentColor = StudioOnAmber
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("ml_import_button")
-                    ) {
-                        if (isLoading && !isLoadingScreenshot) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = StudioOnAmber,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Importando...")
-                        } else if (detectedUrls.size >= 2) {
-                            Text(
-                                text = "Importar ${detectedUrls.size} al lote",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFamily = GoogleSansFamily,
-                                    fontFeatureSettings = "tnum"
-                                )
-                            )
-                        } else {
-                            Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Importar")
-                        }
-                    }
-                }
-            }
-
-            // Card Grid: Screenshot AI & Batch Composer
+            // Two Primary Choices inside Enlace ML:
+            // 1. Agregar URL (1 or multiple)
+            // 2. Importar desde JSON o Excel
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    onClick = {
-                        if (!isLoading) {
-                            screenshotLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
-                    },
+                    onClick = { if (!isLoading) showUrlInputPanel = true },
                     shape = RoundedCornerShape(16.dp),
-                    color = StudioVioletContainer,
-                    contentColor = OnStudioVioletContainer,
-                    border = BorderStroke(1.dp, StudioGeminiBrush),
+                    color = if (showUrlInputPanel) ext.warningContainer else ext.surfaceInput,
+                    contentColor = if (showUrlInputPanel) ext.onWarningContainer else MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(
+                        width = if (showUrlInputPanel) 1.5.dp else 1.dp,
+                        color = if (showUrlInputPanel) ext.warning else MaterialTheme.colorScheme.outlineVariant
+                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(86.dp)
-                        .testTag("ml_import_screenshot_button")
+                        .height(94.dp)
+                        .testTag("ml_mode_url_button")
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (isLoadingScreenshot) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = StudioViolet,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.Screenshot, contentDescription = null, tint = StudioViolet, modifier = Modifier.size(22.dp))
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = StudioViolet, modifier = Modifier.size(15.dp))
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Link,
+                            contentDescription = "Agregar URL",
+                            tint = ext.warning,
+                            modifier = Modifier.size(24.dp)
+                        )
                         Column {
                             Text(
-                                text = if (isLoadingScreenshot) "Leyendo..." else "Captura IA",
+                                text = "Agregar URL",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Foto pantalla",
+                                text = "1 o múltiples",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = OnStudioVioletContainer.copy(alpha = 0.78f),
+                                color = if (showUrlInputPanel) {
+                                    ext.onWarningContainer.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 maxLines = 1
                             )
                         }
@@ -327,55 +232,216 @@ fun ImportMlSheet(
                 Surface(
                     onClick = {
                         if (!isLoading) {
-                            if (detectedUrls.isNotEmpty()) {
-                                onImportBatchUrls(urlInput)
-                            } else {
-                                onOpenBatchComposer()
-                            }
+                            filePickerLauncher.launch(
+                                arrayOf(
+                                    "application/json",
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    "text/csv",
+                                    "text/comma-separated-values",
+                                    "text/plain",
+                                    "*/*"
+                                )
+                            )
                         }
                     },
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .weight(1f)
-                        .height(86.dp)
-                        .testTag("ml_open_batch_composer_button")
+                        .height(94.dp)
+                        .testTag("ml_import_file_button")
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DynamicFeed,
-                            contentDescription = null,
+                            imageVector = Icons.Rounded.UploadFile,
+                            contentDescription = "Importar desde archivo JSON o Excel",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                         Column {
                             Text(
-                                text = when {
-                                    detectedUrls.size == 1 -> "Agregar al lote"
-                                    activeBatchCount > 0 -> "Lote ($activeBatchCount)"
-                                    else -> "Modo lote"
-                                },
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = GoogleSansFamily,
-                                    fontFeatureSettings = "tnum",
-                                    fontWeight = FontWeight.Bold
-                                ),
+                                text = "JSON o Excel",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Sin límite",
+                                text = ".json, .xlsx, .csv",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
                                 maxLines = 1
                             )
                         }
                     }
+                }
+            }
+
+            // Warehouse location option available for both ML URLs and JSON/Excel imports
+            OutlinedTextField(
+                value = warehouseLocation,
+                onValueChange = { warehouseLocation = it },
+                label = { Text("Ubicación en el almacén (opcional)") },
+                placeholder = { Text("Ej: Estante A-04, Pasillo 2") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.LocationOn,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = studioOutlinedFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ml_warehouse_location_input")
+            )
+
+            // Expandable Multi-URL Importer Card
+            AnimatedVisibility(visible = showUrlInputPanel) {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = ext.surfaceInput),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = urlInput,
+                            onValueChange = { urlInput = it },
+                            label = { Text("URLs Mercado Libre (1 o más)") },
+                            placeholder = { Text("https://articulo.mercadolibre.com.ve/MLV-...\nhttps://meli.la/...") },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+                                        if (!clipText.isNullOrBlank()) {
+                                            urlInput = if (urlInput.isBlank()) {
+                                                clipText.trim()
+                                            } else {
+                                                "${urlInput.trimEnd()}\n${clipText.trim()}"
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("ml_paste_clipboard_button")
+                                ) {
+                                    Icon(Icons.Rounded.ContentPaste, contentDescription = "Pegar enlaces")
+                                }
+                            },
+                            singleLine = false,
+                            minLines = 3,
+                            maxLines = 7,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = studioOutlinedFieldColors(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ml_url_input")
+                        )
+
+                        if (detectedUrls.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ext.warningContainer,
+                                border = BorderStroke(1.dp, ext.warning.copy(alpha = 0.35f))
+                            ) {
+                                Text(
+                                    text = if (detectedUrls.size == 1) {
+                                        "1 enlace detectado"
+                                    } else {
+                                        "${detectedUrls.size} enlaces detectados"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = InstrumentSansFontFamily,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = ext.onWarningContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                val loc = warehouseLocation.trim()
+                                if (detectedUrls.size >= 2) {
+                                    onImportBatchUrls(urlInput, loc)
+                                } else {
+                                    onImportClick(urlInput, loc)
+                                }
+                            },
+                            enabled = urlInput.isNotBlank() && !isLoading,
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ext.warning,
+                                contentColor = ext.onWarning
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("ml_import_button")
+                        ) {
+                            if (isLoading && !isLoadingScreenshot) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = ext.onWarning,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Importando...")
+                            } else if (detectedUrls.size >= 2) {
+                                Text(
+                                    text = "Importar ${detectedUrls.size} publicaciones",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = InstrumentSansFontFamily,
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Importar publicación")
+                            }
+                        }
+
+                        if (detectedUrls.size == 1) {
+                            TextButton(
+                                onClick = { onImportBatchUrls(urlInput, warehouseLocation.trim()) },
+                                enabled = !isLoading,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .testTag("ml_open_batch_composer_button")
+                            ) {
+                                Icon(Icons.Rounded.DynamicFeed, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Agregar a lista por lote")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (activeBatchCount > 0 && !showUrlInputPanel) {
+                OutlinedButton(
+                    onClick = onOpenBatchComposer,
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.DynamicFeed, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Continuar lote pendiente ($activeBatchCount)")
                 }
             }
 
@@ -405,14 +471,14 @@ fun ImportMlSheet(
                                     onClick = { manualBrowserUrl = browserTarget },
                                     enabled = !isLoading,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(999.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = MercadoAmber,
-                                        contentColor = StudioOnAmber
+                                        containerColor = ext.warning,
+                                        contentColor = ext.onWarning
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(42.dp)
+                                        .height(48.dp)
                                 ) {
                                     Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -427,14 +493,14 @@ fun ImportMlSheet(
                                 },
                                 enabled = !isLoading,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(999.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(42.dp)
+                                    .height(48.dp)
                             ) {
                                 Icon(Icons.Rounded.Screenshot, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -442,12 +508,14 @@ fun ImportMlSheet(
                             }
                             if (urlInput.isNotBlank()) {
                                 OutlinedButton(
-                                    onClick = { onCreateManualWithUrl(urlInput.trim()) },
+                                    onClick = {
+                                        onCreateManualWithUrl(urlInput.trim(), warehouseLocation.trim())
+                                    },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(999.dp),
                                     modifier = Modifier
                                         .weight(0.9f)
-                                        .height(42.dp)
+                                        .height(48.dp)
                                 ) {
                                     Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -459,13 +527,15 @@ fun ImportMlSheet(
                 }
             }
 
-            TextButton(
-                onClick = onOpenGeminiKeySetup,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            ) {
-                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(maskedGeminiKey?.let { "Gemini ($it)" } ?: "Clave Gemini")
+            if (maskedGeminiKey != null) {
+                TextButton(
+                    onClick = onOpenGeminiKeySetup,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Gemini ($maskedGeminiKey)")
+                }
             }
 
             Spacer(modifier = Modifier.height(6.dp))

@@ -8,30 +8,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.view.WindowCompat
-import coil.Coil
-import coil.ImageLoader
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -52,11 +48,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -66,6 +62,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.example.auth.authStateFlow
 import com.example.auth.configureAppCheck
 import com.example.auth.signOutUser
@@ -78,11 +78,15 @@ import com.example.data.local.RepuestoDatabase
 import com.example.data.model.ImportedMlProduct
 import com.example.data.model.Product
 import com.example.data.model.UiState
-import com.example.ui.screens.AiPrefillPayload
+import com.example.ui.components.OneStockBottomBar
+import com.example.ui.components.OneStockMenuDrawerOverlay
+import com.example.ui.components.OneStockSettingsSheet
+import com.example.ui.components.OneStockTopBar
+import com.example.ui.components.QuickSalePickerSheet
+import com.example.ui.screens.AddMethodBottomSheet
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BatchPublicationsDialog
 import com.example.ui.screens.CatalogScreen
-import com.example.ui.screens.ClientCatalogScreen
 import com.example.ui.screens.CollaboratorsDialog
 import com.example.ui.screens.GeminiAccountKeyDialog
 import com.example.ui.screens.ImportMlSheet
@@ -90,8 +94,9 @@ import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProductFormSheet
 import com.example.ui.screens.RegisterSaleSheet
 import com.example.ui.screens.SalesProfitScreen
-import com.example.ui.screens.ScanLabelSheet
 import com.example.ui.screens.SharePortableCatalogDialog
+import com.example.ui.theme.LocalOneStockColors
+import com.example.ui.theme.OneStockThemeMode
 import com.example.ui.theme.RepuestoTrackTheme
 import com.example.ui.viewmodel.CollaboratorsViewModel
 import com.example.ui.viewmodel.InventoryViewModel
@@ -103,12 +108,13 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 private enum class MainTab(val label: String) {
-    CATALOG("Catálogo"),
+    CATALOG("Inventario"),
     SALES("Ganancias")
 }
 
 private const val PREFS_NAME = "repuestotrack_prefs"
 private const val KEY_LOCAL_MODE = "local_mode_enabled"
+private const val KEY_THEME_MODE = "onestock_theme_mode"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,15 +140,43 @@ class MainActivity : ComponentActivity() {
         configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
-            RepuestoTrackTheme {
-                RepuestoTrackRoot()
+            val prefs = remember(appCtx) {
+                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            }
+            var themeMode by remember {
+                val saved = prefs.getString(KEY_THEME_MODE, OneStockThemeMode.SYSTEM.name)
+                mutableStateOf(
+                    runCatching { OneStockThemeMode.valueOf(saved ?: OneStockThemeMode.SYSTEM.name) }
+                        .getOrDefault(OneStockThemeMode.SYSTEM)
+                )
+            }
+            val darkTheme = when (themeMode) {
+                OneStockThemeMode.SYSTEM -> isSystemInDarkTheme()
+                OneStockThemeMode.LIGHT -> false
+                OneStockThemeMode.DARK -> true
+            }
+
+            RepuestoTrackTheme(darkTheme = darkTheme) {
+                RepuestoTrackRoot(
+                    darkTheme = darkTheme,
+                    themeMode = themeMode,
+                    onThemeModeChange = { next ->
+                        themeMode = next
+                        prefs.edit().putString(KEY_THEME_MODE, next.name).apply()
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun RepuestoTrackRoot(auth: FirebaseAuth = Firebase.auth) {
+fun RepuestoTrackRoot(
+    auth: FirebaseAuth = Firebase.auth,
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: OneStockThemeMode = OneStockThemeMode.SYSTEM,
+    onThemeModeChange: (OneStockThemeMode) -> Unit = {}
+) {
     val context = LocalContext.current
     val view = LocalView.current
     val prefs = remember(context) {
@@ -167,12 +201,12 @@ fun RepuestoTrackRoot(auth: FirebaseAuth = Firebase.auth) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    DisposableEffect(view) {
+    DisposableEffect(view, darkTheme) {
         val window = (view.context as? Activity)?.window
         if (window != null) {
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = false
-            controller.isAppearanceLightNavigationBars = false
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
         }
         onDispose {}
     }
@@ -191,6 +225,8 @@ fun RepuestoTrackRoot(auth: FirebaseAuth = Firebase.auth) {
                 userEmail = user.email,
                 userDisplayName = user.displayName,
                 isLocalMode = false,
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
                 onConnectGoogle = {}
             )
         }
@@ -202,6 +238,8 @@ fun RepuestoTrackRoot(auth: FirebaseAuth = Firebase.auth) {
                 userEmail = null,
                 userDisplayName = null,
                 isLocalMode = true,
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
                 onConnectGoogle = {
                     isLocalMode = false
                     prefs.edit().putBoolean(KEY_LOCAL_MODE, false).apply()
@@ -230,6 +268,8 @@ private fun AuthenticatedRepuestoApp(
     userEmail: String?,
     userDisplayName: String?,
     isLocalMode: Boolean,
+    themeMode: OneStockThemeMode,
+    onThemeModeChange: (OneStockThemeMode) -> Unit,
     onConnectGoogle: () -> Unit
 ) {
     val context = LocalContext.current
@@ -323,11 +363,10 @@ private fun AuthenticatedRepuestoApp(
     val productsState by inventoryViewModel.productsState.collectAsStateWithLifecycle()
     val filteredProducts by inventoryViewModel.filteredProducts.collectAsStateWithLifecycle()
     val searchQuery by inventoryViewModel.searchQuery.collectAsStateWithLifecycle()
-    val selectedFilter by inventoryViewModel.selectedFilter.collectAsStateWithLifecycle()
+    val filterState by inventoryViewModel.filterState.collectAsStateWithLifecycle()
     val catalogSummary by inventoryViewModel.catalogSummary.collectAsStateWithLifecycle()
     val localPhotosByProduct by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
     val importState by inventoryViewModel.importState.collectAsStateWithLifecycle()
-    val aiScanState by inventoryViewModel.aiScanState.collectAsStateWithLifecycle()
     val photoStudioState by inventoryViewModel.photoStudioState.collectAsStateWithLifecycle()
     val maskedUserGeminiKey by inventoryViewModel.maskedUserGeminiKey.collectAsStateWithLifecycle()
     val geminiKeyUiState by inventoryViewModel.geminiKeyUiState.collectAsStateWithLifecycle()
@@ -363,23 +402,36 @@ private fun AuthenticatedRepuestoApp(
     var currentTab by remember { mutableStateOf(MainTab.CATALOG) }
     var selectedProductId by remember { mutableStateOf<String?>(null) }
 
+    var showMenuDrawer by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    var showAddMenuSheet by remember { mutableStateOf(false) }
+    var showQuickSalePicker by remember { mutableStateOf(false) }
     var showImportMlSheet by remember { mutableStateOf(false) }
-    var showScanLabelSheet by remember { mutableStateOf(false) }
     var showProductFormSheet by remember { mutableStateOf(false) }
     var showGeminiKeyDialog by remember { mutableStateOf(false) }
     var showCollaboratorsDialog by remember { mutableStateOf(false) }
     var showPortableCatalogDialog by remember { mutableStateOf(false) }
     var showBatchDialog by rememberSaveable { mutableStateOf(false) }
-    var isClientModeActive by rememberSaveable { mutableStateOf(false) }
-    var clientModeTitle by rememberSaveable { mutableStateOf("Catálogo de Repuestos") }
-    var clientModePin by rememberSaveable { mutableStateOf<String?>(null) }
 
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var prefilledFromMl by remember { mutableStateOf<ImportedMlProduct?>(null) }
-    var prefilledFromAi by remember { mutableStateOf<AiPrefillPayload?>(null) }
     var prefilledCroppedPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var prefilledManualUrl by remember { mutableStateOf<String?>(null) }
+    var prefilledWarehouseLocation by remember { mutableStateOf("") }
     var sellingProduct by remember { mutableStateOf<Product?>(null) }
+
+    val openImportMlAction = {
+        inventoryViewModel.resetImportState()
+        showImportMlSheet = true
+    }
+    val openManualAction = {
+        editingProduct = null
+        prefilledFromMl = null
+        prefilledCroppedPhotoUri = null
+        prefilledManualUrl = null
+        prefilledWarehouseLocation = ""
+        showProductFormSheet = true
+    }
 
     LaunchedEffect(workspaceOwnerId) {
         selectedProductId = null
@@ -397,23 +449,11 @@ private fun AuthenticatedRepuestoApp(
         }
     }
 
-    val availableProductsForClient = remember(productsState) {
+    val availableProducts = remember(productsState) {
         (productsState as? UiState.Success)?.data?.filter { it.stock > 0L }.orEmpty()
     }
 
-    if (isClientModeActive) {
-        ClientCatalogScreen(
-            catalogTitle = clientModeTitle,
-            requiredExitPin = clientModePin,
-            availableProducts = availableProductsForClient,
-            localPhotosByProduct = localPhotosByProduct,
-            onEnsurePhotosLoaded = inventoryViewModel::ensureLocalPhotosLoaded,
-            onExitClientMode = {
-                isClientModeActive = false
-                clientModePin = null
-            }
-        )
-    } else if (selectedProduct != null) {
+    if (selectedProduct != null) {
         ProductDetailScreen(
             product = selectedProduct,
             localPhotos = localPhotosByProduct[selectedProduct.id] ?: emptyList(),
@@ -425,9 +465,9 @@ private fun AuthenticatedRepuestoApp(
             onEditClick = {
                 editingProduct = selectedProduct
                 prefilledFromMl = null
-                prefilledFromAi = null
                 prefilledCroppedPhotoUri = null
                 prefilledManualUrl = null
+                prefilledWarehouseLocation = ""
                 showProductFormSheet = true
             },
             onDeleteConfirm = {
@@ -459,6 +499,7 @@ private fun AuthenticatedRepuestoApp(
         val visibleTabs = remember(isCollaboratorMode) {
             if (isCollaboratorMode) listOf(MainTab.CATALOG) else MainTab.entries
         }
+        val ext = LocalOneStockColors.current
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavigationRail = maxWidth >= 700.dp
@@ -467,44 +508,27 @@ private fun AuthenticatedRepuestoApp(
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 contentWindowInsets = WindowInsets.safeDrawing,
+                topBar = {
+                    OneStockTopBar(
+                        userEmail = userEmail,
+                        userDisplayName = userDisplayName,
+                        isLocalMode = isLocalMode,
+                        isCollaboratorMode = isCollaboratorMode,
+                        activeWorkspaceLabel = activeWorkspace.ownerLabel,
+                        pendingInvitesCount = pendingInvitesForMe.size,
+                        onOpenMenu = { showMenuDrawer = true }
+                    )
+                },
                 bottomBar = {
-                    if (!useNavigationRail && visibleTabs.size > 1) {
-                        Column {
-                            HorizontalDivider(
-                                thickness = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 0.dp
-                            ) {
-                                visibleTabs.forEach { tab ->
-                                    val selected = currentTab == tab
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { currentTab = tab },
-                                        icon = {
-                                            Icon(
-                                                imageVector = when (tab) {
-                                                    MainTab.CATALOG -> if (selected) Icons.Rounded.Inventory2 else Icons.Outlined.Inventory2
-                                                    MainTab.SALES -> if (selected) Icons.Rounded.AutoGraph else Icons.Outlined.AutoGraph
-                                                },
-                                                contentDescription = tab.label
-                                            )
-                                        },
-                                        label = { Text(tab.label) },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                        ),
-                                        modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
-                                    )
-                                }
-                            }
-                        }
+                    if (!useNavigationRail) {
+                        OneStockBottomBar(
+                            isCatalogSelected = currentTab == MainTab.CATALOG,
+                            isSalesSelected = currentTab == MainTab.SALES,
+                            showSalesAction = !isCollaboratorMode,
+                            onSelectCatalog = { currentTab = MainTab.CATALOG },
+                            onAddClick = { showAddMenuSheet = true },
+                            onCreateSaleClick = { showQuickSalePicker = true }
+                        )
                     }
                 }
             ) { innerPadding ->
@@ -513,9 +537,21 @@ private fun AuthenticatedRepuestoApp(
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    if (useNavigationRail && visibleTabs.size > 1) {
+                    if (useNavigationRail) {
                         NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = ext.topBarSurface,
+                            header = {
+                                FloatingActionButton(
+                                    onClick = { showAddMenuSheet = true },
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    elevation = FloatingActionButtonDefaults.elevation(0.dp),
+                                    modifier = Modifier.testTag("rail_add_fab")
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = "Agregar repuesto")
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
                         ) {
                             visibleTabs.forEach { tab ->
                                 val selected = currentTab == tab
@@ -533,11 +569,11 @@ private fun AuthenticatedRepuestoApp(
                                     },
                                     label = { Text(tab.label) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer
                                     ),
                                     modifier = Modifier.testTag("rail_${tab.name.lowercase()}")
                                 )
@@ -552,17 +588,19 @@ private fun AuthenticatedRepuestoApp(
                     Box(modifier = Modifier.weight(1f)) {
                         when (currentTab) {
                             MainTab.CATALOG -> CatalogScreen(
-                                isLocalMode = isLocalMode,
-                                userEmail = userEmail,
                                 productsState = productsState,
                                 filteredProducts = filteredProducts,
                                 localPhotosByProduct = localPhotosByProduct,
                                 searchQuery = searchQuery,
-                                selectedFilter = selectedFilter,
+                                filterState = filterState,
                                 catalogSummary = catalogSummary,
                                 todaySummary = todaySummary,
+                                isCollaboratorMode = isCollaboratorMode,
+                                activeWorkspaceLabel = activeWorkspace.ownerLabel,
                                 onSearchChange = inventoryViewModel::setSearchQuery,
                                 onFilterChange = inventoryViewModel::setFilter,
+                                onFilterStateChange = inventoryViewModel::updateFilterState,
+                                onResetFilters = inventoryViewModel::resetFilters,
                                 onEnsurePhotosLoaded = inventoryViewModel::ensureLocalPhotosLoaded,
                                 onProductClick = remember(inventoryViewModel) {
                                     { product -> selectedProductId = product.id }
@@ -573,49 +611,14 @@ private fun AuthenticatedRepuestoApp(
                                 onSellClick = remember(inventoryViewModel) {
                                     { product -> sellingProduct = product }
                                 },
-                                onOpenImportMl = {
-                                    inventoryViewModel.resetImportState()
-                                    showImportMlSheet = true
+                                onAdjustStock = remember(inventoryViewModel) {
+                                    { product, delta -> inventoryViewModel.adjustStock(product, delta) }
                                 },
-                                onOpenScanLabel = {
-                                    inventoryViewModel.resetAiScanState()
-                                    showScanLabelSheet = true
-                                },
-                                onOpenAddManual = {
-                                    editingProduct = null
-                                    prefilledFromMl = null
-                                    prefilledFromAi = null
-                                    prefilledCroppedPhotoUri = null
-                                    prefilledManualUrl = null
-                                    showProductFormSheet = true
-                                },
+                                onOpenImportMl = openImportMlAction,
+                                onOpenAddManual = openManualAction,
                                 onOpenSalesTab = { currentTab = MainTab.SALES },
-                                onConnectGoogleClick = onConnectGoogle,
-                                onSignOutClick = {
-                                    signOutUser(credentialManager, scope)
-                                },
-                                maskedGeminiKey = maskedUserGeminiKey,
-                                onOpenGeminiKeySetup = {
-                                    inventoryViewModel.resetGeminiKeyUiState()
-                                    showGeminiKeyDialog = true
-                                },
-                                isCollaboratorMode = isCollaboratorMode,
-                                activeWorkspaceLabel = activeWorkspace.ownerLabel,
-                                pendingInvitesCount = pendingInvitesForMe.size,
-                                onOpenPortableCatalog = {
-                                    showPortableCatalogDialog = true
-                                },
-                                onOpenCollaborators = {
-                                    showCollaboratorsDialog = true
-                                },
                                 onSwitchToOwnCatalog = {
                                     collaboratorsViewModel?.switchToOwnWorkspace()
-                                },
-                                onOpenBatchComposer = {
-                                    if (batchState.items.isEmpty()) {
-                                        inventoryViewModel.addEmptyBatchPublication(1)
-                                    }
-                                    showBatchDialog = true
                                 }
                             )
                             MainTab.SALES -> SalesProfitScreen(
@@ -632,34 +635,60 @@ private fun AuthenticatedRepuestoApp(
                     }
                 }
             }
+
+            OneStockMenuDrawerOverlay(
+                visible = showMenuDrawer,
+                isLocalMode = isLocalMode,
+                userEmail = userEmail,
+                userDisplayName = userDisplayName,
+                isCollaboratorMode = isCollaboratorMode,
+                activeWorkspaceLabel = activeWorkspace.ownerLabel,
+                pendingInvitesCount = pendingInvitesForMe.size,
+                onDismiss = { showMenuDrawer = false },
+                onOpenStatsTab = { currentTab = MainTab.SALES },
+                onOpenQuickSale = { showQuickSalePicker = true },
+                onOpenPortableCatalog = { showPortableCatalogDialog = true },
+                onOpenCollaborators = { showCollaboratorsDialog = true },
+                onSwitchToOwnCatalog = { collaboratorsViewModel?.switchToOwnWorkspace() },
+                onOpenAddMenu = { showAddMenuSheet = true },
+                onOpenSettings = { showSettingsSheet = true },
+                onConnectGoogleClick = onConnectGoogle,
+                onSignOutClick = {
+                    signOutUser(credentialManager, scope)
+                }
+            )
         }
     }
 
-    if (showScanLabelSheet) {
-        ScanLabelSheet(
-            scanState = aiScanState,
-            onAnalyzePhoto = { uri ->
-                inventoryViewModel.analyzeLabelPhoto(context, uri)
-            },
-            onUseSuggestion = { payload ->
-                showScanLabelSheet = false
-                inventoryViewModel.resetAiScanState()
-                editingProduct = null
-                prefilledFromMl = null
-                prefilledManualUrl = null
-                prefilledCroppedPhotoUri = null
-                prefilledFromAi = payload
-                showProductFormSheet = true
-            },
+    if (showSettingsSheet) {
+        OneStockSettingsSheet(
+            themeMode = themeMode,
             maskedGeminiKey = maskedUserGeminiKey,
+            onThemeModeChange = onThemeModeChange,
             onOpenGeminiKeySetup = {
                 inventoryViewModel.resetGeminiKeyUiState()
                 showGeminiKeyDialog = true
             },
-            onDismiss = {
-                showScanLabelSheet = false
-                inventoryViewModel.resetAiScanState()
-            }
+            onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (showAddMenuSheet) {
+        AddMethodBottomSheet(
+            onImportMl = openImportMlAction,
+            onAddManual = openManualAction,
+            onDismiss = { showAddMenuSheet = false }
+        )
+    }
+
+    if (showQuickSalePicker) {
+        QuickSalePickerSheet(
+            availableProducts = availableProducts,
+            localPhotosByProduct = localPhotosByProduct,
+            todaySummary = todaySummary,
+            onSelectProductForSale = { product -> sellingProduct = product },
+            onOpenSalesStats = { currentTab = MainTab.SALES },
+            onDismiss = { showQuickSalePicker = false }
         )
     }
 
@@ -667,12 +696,25 @@ private fun AuthenticatedRepuestoApp(
         ImportMlSheet(
             importState = importState,
             activeBatchCount = batchState.items.size,
-            onImportClick = inventoryViewModel::importFromMercadoLibre,
-            onImportBatchUrls = { rawUrls ->
+            onImportClick = { url, _ ->
+                inventoryViewModel.importFromMercadoLibre(url)
+            },
+            onImportBatchUrls = { rawUrls, warehouseLoc ->
                 showImportMlSheet = false
                 inventoryViewModel.resetImportState()
-                inventoryViewModel.enqueueAndExtractMlUrls(rawUrls)
+                inventoryViewModel.enqueueAndExtractMlUrls(rawUrls, warehouseLoc)
                 showBatchDialog = true
+            },
+            onImportCatalogFile = { uri, warehouseLoc ->
+                showImportMlSheet = false
+                inventoryViewModel.resetImportState()
+                inventoryViewModel.importCatalogFile(
+                    context = context,
+                    uri = uri,
+                    defaultWarehouseLocation = warehouseLoc
+                ) {
+                    showBatchDialog = true
+                }
             },
             onOpenBatchComposer = {
                 showImportMlSheet = false
@@ -685,17 +727,17 @@ private fun AuthenticatedRepuestoApp(
             onImportScreenshot = { uri ->
                 inventoryViewModel.importFromScreenshot(context, uri)
             },
-            onImportedReady = { imported, croppedUri ->
+            onImportedReady = { imported, croppedUri, warehouseLoc ->
                 showImportMlSheet = false
                 inventoryViewModel.resetImportState()
                 editingProduct = null
-                prefilledFromAi = null
                 prefilledFromMl = imported
                 prefilledCroppedPhotoUri = croppedUri
                 prefilledManualUrl = null
+                prefilledWarehouseLocation = warehouseLoc
                 showProductFormSheet = true
             },
-            onCreateManualWithUrl = { rawUrl ->
+            onCreateManualWithUrl = { rawUrl, warehouseLoc ->
                 showImportMlSheet = false
                 inventoryViewModel.resetImportState()
                 val importer = MercadoLibreImporter()
@@ -703,7 +745,6 @@ private fun AuthenticatedRepuestoApp(
                 val slugTitle = importer.extractTitleSlugFromUrl(cleanUrl)
                 val mlvId = importer.extractMlvId(cleanUrl)
                 editingProduct = null
-                prefilledFromAi = null
                 prefilledFromMl = if (slugTitle.isNotBlank() || !mlvId.isNullOrBlank()) {
                     ImportedMlProduct(
                         mlItemId = mlvId.orEmpty(),
@@ -720,6 +761,7 @@ private fun AuthenticatedRepuestoApp(
                 } else null
                 prefilledCroppedPhotoUri = null
                 prefilledManualUrl = cleanUrl
+                prefilledWarehouseLocation = warehouseLoc
                 showProductFormSheet = true
             },
             onBrowserExtracted = inventoryViewModel::completeBrowserImport,
@@ -742,7 +784,10 @@ private fun AuthenticatedRepuestoApp(
     if (showBatchDialog) {
         BatchPublicationsDialog(
             batchState = batchState,
-            onEnqueueUrls = inventoryViewModel::enqueueAndExtractMlUrls,
+            onEnqueueUrls = { rawUrls, warehouseLoc ->
+                inventoryViewModel.enqueueAndExtractMlUrls(rawUrls, warehouseLoc)
+            },
+            onApplyWarehouseLocation = inventoryViewModel::applyWarehouseLocationToBatch,
             onCancelExtraction = inventoryViewModel::cancelBatchExtraction,
             onAddEmptyRows = inventoryViewModel::addEmptyBatchPublication,
             onDuplicateItem = inventoryViewModel::duplicateBatchItem,
@@ -778,7 +823,7 @@ private fun AuthenticatedRepuestoApp(
             existingLocalPhotos = existingPhotos,
             prefilledFromMl = prefilledFromMl,
             prefilledManualUrl = prefilledManualUrl,
-            prefilledFromAi = prefilledFromAi,
+            prefilledWarehouseLocation = prefilledWarehouseLocation,
             prefilledCroppedPhotoUri = prefilledCroppedPhotoUri,
             photoStudioState = photoStudioState,
             isSaving = isSaving,
@@ -808,18 +853,18 @@ private fun AuthenticatedRepuestoApp(
                     showProductFormSheet = false
                     editingProduct = null
                     prefilledFromMl = null
-                    prefilledFromAi = null
                     prefilledCroppedPhotoUri = null
                     prefilledManualUrl = null
+                    prefilledWarehouseLocation = ""
                 }
             },
             onDismiss = {
                 showProductFormSheet = false
                 editingProduct = null
                 prefilledFromMl = null
-                prefilledFromAi = null
                 prefilledCroppedPhotoUri = null
                 prefilledManualUrl = null
+                prefilledWarehouseLocation = ""
             }
         )
     }
@@ -869,7 +914,7 @@ private fun AuthenticatedRepuestoApp(
             "Catálogo de Repuestos"
         }
         SharePortableCatalogDialog(
-            availableCount = availableProductsForClient.size,
+            availableCount = availableProducts.size,
             defaultCatalogTitle = defaultStoreTitle,
             isBusy = isSharing,
             onShareMiniWeb = { title ->
@@ -887,13 +932,6 @@ private fun AuthenticatedRepuestoApp(
                     catalogTitle = title,
                     openPreviewOnly = true
                 )
-            },
-            onEnterClientAppMode = { title, exitPin ->
-                showPortableCatalogDialog = false
-                selectedProductId = null
-                clientModeTitle = title
-                clientModePin = exitPin
-                isClientModeActive = true
             },
             onDismiss = { showPortableCatalogDialog = false }
         )

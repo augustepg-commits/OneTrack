@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.DynamicFeed
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Publish
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -75,14 +76,8 @@ import coil.compose.AsyncImage
 import com.example.data.importer.MercadoLibreImporter
 import com.example.data.model.ImportedMlProduct
 import com.example.ui.components.studioOutlinedFieldColors
-import com.example.ui.theme.GoogleSansFamily
-import com.example.ui.theme.MercadoAmber
-import com.example.ui.theme.MercadoAmberContainer
-import com.example.ui.theme.OnMercadoAmberContainer
-import com.example.ui.theme.OnProfitEmeraldContainer
-import com.example.ui.theme.ProfitEmerald
-import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.StudioOnAmber
+import com.example.ui.theme.InstrumentSansFontFamily
+import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.viewmodel.BatchImportUiState
 import com.example.ui.viewmodel.BatchItemStatus
 import com.example.ui.viewmodel.BatchPublicationItem
@@ -90,7 +85,8 @@ import com.example.ui.viewmodel.BatchPublicationItem
 @Composable
 fun BatchPublicationsDialog(
     batchState: BatchImportUiState,
-    onEnqueueUrls: (String) -> Unit,
+    onEnqueueUrls: (rawUrls: String, warehouseLocation: String) -> Unit,
+    onApplyWarehouseLocation: (String) -> Unit,
     onCancelExtraction: () -> Unit,
     onAddEmptyRows: (Int) -> Unit,
     onDuplicateItem: (String) -> Unit,
@@ -105,8 +101,12 @@ fun BatchPublicationsDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val ext = LocalOneStockColors.current
     var showPasteUrlsDialog by remember { mutableStateOf(false) }
     var pasteUrlsInput by remember { mutableStateOf("") }
+    var pasteUrlsWarehouse by remember { mutableStateOf("") }
+    var showBatchLocationDialog by remember { mutableStateOf(false) }
+    var batchLocationInput by remember { mutableStateOf("") }
     var photoDialogTargetId by remember { mutableStateOf<String?>(null) }
     var photoUrlsInput by remember { mutableStateOf("") }
     var activeBrowserItem by remember { mutableStateOf<BatchPublicationItem?>(null) }
@@ -131,7 +131,7 @@ fun BatchPublicationsDialog(
             ) {
                 // Header
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
+                    color = ext.topBarSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -152,16 +152,17 @@ fun BatchPublicationsDialog(
                                 Text(
                                     text = "Lote (${batchState.items.size})",
                                     style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = GoogleSansFamily,
+                                        fontFamily = InstrumentSansFontFamily,
                                         fontFeatureSettings = "tnum"
                                     ),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "$selectedValidCount listas • sin límite",
+                                    text = "$selectedValidCount listas · sin límite",
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = GoogleSansFamily,
+                                        fontFamily = InstrumentSansFontFamily,
                                         fontFeatureSettings = "tnum"
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -194,14 +195,14 @@ fun BatchPublicationsDialog(
                                 onClick = { showPasteUrlsDialog = true },
                                 enabled = !batchState.isSavingBatch,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(999.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MercadoAmber,
-                                    contentColor = StudioOnAmber
+                                    containerColor = ext.warning,
+                                    contentColor = ext.onWarning
                                 ),
                                 modifier = Modifier
                                     .weight(1.2f)
-                                    .height(42.dp)
+                                    .height(48.dp)
                                     .testTag("batch_add_urls_button")
                             ) {
                                 Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -209,13 +210,29 @@ fun BatchPublicationsDialog(
                                 Text("URLs ML", maxLines = 1)
                             }
                             OutlinedButton(
+                                onClick = { showBatchLocationDialog = true },
+                                enabled = !batchState.isSavingBatch && batchState.items.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("batch_apply_warehouse_button")
+                            ) {
+                                Icon(Icons.Rounded.LocationOn, contentDescription = "Ubicación almacén", modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Ubicación", maxLines = 1)
+                            }
+                            OutlinedButton(
                                 onClick = { onAddEmptyRows(1) },
                                 enabled = !batchState.isSavingBatch,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
-                                    .weight(0.8f)
-                                    .height(42.dp)
+                                    .weight(0.75f)
+                                    .height(48.dp)
                                     .testTag("batch_add_single_manual_button")
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = "Agregar 1", modifier = Modifier.size(18.dp))
@@ -223,27 +240,7 @@ fun BatchPublicationsDialog(
                                 Text(
                                     text = "1",
                                     style = MaterialTheme.typography.labelLarge.copy(
-                                        fontFamily = GoogleSansFamily,
-                                        fontFeatureSettings = "tnum"
-                                    )
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { onAddEmptyRows(5) },
-                                enabled = !batchState.isSavingBatch,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(0.8f)
-                                    .height(42.dp)
-                                    .testTag("batch_add_five_manual_button")
-                            ) {
-                                Icon(Icons.Rounded.LibraryAdd, contentDescription = "Agregar 5", modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "+5",
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontFamily = GoogleSansFamily,
+                                        fontFamily = InstrumentSansFontFamily,
                                         fontFeatureSettings = "tnum"
                                     )
                                 )
@@ -265,7 +262,7 @@ fun BatchPublicationsDialog(
                                     Text(
                                         text = "${batchState.extractedCount} / ${batchState.extractTotalCount}",
                                         style = MaterialTheme.typography.labelMedium.copy(
-                                            fontFamily = GoogleSansFamily,
+                                            fontFamily = InstrumentSansFontFamily,
                                             fontFeatureSettings = "tnum"
                                         ),
                                         color = MaterialTheme.colorScheme.primary
@@ -301,7 +298,7 @@ fun BatchPublicationsDialog(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surface,
+                            color = ext.cardSurface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -318,7 +315,8 @@ fun BatchPublicationsDialog(
                                 )
                                 Text(
                                     text = "Sin publicaciones",
-                                    style = MaterialTheme.typography.titleMedium
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "Toca URLs ML, +1 o +5 arriba",
@@ -363,7 +361,7 @@ fun BatchPublicationsDialog(
 
                 // Bottom Save Bar
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
+                    color = ext.topBarSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Row(
@@ -377,10 +375,11 @@ fun BatchPublicationsDialog(
                             Text(
                                 text = "$selectedValidCount listas",
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = GoogleSansFamily,
+                                    fontFamily = InstrumentSansFontFamily,
                                     fontFeatureSettings = "tnum",
                                     fontWeight = FontWeight.Bold
-                                )
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = if (batchState.isSavingBatch) {
@@ -389,7 +388,7 @@ fun BatchPublicationsDialog(
                                     "Al catálogo"
                                 },
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = GoogleSansFamily,
+                                    fontFamily = InstrumentSansFontFamily,
                                     fontFeatureSettings = "tnum"
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -398,7 +397,7 @@ fun BatchPublicationsDialog(
                         Button(
                             onClick = onSaveAllSelected,
                             enabled = selectedValidCount > 0 && !batchState.isSavingBatch,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(999.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -421,7 +420,7 @@ fun BatchPublicationsDialog(
                                 Text(
                                     text = "Publicar ($selectedValidCount)",
                                     style = MaterialTheme.typography.labelLarge.copy(
-                                        fontFamily = GoogleSansFamily,
+                                        fontFamily = InstrumentSansFontFamily,
                                         fontFeatureSettings = "tnum"
                                     )
                                 )
@@ -439,7 +438,7 @@ fun BatchPublicationsDialog(
         }
         AlertDialog(
             onDismissRequest = { showPasteUrlsDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = ext.topBarSurface,
             title = { Text("URLs Mercado Libre") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -479,11 +478,23 @@ fun BatchPublicationsDialog(
                             .fillMaxWidth()
                             .testTag("batch_dialog_urls_input")
                     )
+                    OutlinedTextField(
+                        value = pasteUrlsWarehouse,
+                        onValueChange = { pasteUrlsWarehouse = it },
+                        label = { Text("Ubicación en el almacén (opcional)") },
+                        placeholder = { Text("Ej: Estante A-04") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.LocationOn, contentDescription = null)
+                        },
+                        singleLine = true,
+                        colors = studioOutlinedFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     if (detected.isNotEmpty()) {
                         Text(
                             text = "${detected.size} detectados",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = GoogleSansFamily,
+                                fontFamily = InstrumentSansFontFamily,
                                 fontFeatureSettings = "tnum"
                             ),
                             color = MaterialTheme.colorScheme.primary
@@ -494,9 +505,11 @@ fun BatchPublicationsDialog(
             confirmButton = {
                 Button(
                     enabled = detected.isNotEmpty(),
+                    shape = RoundedCornerShape(999.dp),
                     onClick = {
-                        onEnqueueUrls(pasteUrlsInput)
+                        onEnqueueUrls(pasteUrlsInput, pasteUrlsWarehouse.trim())
                         pasteUrlsInput = ""
+                        pasteUrlsWarehouse = ""
                         showPasteUrlsDialog = false
                     },
                     modifier = Modifier.testTag("batch_dialog_confirm_urls_button")
@@ -504,7 +517,7 @@ fun BatchPublicationsDialog(
                     Text(
                         text = if (detected.size > 1) "Agregar (${detected.size})" else "Agregar",
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = GoogleSansFamily,
+                            fontFamily = InstrumentSansFontFamily,
                             fontFeatureSettings = "tnum"
                         )
                     )
@@ -518,6 +531,53 @@ fun BatchPublicationsDialog(
         )
     }
 
+    if (showBatchLocationDialog) {
+        AlertDialog(
+            onDismissRequest = { showBatchLocationDialog = false },
+            containerColor = ext.topBarSurface,
+            title = { Text("Ubicación en el almacén") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Se aplicará a todas las publicaciones seleccionadas.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = batchLocationInput,
+                        onValueChange = { batchLocationInput = it },
+                        label = { Text("Estante / Pasillo / Caja") },
+                        placeholder = { Text("Ej: Estante B-04") },
+                        leadingIcon = { Icon(Icons.Rounded.LocationOn, contentDescription = null) },
+                        singleLine = true,
+                        colors = studioOutlinedFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("batch_location_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    shape = RoundedCornerShape(999.dp),
+                    onClick = {
+                        onApplyWarehouseLocation(batchLocationInput)
+                        batchLocationInput = ""
+                        showBatchLocationDialog = false
+                    },
+                    modifier = Modifier.testTag("batch_location_confirm_button")
+                ) {
+                    Text("Aplicar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchLocationDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     val targetPhotoItemId = photoDialogTargetId
     if (targetPhotoItemId != null) {
         val parsedPhotoUrls = remember(photoUrlsInput) {
@@ -525,7 +585,7 @@ fun BatchPublicationsDialog(
         }
         AlertDialog(
             onDismissRequest = { photoDialogTargetId = null },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = ext.topBarSurface,
             title = { Text("URLs de fotos") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -565,7 +625,7 @@ fun BatchPublicationsDialog(
                         Text(
                             text = "${parsedPhotoUrls.size} detectadas",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = GoogleSansFamily,
+                                fontFamily = InstrumentSansFontFamily,
                                 fontFeatureSettings = "tnum"
                             ),
                             color = MaterialTheme.colorScheme.primary
@@ -576,6 +636,7 @@ fun BatchPublicationsDialog(
             confirmButton = {
                 Button(
                     enabled = parsedPhotoUrls.isNotEmpty(),
+                    shape = RoundedCornerShape(999.dp),
                     onClick = {
                         onAddPhotoUrls(targetPhotoItemId, photoUrlsInput)
                         photoUrlsInput = ""
@@ -624,9 +685,10 @@ private fun BatchPublicationCard(
     onRemovePhotoUrl: (String) -> Unit,
     onOpenMlBrowser: () -> Unit
 ) {
+    val ext = LocalOneStockColors.current
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = ext.cardSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
@@ -654,10 +716,11 @@ private fun BatchPublicationCard(
                     Text(
                         text = "#${index + 1}",
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = GoogleSansFamily,
+                            fontFamily = InstrumentSansFontFamily,
                             fontFeatureSettings = "tnum",
                             fontWeight = FontWeight.Bold
-                        )
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     BatchStatusPill(item.status)
                 }
@@ -671,7 +734,7 @@ private fun BatchPublicationCard(
                             Icon(
                                 imageVector = Icons.Rounded.Language,
                                 contentDescription = "Abrir en navegador ML",
-                                tint = MercadoAmber,
+                                tint = ext.warning,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -703,7 +766,7 @@ private fun BatchPublicationCard(
                 Text(
                     text = item.statusNote,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (item.status == BatchItemStatus.NEEDS_BROWSER) MercadoAmber else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (item.status == BatchItemStatus.NEEDS_BROWSER) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -715,9 +778,9 @@ private fun BatchPublicationCard(
                 items(item.photoUrls) { url ->
                     Box(
                         modifier = Modifier
-                            .size(60.dp)
+                            .size(64.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White)
+                            .background(ext.mediaSurface)
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
                     ) {
                         AsyncImage(
@@ -726,20 +789,21 @@ private fun BatchPublicationCard(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
-                        Surface(
+                        IconButton(
                             onClick = { onRemovePhotoUrl(url) },
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.72f),
-                            contentColor = Color.White,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(3.dp)
-                                .size(20.dp)
+                            modifier = Modifier.align(Alignment.TopEnd)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.72f)),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Quitar foto",
+                                    tint = Color.White,
                                     modifier = Modifier.size(12.dp)
                                 )
                             }
@@ -750,16 +814,17 @@ private fun BatchPublicationCard(
                     OutlinedButton(
                         onClick = onOpenAddPhotoUrls,
                         enabled = !isBusy,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier.height(40.dp)
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(48.dp)
                     ) {
                         Icon(Icons.Rounded.AddLink, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = if (item.photoUrls.isEmpty()) "+ Fotos" else "+ (${item.photoUrls.size})",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = GoogleSansFamily,
+                                fontFamily = InstrumentSansFontFamily,
                                 fontFeatureSettings = "tnum"
                             )
                         )
@@ -780,27 +845,12 @@ private fun BatchPublicationCard(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = item.costUsdText,
-                    onValueChange = { v -> onUpdate { it.copy(costUsdText = v) } },
-                    label = { Text("Costo $") },
-                    placeholder = { Text("0") },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = GoogleSansFamily,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = studioOutlinedFieldColors(),
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
                     value = item.salePriceUsdText,
                     onValueChange = { v -> onUpdate { it.copy(salePriceUsdText = v) } },
                     label = { Text("Venta $") },
                     placeholder = { Text("0") },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = GoogleSansFamily,
+                        fontFamily = InstrumentSansFontFamily,
                         fontFeatureSettings = "tnum"
                     ),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -814,24 +864,49 @@ private fun BatchPublicationCard(
                     onValueChange = { v -> onUpdate { it.copy(stockText = v.filter(Char::isDigit)) } },
                     label = { Text("Stock") },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = GoogleSansFamily,
+                        fontFamily = InstrumentSansFontFamily,
                         fontFeatureSettings = "tnum"
                     ),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     colors = studioOutlinedFieldColors(),
-                    modifier = Modifier.weight(0.8f)
+                    modifier = Modifier.weight(0.75f)
+                )
+                OutlinedTextField(
+                    value = item.warehouseLocation,
+                    onValueChange = { v -> onUpdate { it.copy(warehouseLocation = v) } },
+                    label = { Text("Ubicación") },
+                    placeholder = { Text("A-04") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = studioOutlinedFieldColors(),
+                    modifier = Modifier.weight(1.25f)
                 )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
+                    value = item.costUsdText,
+                    onValueChange = { v -> onUpdate { it.copy(costUsdText = v) } },
+                    label = { Text("Costo $") },
+                    placeholder = { Text("0") },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = InstrumentSansFontFamily,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = studioOutlinedFieldColors(),
+                    modifier = Modifier.weight(0.85f)
+                )
+                OutlinedTextField(
                     value = item.sku,
                     onValueChange = { v -> onUpdate { it.copy(sku = v) } },
                     label = { Text("SKU") },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = GoogleSansFamily,
+                        fontFamily = InstrumentSansFontFamily,
                         fontFeatureSettings = "tnum"
                     ),
                     singleLine = true,
@@ -846,7 +921,7 @@ private fun BatchPublicationCard(
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     colors = studioOutlinedFieldColors(),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1.15f)
                 )
             }
         }
@@ -855,41 +930,43 @@ private fun BatchPublicationCard(
 
 @Composable
 private fun BatchStatusPill(status: BatchItemStatus) {
-    val (label, bg, fg) = when (status) {
-        BatchItemStatus.PENDING -> Triple(
+    val ext = LocalOneStockColors.current
+    val (label, bg, fg, borderColor) = when (status) {
+        BatchItemStatus.PENDING -> BatchPillStyle(
             "Cola",
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.onSurfaceVariant
+            ext.surfaceInput,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            MaterialTheme.colorScheme.outlineVariant
         )
-        BatchItemStatus.EXTRACTING -> Triple(
+        BatchItemStatus.EXTRACTING -> BatchPillStyle(
             "Leyendo",
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
         )
-        BatchItemStatus.READY -> Triple(
+        BatchItemStatus.READY -> BatchPillStyle(
             "Listo",
-            ProfitEmeraldContainer,
-            OnProfitEmeraldContainer
+            ext.successContainer,
+            ext.onSuccessContainer,
+            ext.success.copy(alpha = 0.35f)
         )
-        BatchItemStatus.NEEDS_BROWSER -> Triple(
+        BatchItemStatus.NEEDS_BROWSER -> BatchPillStyle(
             "Revisar",
-            MercadoAmberContainer,
-            OnMercadoAmberContainer
+            ext.warningContainer,
+            ext.onWarningContainer,
+            ext.warning.copy(alpha = 0.35f)
         )
-        BatchItemStatus.FAILED -> Triple(
+        BatchItemStatus.FAILED -> BatchPillStyle(
             "Manual",
             MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer
+            MaterialTheme.colorScheme.onErrorContainer,
+            MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
         )
     }
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(999.dp),
         color = bg,
-        border = BorderStroke(
-            0.75.dp,
-            if (status == BatchItemStatus.READY) ProfitEmerald.copy(alpha = 0.35f)
-            else MaterialTheme.colorScheme.outlineVariant
-        )
+        border = BorderStroke(0.75.dp, borderColor)
     ) {
         Text(
             text = label,
@@ -899,3 +976,10 @@ private fun BatchStatusPill(status: BatchItemStatus) {
         )
     }
 }
+
+private data class BatchPillStyle(
+    val label: String,
+    val bg: Color,
+    val fg: Color,
+    val borderColor: Color
+)

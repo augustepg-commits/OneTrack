@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_sheet_logo_1797351368915"
+        android:drawable="@drawable/ic_onestock_launcher"
         android:gravity="center" />
 </layer-list>

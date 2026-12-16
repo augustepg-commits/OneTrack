@@ -62,12 +62,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.importer.MlWebViewExtractor
 import com.example.data.model.ImportedMlProduct
-import com.example.ui.theme.MercadoAmber
-import com.example.ui.theme.MercadoAmberContainer
-import com.example.ui.theme.OnMercadoAmberContainer
-import com.example.ui.theme.OnStudioVioletContainer
-import com.example.ui.theme.StudioGeminiBrush
-import com.example.ui.theme.StudioVioletContainer
+import com.example.ui.theme.LocalOneStockColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -78,6 +73,7 @@ fun MlBrowserDialog(
     onCaptureBitmapWithAi: (Bitmap) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val ext = LocalOneStockColors.current
     val scope = rememberCoroutineScope()
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loadProgress by remember { mutableIntStateOf(0) }
@@ -90,7 +86,7 @@ fun MlBrowserDialog(
     var statusHint by remember {
         mutableStateOf(
             if (MlWebViewExtractor.isAuthOrChallengeUrl(initialUrl)) {
-                "Pausado • inicia sesión y toca Escanear"
+                "Pausado · inicia sesión y toca Escanear"
             } else {
                 "Pausa si pide sesión"
             }
@@ -119,7 +115,7 @@ fun MlBrowserDialog(
                 (extracted.challengeDetected || MlWebViewExtractor.isAuthOrChallengeUrl(extracted.url))
             ) {
                 isScanPaused = true
-                statusHint = "Sesión detectada • toca Escanear al ver el repuesto"
+                statusHint = "Sesión detectada · toca Escanear al ver el repuesto"
                 break
             }
 
@@ -163,7 +159,7 @@ fun MlBrowserDialog(
                     .navigationBarsPadding()
             ) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
+                    color = ext.topBarSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -177,6 +173,7 @@ fun MlBrowserDialog(
                                 Text(
                                     text = "Mercado Libre",
                                     style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -203,10 +200,10 @@ fun MlBrowserDialog(
                         }
 
                         Surface(
-                            color = if (isScanPaused) MercadoAmberContainer else MaterialTheme.colorScheme.primaryContainer,
+                            color = if (isScanPaused) ext.warningContainer else MaterialTheme.colorScheme.secondaryContainer,
                             border = BorderStroke(
                                 1.dp,
-                                if (isScanPaused) MercadoAmber.copy(alpha = 0.4f)
+                                if (isScanPaused) ext.warning.copy(alpha = 0.4f)
                                 else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                             ),
                             modifier = Modifier
@@ -224,7 +221,7 @@ fun MlBrowserDialog(
                                 Text(
                                     text = if (isScanPaused) "Pausado" else "Escaneo activo",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (isScanPaused) OnMercadoAmberContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    color = if (isScanPaused) ext.onWarningContainer else MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.weight(1f)
                                 )
                                 TextButton(
@@ -232,7 +229,7 @@ fun MlBrowserDialog(
                                         userControlledPause = true
                                         isScanPaused = !isScanPaused
                                         statusHint = if (isScanPaused) {
-                                            "Pausado • toca Escanear al ver el repuesto"
+                                            "Pausado · toca Escanear al ver el repuesto"
                                         } else {
                                             "Escaneo activo"
                                         }
@@ -289,7 +286,7 @@ fun MlBrowserDialog(
                                         lastPageFinishedAt = System.currentTimeMillis()
                                         if (!userControlledPause && MlWebViewExtractor.isAuthOrChallengeUrl(url)) {
                                             isScanPaused = true
-                                            statusHint = "Sesión detectada • toca Escanear al ver el repuesto"
+                                            statusHint = "Sesión detectada · toca Escanear al ver el repuesto"
                                         }
                                     }
                                 }
@@ -301,7 +298,7 @@ fun MlBrowserDialog(
                 }
 
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
+                    color = ext.topBarSurface,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
@@ -341,7 +338,7 @@ fun MlBrowserDialog(
                                     }
                                 }
                             },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(999.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -371,11 +368,11 @@ fun MlBrowserDialog(
                                     onCaptureBitmapWithAi(bmp)
                                 }
                             },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, StudioGeminiBrush),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, ext.aiAccent.copy(alpha = 0.45f)),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = StudioVioletContainer,
-                                contentColor = OnStudioVioletContainer
+                                containerColor = ext.aiContainer,
+                                contentColor = ext.onAiContainer
                             ),
                             modifier = Modifier
                                 .weight(0.9f)

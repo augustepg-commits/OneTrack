@@ -1,0 +1,1263 @@
+package com.example.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PointOfSale
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PointOfSale
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.model.Product
+import com.example.data.model.ProductPhoto
+import com.example.data.share.ShareListingHelper
+import com.example.ui.theme.InstrumentSansFontFamily
+import com.example.ui.theme.LocalOneStockColors
+import com.example.ui.theme.OneStockMonoMedium
+import com.example.ui.theme.OneStockMonoSmall
+import com.example.ui.theme.OneStockThemeMode
+import com.example.ui.viewmodel.ProfitSummary
+
+@Composable
+fun OneStockTopBar(
+    userEmail: String?,
+    userDisplayName: String?,
+    isLocalMode: Boolean,
+    isCollaboratorMode: Boolean,
+    activeWorkspaceLabel: String,
+    pendingInvitesCount: Int,
+    onOpenMenu: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalOneStockColors.current
+    val initialText = remember(userDisplayName, userEmail, isLocalMode) {
+        if (isLocalMode) {
+            null
+        } else {
+            val candidate = userDisplayName?.trim()?.firstOrNull()
+                ?: userEmail?.trim()?.firstOrNull()
+            candidate?.uppercaseChar()?.toString() ?: "G"
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(ext.topBarSurface)
+            .windowInsetsPadding(WindowInsets.statusBars)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            BadgedBox(
+                badge = {
+                    if (pendingInvitesCount > 0) {
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.tertiary,
+                            contentColor = MaterialTheme.colorScheme.onTertiary
+                        ) {
+                            Text(pendingInvitesCount.toString())
+                        }
+                    }
+                }
+            ) {
+                IconButton(
+                    onClick = onOpenMenu,
+                    modifier = Modifier.testTag("account_menu_button")
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (initialText != null) {
+                                Text(
+                                    text = initialText,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = InstrumentSansFontFamily
+                                    ),
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Person,
+                                    contentDescription = "Abrir menú de cuenta",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isCollaboratorMode) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = ext.successContainer,
+                    border = BorderStroke(0.75.dp, ext.success.copy(alpha = 0.35f))
+                ) {
+                    Text(
+                        text = activeWorkspaceLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.onSuccessContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
+    }
+}
+
+@Composable
+fun OneStockBottomBar(
+    isCatalogSelected: Boolean,
+    isSalesSelected: Boolean,
+    showSalesAction: Boolean,
+    onSelectCatalog: () -> Unit,
+    onAddClick: () -> Unit,
+    onCreateSaleClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalOneStockColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(ext.topBarSurface)
+            .navigationBarsPadding()
+    ) {
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            // Left: Inventario
+            BottomBarNavTab(
+                label = "Inventario",
+                icon = if (isCatalogSelected) Icons.Rounded.Inventory2 else Icons.Outlined.Inventory2,
+                selected = isCatalogSelected,
+                onClick = onSelectCatalog,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_catalog")
+            )
+
+            // Center: Elevated + Agregar button
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onAddClick
+                    )
+                    .testTag("catalog_main_fab")
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    border = BorderStroke(4.dp, ext.topBarSurface),
+                    modifier = Modifier
+                        .offset(y = (-14).dp)
+                        .size(52.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Agregar repuesto",
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Agregar",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    modifier = Modifier.offset(y = (-12).dp)
+                )
+            }
+
+            // Right: Crear venta / Ganancias
+            if (showSalesAction) {
+                BottomBarNavTab(
+                    label = "Crear venta",
+                    icon = if (isSalesSelected) Icons.Rounded.PointOfSale else Icons.Outlined.PointOfSale,
+                    selected = isSalesSelected,
+                    onClick = onCreateSaleClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("nav_sales")
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomBarNavTab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    if (selected) MaterialTheme.colorScheme.secondaryContainer
+                    else Color.Transparent
+                )
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun OneStockMenuDrawerOverlay(
+    visible: Boolean,
+    isLocalMode: Boolean,
+    userEmail: String?,
+    userDisplayName: String?,
+    isCollaboratorMode: Boolean,
+    activeWorkspaceLabel: String,
+    pendingInvitesCount: Int,
+    onDismiss: () -> Unit,
+    onOpenStatsTab: () -> Unit,
+    onOpenQuickSale: () -> Unit,
+    onOpenPortableCatalog: () -> Unit,
+    onOpenCollaborators: () -> Unit,
+    onSwitchToOwnCatalog: () -> Unit,
+    onOpenAddMenu: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onConnectGoogleClick: () -> Unit,
+    onSignOutClick: () -> Unit
+) {
+    val ext = LocalOneStockColors.current
+    val initialText = remember(userDisplayName, userEmail, isLocalMode) {
+        if (isLocalMode) null
+        else (userDisplayName?.trim()?.firstOrNull() ?: userEmail?.trim()?.firstOrNull())
+            ?.uppercaseChar()?.toString() ?: "G"
+    }
+
+    if (visible) {
+        BackHandler(onBack = onDismiss)
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+        )
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+        exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut()
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Surface(
+                color = ext.topBarSurface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .width(296.dp)
+                    .fillMaxHeight()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .navigationBarsPadding()
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OneStockLogoMark(modifier = Modifier.size(24.dp))
+                            OneStockWordmark()
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Cerrar menú",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (isCollaboratorMode) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = ext.successContainer,
+                                border = BorderStroke(1.dp, ext.success.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "Colaborador: $activeWorkspaceLabel",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ext.onSuccessContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onSwitchToOwnCatalog()
+                                        },
+                                        contentPadding = PaddingValues(0.dp)
+                                    ) {
+                                        Text("Volver a mi inventario")
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!isCollaboratorMode) {
+                            DrawerNavItem(
+                                icon = Icons.Outlined.BarChart,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                label = "Estadísticas",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenStatsTab()
+                                },
+                                modifier = Modifier.testTag("menu_stats_item")
+                            )
+
+                            DrawerNavItem(
+                                icon = Icons.Outlined.PointOfSale,
+                                iconTint = ext.success,
+                                label = "Ventas",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenQuickSale()
+                                },
+                                modifier = Modifier.testTag("menu_sales_item")
+                            )
+                        }
+
+                        DrawerNavItem(
+                            icon = Icons.Outlined.Language,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            label = "Mini Web",
+                            onClick = {
+                                onDismiss()
+                                onOpenPortableCatalog()
+                            },
+                            modifier = Modifier.testTag("portable_catalog_menu_item")
+                        )
+
+                        DrawerNavItem(
+                            icon = Icons.Outlined.Group,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            label = if (pendingInvitesCount > 0) "Equipo ($pendingInvitesCount)" else "Equipo",
+                            onClick = {
+                                onDismiss()
+                                onOpenCollaborators()
+                            },
+                            modifier = Modifier.testTag("collaborators_menu_item")
+                        )
+
+                        DrawerNavItem(
+                            icon = Icons.Outlined.AddCircleOutline,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            label = "Agregar",
+                            onClick = {
+                                onDismiss()
+                                onOpenAddMenu()
+                            },
+                            modifier = Modifier.testTag("menu_add_item")
+                        )
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+
+                        DrawerNavItem(
+                            icon = Icons.Outlined.Settings,
+                            iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            label = "Ajustes",
+                            onClick = {
+                                onDismiss()
+                                onOpenSettings()
+                            },
+                            modifier = Modifier.testTag("settings_menu_item")
+                        )
+
+                        if (isLocalMode) {
+                            DrawerNavItem(
+                                icon = Icons.AutoMirrored.Rounded.Login,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                label = "Conectar cuenta Google",
+                                onClick = {
+                                    onDismiss()
+                                    onConnectGoogleClick()
+                                },
+                                modifier = Modifier.testTag("connect_google_menu_item")
+                            )
+                        } else {
+                            DrawerNavItem(
+                                icon = Icons.AutoMirrored.Rounded.Logout,
+                                iconTint = MaterialTheme.colorScheme.error,
+                                label = "Cerrar sesión",
+                                onClick = {
+                                    onDismiss()
+                                    onSignOutClick()
+                                },
+                                modifier = Modifier.testTag("sign_out_menu_item")
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+
+                    // Google email pinned last at the bottom
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ext.surfaceInput,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("drawer_google_email_footer")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (initialText != null) {
+                                        Text(
+                                            text = initialText,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Person,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = if (isLocalMode) "Modo local" else "Cuenta Google",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = if (isLocalMode) "Sin correo conectado" else (userEmail ?: "Cuenta Google"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OneStockSettingsSheet(
+    themeMode: OneStockThemeMode,
+    maskedGeminiKey: String?,
+    onThemeModeChange: (OneStockThemeMode) -> Unit,
+    onOpenGeminiKeySetup: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ext = LocalOneStockColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = ext.topBarSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Ajustes",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Cerrar ajustes"
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ext.surfaceInput,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Palette,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Tema de la app",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(ext.topBarSurface)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        OneStockThemeMode.entries.forEach { mode ->
+                            val selected = themeMode == mode
+                            Surface(
+                                onClick = { onThemeModeChange(mode) },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("theme_mode_${mode.name.lowercase()}")
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                onClick = {
+                    onDismiss()
+                    onOpenGeminiKeySetup()
+                },
+                shape = RoundedCornerShape(14.dp),
+                color = ext.surfaceInput,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("gemini_key_menu_item")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Key,
+                        contentDescription = null,
+                        tint = if (maskedGeminiKey != null) ext.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Clave Gemini",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = maskedGeminiKey ?: "Usando configuración por defecto",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun DrawerNavItem(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = Color.Transparent,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QuickStockAdjustSheet(
+    product: Product,
+    showSellButton: Boolean,
+    onApplyDelta: (Long) -> Unit,
+    onRegisterSale: () -> Unit,
+    onOpenDetail: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ext = LocalOneStockColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var deltaText by remember(product.id) { mutableStateOf("1") }
+    val parsedDelta = deltaText.toLongOrNull() ?: 0L
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = ext.topBarSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    val skuLine = listOfNotNull(
+                        product.sku.takeIf { it.isNotBlank() },
+                        product.warehouseLocation.takeIf { it.isNotBlank() },
+                        product.vehicleCompatibility.takeIf { it.isNotBlank() }
+                    ).joinToString(" · ").ifBlank { "Repuesto" }
+                    Text(
+                        text = skuLine,
+                        style = OneStockMonoSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = product.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(ext.surfaceInput),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cerrar",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = ext.surfaceInput,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Stock actual",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${product.stock} uds",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = InstrumentSansFontFamily,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { deltaText = (parsedDelta - 1L).toString() },
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Remove, contentDescription = "Restar uno")
+                }
+
+                OutlinedTextField(
+                    value = deltaText,
+                    onValueChange = { raw ->
+                        if (raw.isEmpty() || raw == "-" || raw.toLongOrNull() != null) {
+                            deltaText = raw
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = OneStockMonoMedium.copy(textAlign = TextAlign.Center),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = studioOutlinedFieldColors(),
+                    modifier = Modifier.weight(1f)
+                )
+
+                OutlinedButton(
+                    onClick = { deltaText = (parsedDelta + 1L).toString() },
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Sumar uno")
+                }
+            }
+
+            Button(
+                onClick = {
+                    if (parsedDelta != 0L) {
+                        onApplyDelta(parsedDelta)
+                    }
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text(
+                    text = "Aplicar ajuste",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenDetail()
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Ver ficha")
+                }
+                if (showSellButton) {
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            onRegisterSale()
+                        },
+                        enabled = product.stock > 0L,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ext.success,
+                            contentColor = ext.onSuccess
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("card_sell_${product.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PointOfSale,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Vender")
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QuickSalePickerSheet(
+    availableProducts: List<Product>,
+    localPhotosByProduct: Map<String, List<ProductPhoto>>,
+    todaySummary: ProfitSummary,
+    onSelectProductForSale: (Product) -> Unit,
+    onOpenSalesStats: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ext = LocalOneStockColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by remember { mutableStateOf("") }
+
+    val filtered = remember(availableProducts, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) availableProducts
+        else availableProducts.filter {
+            it.title.lowercase().contains(q) ||
+                it.sku.lowercase().contains(q) ||
+                it.warehouseLocation.lowercase().contains(q) ||
+                it.vehicleCompatibility.lowercase().contains(q)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = ext.topBarSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = "Crear venta",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Selecciona el repuesto vendido",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenSalesStats()
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BarChart,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Ganancias",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+
+            Surface(
+                onClick = {
+                    onDismiss()
+                    onOpenSalesStats()
+                },
+                shape = RoundedCornerShape(12.dp),
+                color = ext.successContainer,
+                border = BorderStroke(1.dp, ext.success.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Hoy (${todaySummary.salesCount} ventas)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.onSuccessContainer
+                    )
+                    Text(
+                        text = "+${ShareListingHelper.formatUsd(todaySummary.totalProfitUsd)}",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = InstrumentSansFontFamily,
+                            fontFeatureSettings = "tnum",
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = ext.onSuccessContainer
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Buscar repuesto o SKU...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Buscar") },
+                singleLine = true,
+                shape = RoundedCornerShape(999.dp),
+                colors = studioOutlinedFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (filtered.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No hay repuestos disponibles para vender.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filtered, key = { it.id }) { product ->
+                        val localThumb = localPhotosByProduct[product.id]?.firstOrNull()?.imageBase64
+                        Surface(
+                            onClick = {
+                                onDismiss()
+                                onSelectProductForSale(product)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = ext.cardSurface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ProductThumbnailImage(
+                                    remoteUrl = product.photoUrls.firstOrNull(),
+                                    localBase64 = localThumb,
+                                    contentDescription = product.title,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = product.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${product.stock} uds · ${ShareListingHelper.formatUsd(product.salePriceUsd)}",
+                                        style = OneStockMonoSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.PointOfSale,
+                                    contentDescription = "Registrar venta",
+                                    tint = ext.success
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+}

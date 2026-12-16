@@ -167,6 +167,7 @@ class RepuestoRepository(
             val cleanDescription = draft.description.trim().take(5000)
             val cleanSku = draft.sku.trim().take(60)
             val cleanVehicle = draft.vehicleCompatibility.trim().take(200)
+            val cleanWarehouseLocation = draft.warehouseLocation.trim().takeIf { it.isNotEmpty() }?.take(120)
             require(draft.costUsd in 0.0..1_000_000.0) { "El costo en USD debe ser mayor o igual a 0." }
             require(draft.salePriceUsd in 0.0..1_000_000.0) { "El precio de venta en USD debe ser mayor o igual a 0." }
             require(draft.stock in 0L..1_000_000L) { "El stock debe ser mayor o igual a 0." }
@@ -227,6 +228,7 @@ class RepuestoRepository(
                     "description" to cleanDescription,
                     "sku" to cleanSku,
                     "vehicleCompatibility" to cleanVehicle,
+                    "warehouseLocation" to cleanWarehouseLocation,
                     "costUsd" to draft.costUsd,
                     "salePriceUsd" to draft.salePriceUsd,
                     "stock" to draft.stock,
@@ -263,6 +265,7 @@ class RepuestoRepository(
                 if (isOwner) {
                     updatePayload["collaboratorUids"] = ownerCollaboratorUids.distinct().take(10)
                 }
+                updatePayload["warehouseLocation"] = cleanWarehouseLocation ?: FieldValue.delete()
                 updatePayload["mlUrl"] = cleanMlUrl ?: FieldValue.delete()
                 updatePayload["fbUrl"] = cleanFbUrl ?: FieldValue.delete()
                 updatePayload["mlItemId"] = cleanMlItemId ?: FieldValue.delete()
@@ -316,6 +319,7 @@ class RepuestoRepository(
                 val cleanDescription = draft.description.trim().take(5000)
                 val cleanSku = draft.sku.trim().take(60)
                 val cleanVehicle = draft.vehicleCompatibility.trim().take(200)
+                val cleanWarehouseLocation = draft.warehouseLocation.trim().takeIf { it.isNotEmpty() }?.take(120)
                 require(draft.costUsd in 0.0..1_000_000.0) { "El costo en USD de \"$cleanTitle\" debe ser mayor o igual a 0." }
                 require(draft.salePriceUsd in 0.0..1_000_000.0) { "El precio de venta en USD de \"$cleanTitle\" debe ser mayor o igual a 0." }
                 require(draft.stock in 0L..1_000_000L) { "El stock de \"$cleanTitle\" debe ser mayor o igual a 0." }
@@ -334,6 +338,7 @@ class RepuestoRepository(
                     "description" to cleanDescription,
                     "sku" to cleanSku,
                     "vehicleCompatibility" to cleanVehicle,
+                    "warehouseLocation" to cleanWarehouseLocation,
                     "costUsd" to draft.costUsd,
                     "salePriceUsd" to draft.salePriceUsd,
                     "stock" to draft.stock,

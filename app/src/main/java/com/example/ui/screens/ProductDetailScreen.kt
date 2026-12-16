@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Share
@@ -64,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,12 +87,9 @@ import com.example.data.model.ProductPhoto
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.ProductThumbnailImage
 import com.example.ui.components.StockBadge
-import com.example.ui.theme.GoogleSansFamily
-import com.example.ui.theme.MercadoAmber
-import com.example.ui.theme.MercadoAmberContainer
-import com.example.ui.theme.ProfitEmerald
-import com.example.ui.theme.StudioInputSurface
-import com.example.ui.theme.StudioOnEmerald
+import com.example.ui.theme.InstrumentSansFontFamily
+import com.example.ui.theme.LocalOneStockColors
+import com.example.ui.theme.OneStockMonoMedium
 
 private sealed interface DetailPhotoItem {
     data class Remote(val url: String) : DetailPhotoItem
@@ -115,6 +114,7 @@ fun ProductDetailScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val ext = LocalOneStockColors.current
     val context = LocalContext.current
     var showDeleteDialog by remember { mutableStateOf(false) }
     var includeLinksOnShare by remember { mutableStateOf(false) }
@@ -180,7 +180,7 @@ fun ProductDetailScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = ext.topBarSurface,
                         titleContentColor = MaterialTheme.colorScheme.onSurface,
                         navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
                         actionIconContentColor = MaterialTheme.colorScheme.onSurface
@@ -191,7 +191,7 @@ fun ProductDetailScreen(
         },
         bottomBar = {
             Surface(
-                color = MaterialTheme.colorScheme.surface,
+                color = ext.topBarSurface,
                 shadowElevation = 0.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
@@ -211,11 +211,11 @@ fun ProductDetailScreen(
                             )
                         },
                         enabled = !isSharing,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                            contentColor = MaterialTheme.colorScheme.primary
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         ),
                         modifier = Modifier
                             .weight(1.1f)
@@ -235,10 +235,10 @@ fun ProductDetailScreen(
                         Button(
                             onClick = onRegisterSaleClick,
                             enabled = product.stock > 0L,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(999.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ProfitEmerald,
-                                contentColor = StudioOnEmerald
+                                containerColor = ext.success,
+                                contentColor = ext.onSuccess
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -268,17 +268,16 @@ fun ProductDetailScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Photo Gallery Card
                 Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = ext.cardSurface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(240.dp)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .background(ext.mediaSurface)
                     ) {
                         if (allPhotos.isEmpty()) {
                             ProductThumbnailImage(
@@ -314,19 +313,16 @@ fun ProductDetailScreen(
                                 Surface(
                                     color = Color.Black.copy(alpha = 0.72f),
                                     contentColor = Color.White,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.18f)),
+                                    shape = RoundedCornerShape(999.dp),
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
                                         .padding(12.dp)
                                 ) {
                                     Text(
                                         text = "${pagerState.currentPage + 1} / ${allPhotos.size}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = GoogleSansFamily,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        style = OneStockMonoMedium,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
                             }
@@ -334,7 +330,6 @@ fun ProductDetailScreen(
                     }
                 }
 
-                // Title & Meta
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -350,13 +345,15 @@ fun ProductDetailScreen(
                                     }
                                 },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, MercadoAmber.copy(alpha = 0.55f)),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, ext.warning.copy(alpha = 0.45f)),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = MercadoAmberContainer,
-                                    contentColor = MercadoAmber
+                                    containerColor = ext.warningContainer,
+                                    contentColor = ext.onWarningContainer
                                 ),
-                                modifier = Modifier.height(34.dp)
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(34.dp)
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -374,23 +371,44 @@ fun ProductDetailScreen(
                     val meta = listOfNotNull(
                         product.sku.takeIf { it.isNotBlank() },
                         product.vehicleCompatibility.takeIf { it.isNotBlank() }
-                    ).joinToString("  •  ")
+                    ).joinToString("  ·  ")
                     if (meta.isNotBlank()) {
                         Text(
                             text = meta,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontFamily = GoogleSansFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
+                            style = OneStockMonoMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (product.warehouseLocation.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = ext.surfaceInput,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocationOn,
+                                    contentDescription = "Ubicación en almacén",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = product.warehouseLocation,
+                                    style = OneStockMonoMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
                 }
 
-                // Card 1: Prices & Stock Stepper
                 Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = ext.cardSurface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
@@ -416,7 +434,7 @@ fun ProductDetailScreen(
                             MetricBox(
                                 label = "Ganancia",
                                 value = "+${ShareListingHelper.formatUsd(product.unitProfitUsd)}",
-                                valueColor = if (product.unitProfitUsd >= 0) ProfitEmerald else MaterialTheme.colorScheme.error,
+                                valueColor = if (product.unitProfitUsd >= 0) ext.success else MaterialTheme.colorScheme.error,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -425,7 +443,7 @@ fun ProductDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(StudioInputSurface)
+                                .background(ext.surfaceInput)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -442,7 +460,8 @@ fun ProductDetailScreen(
                                 )
                                 Text(
                                     text = "Stock",
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Row(
@@ -453,10 +472,12 @@ fun ProductDetailScreen(
                                     onClick = { onAdjustStock(-1L) },
                                     enabled = product.stock > 0L,
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    color = ext.cardSurface,
                                     contentColor = MaterialTheme.colorScheme.onSurface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                    modifier = Modifier.size(36.dp)
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(36.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(Icons.Rounded.Remove, contentDescription = "Restar 1", modifier = Modifier.size(18.dp))
@@ -465,9 +486,10 @@ fun ProductDetailScreen(
                                 Text(
                                     text = "${product.stock}",
                                     style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = GoogleSansFamily,
+                                        fontFamily = InstrumentSansFontFamily,
                                         fontFeatureSettings = "tnum"
                                     ),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 6.dp)
                                 )
                                 Surface(
@@ -475,7 +497,9 @@ fun ProductDetailScreen(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(36.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(Icons.Rounded.Add, contentDescription = "Sumar 1", modifier = Modifier.size(18.dp))
@@ -486,10 +510,9 @@ fun ProductDetailScreen(
                     }
                 }
 
-                // Card 2: Share Preview & Photo Picker
                 Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = ext.cardSurface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
@@ -513,7 +536,8 @@ fun ProductDetailScreen(
                                 )
                                 Text(
                                     text = "Compartir",
-                                    style = MaterialTheme.typography.titleMedium
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Row(
@@ -533,18 +557,19 @@ fun ProductDetailScreen(
                                         },
                                         label = { Text("Enlace", style = MaterialTheme.typography.labelSmall) },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                                         ),
-                                        modifier = Modifier.height(32.dp)
+                                        modifier = Modifier.height(34.dp)
                                     )
                                 }
                                 OutlinedButton(
                                     onClick = { onCopyText(includeLinksOnShare) },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(999.dp),
                                     modifier = Modifier
-                                        .height(32.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .height(34.dp)
                                         .testTag("copy_listing_button")
                                 ) {
                                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -558,7 +583,7 @@ fun ProductDetailScreen(
                             Text(
                                 text = "Fotos (${selectedRemoteUrls.size + selectedLocalIds.size})",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = GoogleSansFamily,
+                                    fontFamily = InstrumentSansFontFamily,
                                     fontFeatureSettings = "tnum"
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -604,7 +629,7 @@ fun ProductDetailScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
                                             )
                                             Icon(
                                                 imageVector = Icons.Rounded.CheckCircle,
@@ -623,7 +648,7 @@ fun ProductDetailScreen(
 
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = StudioInputSurface,
+                            color = ext.surfaceInput,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -637,11 +662,10 @@ fun ProductDetailScreen(
                     }
                 }
 
-                // Card 3: Description
                 if (product.description.isNotBlank()) {
                     Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = ext.cardSurface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(
@@ -658,7 +682,11 @@ fun ProductDetailScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
-                                Text("Descripción", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Descripción",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                             }
                             Text(
                                 text = product.description,
@@ -675,7 +703,7 @@ fun ProductDetailScreen(
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = ext.topBarSurface,
             title = { Text("Eliminar repuesto") },
             text = { Text("¿Eliminar \"${product.title}\"?") },
             confirmButton = {
@@ -718,7 +746,8 @@ private fun MetricBox(
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum",
+                fontFamily = InstrumentSansFontFamily,
+                fontFeatureSettings = "tnum",
                 fontWeight = FontWeight.Bold
             ),
             color = valueColor

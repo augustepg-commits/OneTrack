@@ -14,13 +14,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -44,16 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.components.studioOutlinedFieldColors
-import com.example.ui.theme.GoogleSansFamily
-import com.example.ui.theme.ProfitEmerald
-import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.StudioInputSurface
+import com.example.ui.theme.LocalOneStockColors
+import com.example.ui.theme.OneStockMonoSmall
 
 @Composable
 fun SharePortableCatalogDialog(
@@ -62,21 +56,20 @@ fun SharePortableCatalogDialog(
     isBusy: Boolean,
     onShareMiniWeb: (catalogTitle: String) -> Unit,
     onPreviewMiniWeb: (catalogTitle: String) -> Unit,
-    onEnterClientAppMode: (catalogTitle: String, exitPin: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val ext = LocalOneStockColors.current
     var catalogTitle by remember(defaultCatalogTitle) {
         mutableStateOf(defaultCatalogTitle.ifBlank { "Catálogo de Repuestos" })
     }
-    var optionalPin by remember { mutableStateOf("") }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(20.dp),
+            color = ext.topBarSurface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
                 .padding(16.dp)
@@ -107,15 +100,13 @@ fun SharePortableCatalogDialog(
                         )
                         Column {
                             Text(
-                                text = "Mini Web y Cliente",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                text = "Mini Web",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "$availableCount disponibles",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = GoogleSansFamily,
-                                    fontFeatureSettings = "tnum"
-                                ),
+                                style = OneStockMonoSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -127,8 +118,8 @@ fun SharePortableCatalogDialog(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = ProfitEmeraldContainer,
-                    border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.35f)),
+                    color = ext.successContainer,
+                    border = BorderStroke(1.dp, ext.success.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -139,13 +130,13 @@ fun SharePortableCatalogDialog(
                         Icon(
                             imageVector = Icons.Rounded.VerifiedUser,
                             contentDescription = null,
-                            tint = ProfitEmerald,
+                            tint = ext.success,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = "Solo muestra foto, título y precio USD",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = ext.onSuccessContainer
                         )
                     }
                 }
@@ -155,16 +146,16 @@ fun SharePortableCatalogDialog(
                     onValueChange = { catalogTitle = it.take(60) },
                     label = { Text("Título del catálogo") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     colors = studioOutlinedFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("portable_catalog_title_input")
                 )
 
-                // Card 1: Mini Web HTML
                 Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = StudioInputSurface),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = ext.surfaceInput),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
@@ -183,7 +174,8 @@ fun SharePortableCatalogDialog(
                             )
                             Text(
                                 text = "Mini Web (HTML)",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Row(
@@ -194,14 +186,14 @@ fun SharePortableCatalogDialog(
                                 onClick = { onShareMiniWeb(catalogTitle.trim().ifBlank { "Catálogo de Repuestos" }) },
                                 enabled = !isBusy && availableCount > 0,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(999.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
                                 ),
                                 modifier = Modifier
                                     .weight(1.2f)
-                                    .height(44.dp)
+                                    .height(48.dp)
                                     .testTag("share_mini_web_button")
                             ) {
                                 if (isBusy) {
@@ -220,91 +212,17 @@ fun SharePortableCatalogDialog(
                                 onClick = { onPreviewMiniWeb(catalogTitle.trim().ifBlank { "Catálogo de Repuestos" }) },
                                 enabled = !isBusy && availableCount > 0,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .weight(0.9f)
-                                    .height(44.dp)
+                                    .height(48.dp)
                                     .testTag("preview_mini_web_button")
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Abrir", maxLines = 1)
                             }
-                        }
-                    }
-                }
-
-                // Card 2: Local Client App Mode
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = StudioInputSurface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PhoneAndroid,
-                                contentDescription = null,
-                                tint = ProfitEmerald,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Modo cliente en teléfono",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                        OutlinedTextField(
-                            value = optionalPin,
-                            onValueChange = { input ->
-                                optionalPin = input.filter { it.isDigit() }.take(6)
-                            },
-                            label = { Text("PIN salida (opcional)") },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = GoogleSansFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            colors = studioOutlinedFieldColors(),
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("client_mode_pin_input")
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                val pin = optionalPin.trim().takeIf { it.isNotEmpty() }
-                                onEnterClientAppMode(
-                                    catalogTitle.trim().ifBlank { "Catálogo de Repuestos" },
-                                    pin
-                                )
-                            },
-                            enabled = availableCount > 0,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.2.dp, ProfitEmerald.copy(alpha = 0.65f)),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = ProfitEmeraldContainer.copy(alpha = 0.5f),
-                                contentColor = ProfitEmerald
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .testTag("enter_client_mode_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PhoneAndroid,
-                                contentDescription = null,
-                                tint = ProfitEmerald
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Activar", color = ProfitEmerald)
                         }
                     }
                 }

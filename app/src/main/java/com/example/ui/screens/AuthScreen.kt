@@ -69,16 +69,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.MercadoAmber
-import com.example.ui.theme.ProfitEmerald
-import com.example.ui.theme.StudioBorderStrong
-import com.example.ui.theme.StudioCanvas
-import com.example.ui.theme.StudioGeminiBrush
-import com.example.ui.theme.StudioIslandElevated
-import com.example.ui.theme.StudioLogoSurface
-import com.example.ui.theme.StudioViolet
-import com.example.ui.theme.StudioVioletContainer
+import com.example.ui.components.OneStockLogoMark
+import com.example.ui.components.OneStockWordmark
+import com.example.ui.theme.LocalOneStockColors
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -87,6 +80,7 @@ fun AuthScreen(
     onAuthSuccess: () -> Unit,
     onContinueWithoutAccount: () -> Unit
 ) {
+    val ext = LocalOneStockColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -134,8 +128,8 @@ fun AuthScreen(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFF1A2540).copy(alpha = 0.55f),
-                            StudioCanvas
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (ext.isDark) 0.18f else 0.08f),
+                            MaterialTheme.colorScheme.background
                         ),
                         radius = 1200f
                     )
@@ -154,25 +148,22 @@ fun AuthScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = StudioLogoSurface,
-                    border = BorderStroke(1.dp, StudioBorderStrong),
-                    modifier = Modifier.size(68.dp)
+                    shape = RoundedCornerShape(20.dp),
+                    color = ext.cardSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.size(88.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_sheet_logo_1797351368915),
-                        contentDescription = "Logo de RepuestoTrack",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        OneStockLogoMark(modifier = Modifier.size(56.dp))
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = StudioVioletContainer,
-                    border = BorderStroke(1.dp, StudioGeminiBrush)
+                    color = ext.aiContainer,
+                    border = BorderStroke(1.dp, ext.aiAccent.copy(alpha = 0.35f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -182,25 +173,20 @@ fun AuthScreen(
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = StudioViolet,
+                            tint = ext.aiAccent,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "Workspace • Repuestos USD + IA",
+                            text = "Workspace · Repuestos USD + IA",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = ext.onAiContainer
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = "RepuestoTrack",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    textAlign = TextAlign.Center
-                )
+                OneStockWordmark()
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Tu consola de repuestos en la nube: importa desde Mercado Libre, escanea etiquetas con Gemini y calcula tus ganancias diarias en USD.",
@@ -213,34 +199,21 @@ fun AuthScreen(
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = ext.cardSurface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             Image(
-                                painter = painterResource(id = R.drawable.img_studio_hero_1797340681885),
-                                contentDescription = "Ilustración de catálogo de repuestos y ganancias USD",
+                                painter = painterResource(id = R.drawable.img_onestock_banner),
+                                contentDescription = "Banner técnico de OneStock",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(180.dp)
-                                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(180.dp)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.Transparent,
-                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                                            )
-                                        )
-                                    )
+                                    .height(172.dp)
+                                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                             )
                         }
 
@@ -250,19 +223,19 @@ fun AuthScreen(
                         ) {
                             FeatureBulletRow(
                                 icon = Icons.Rounded.Link,
-                                iconTint = MercadoAmber,
+                                iconTint = ext.warning,
                                 title = "Importa desde Mercado Libre",
                                 subtitle = "Pega la URL de MLV y trae fotos, título, precio y descripción al instante."
                             )
                             FeatureBulletRow(
                                 icon = Icons.Rounded.Share,
-                                iconTint = CobaltPrimary,
+                                iconTint = MaterialTheme.colorScheme.primary,
                                 title = "Mini Web y fichas a clientes",
                                 subtitle = "Comparte fotos o catálogos portátiles solo con artículos disponibles."
                             )
                             FeatureBulletRow(
                                 icon = Icons.Rounded.AutoGraph,
-                                iconTint = ProfitEmerald,
+                                iconTint = ext.success,
                                 title = "Ganancias diarias automatizadas",
                                 subtitle = "Controla tu costo, stock, equipo de trabajo y utilidad neta en USD."
                             )
@@ -320,7 +293,7 @@ fun AuthScreen(
                         .fillMaxWidth()
                         .height(54.dp)
                         .testTag("google_sign_in_button"),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -360,10 +333,10 @@ fun AuthScreen(
                         .fillMaxWidth()
                         .height(50.dp)
                         .testTag("continue_without_account_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = StudioIslandElevated.copy(alpha = 0.6f),
+                        containerColor = ext.cardSurface,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
                 ) {
@@ -393,7 +366,7 @@ fun AuthScreen(
     if (showErrorDialog && errorMessage != null) {
         AlertDialog(
             onDismissRequest = { showErrorDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = ext.topBarSurface,
             title = { Text("Error al iniciar con Google") },
             text = { Text(errorMessage!!) },
             confirmButton = {

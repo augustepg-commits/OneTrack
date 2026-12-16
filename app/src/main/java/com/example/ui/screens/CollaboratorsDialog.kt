@@ -60,12 +60,9 @@ import com.example.data.model.CollaboratorMember
 import com.example.data.model.JoinedWorkspace
 import com.example.data.model.WorkspaceInvite
 import com.example.ui.components.studioOutlinedFieldColors
-import com.example.ui.theme.GoogleSansFamily
-import com.example.ui.theme.OnProfitEmeraldContainer
-import com.example.ui.theme.ProfitEmerald
-import com.example.ui.theme.ProfitEmeraldContainer
-import com.example.ui.theme.StudioInputSurface
-import com.example.ui.theme.StudioOnEmerald
+import com.example.ui.theme.InstrumentSansFontFamily
+import com.example.ui.theme.LocalOneStockColors
+import com.example.ui.theme.OneStockMonoSmall
 import com.example.ui.viewmodel.WorkspaceSelection
 
 @Composable
@@ -89,6 +86,7 @@ fun CollaboratorsDialog(
     onSyncInventory: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val ext = LocalOneStockColors.current
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(if (pendingInvitesForMe.isNotEmpty()) 1 else 0) }
     var collabEmailInput by remember { mutableStateOf("") }
@@ -99,8 +97,8 @@ fun CollaboratorsDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(20.dp),
+            color = ext.topBarSurface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
                 .padding(16.dp)
@@ -129,7 +127,8 @@ fun CollaboratorsDialog(
                         Column {
                             Text(
                                 text = "Equipo",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "Carga y edición compartida",
@@ -167,7 +166,7 @@ fun CollaboratorsDialog(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(999.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -180,7 +179,7 @@ fun CollaboratorsDialog(
                 } else {
                     TabRow(
                         selectedTabIndex = selectedTab,
-                        containerColor = StudioInputSurface,
+                        containerColor = ext.surfaceInput,
                         contentColor = MaterialTheme.colorScheme.primary
                     ) {
                         Tab(
@@ -210,11 +209,11 @@ fun CollaboratorsDialog(
                         val isOwner = activeWorkspace.ownerUid == signedInUserId
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (isOwner) MaterialTheme.colorScheme.primaryContainer else ProfitEmeraldContainer,
+                            color = if (isOwner) MaterialTheme.colorScheme.secondaryContainer else ext.successContainer,
                             border = BorderStroke(
                                 1.dp,
-                                if (isOwner) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                                else ProfitEmerald.copy(alpha = 0.4f)
+                                if (isOwner) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                else ext.success.copy(alpha = 0.35f)
                             ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -231,7 +230,7 @@ fun CollaboratorsDialog(
                                             "En: ${activeWorkspace.ownerLabel}"
                                         },
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isOwner) MaterialTheme.colorScheme.onPrimaryContainer else OnProfitEmeraldContainer
+                                        color = if (isOwner) MaterialTheme.colorScheme.onSecondaryContainer else ext.onSuccessContainer
                                     )
                                     Text(
                                         text = if (isOwner) {
@@ -240,7 +239,11 @@ fun CollaboratorsDialog(
                                             "Carga y edición habilitadas"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isOwner) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                        } else {
+                                            ext.onSuccessContainer.copy(alpha = 0.8f)
+                                        }
                                     )
                                 }
                                 if (!isOwner) {
@@ -258,7 +261,8 @@ fun CollaboratorsDialog(
                         if (selectedTab == 0) {
                             Text(
                                 text = "Invitar colaborador",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
 
                             OutlinedTextField(
@@ -267,6 +271,7 @@ fun CollaboratorsDialog(
                                 label = { Text("Correo Google") },
                                 placeholder = { Text("ejemplo@gmail.com") },
                                 singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
                                 colors = studioOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -282,7 +287,7 @@ fun CollaboratorsDialog(
                                     }
                                 },
                                 enabled = !isBusy && collabEmailInput.isNotBlank(),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(999.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -308,9 +313,9 @@ fun CollaboratorsDialog(
                             val createdInvite = latestInvite
                             if (createdInvite != null) {
                                 Card(
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = CardDefaults.cardColors(containerColor = ProfitEmeraldContainer),
-                                    border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.45f))
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = ext.successContainer),
+                                    border = BorderStroke(1.dp, ext.success.copy(alpha = 0.4f))
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(14.dp),
@@ -319,21 +324,23 @@ fun CollaboratorsDialog(
                                         Text(
                                             text = "Invitación lista para ${createdInvite.collaboratorEmail}",
                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                            color = ProfitEmerald
+                                            color = ext.onSuccessContainer
                                         )
                                         Text(
                                             text = "Código: ${createdInvite.code}",
                                             style = MaterialTheme.typography.titleMedium.copy(
-                                                fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum",
+                                                fontFamily = InstrumentSansFontFamily,
+                                                fontFeatureSettings = "tnum",
                                                 fontWeight = FontWeight.Bold
-                                            )
+                                            ),
+                                            color = ext.onSuccessContainer
                                         )
                                         OutlinedButton(
                                             onClick = {
                                                 val msg = buildString {
-                                                    append("Te comparto acceso de colaborador en RepuestoTrack para cargar y editar repuestos.\n\n")
-                                                    append("1. Abre RepuestoTrack e inicia sesión con tu correo Google (${createdInvite.collaboratorEmail}).\n")
-                                                    append("2. En el menú de tu cuenta entra a 'Equipo y Colaboradores'.\n")
+                                                    append("Te comparto acceso de colaborador en OneStock para cargar y editar repuestos.\n\n")
+                                                    append("1. Abre OneStock e inicia sesión con tu correo Google (${createdInvite.collaboratorEmail}).\n")
+                                                    append("2. En el menú lateral entra a 'Equipo y colaboradores'.\n")
                                                     append("3. Acepta la invitación o ingresa el código: ${createdInvite.code}")
                                                 }
                                                 val intent = Intent(Intent.ACTION_SEND).apply {
@@ -345,8 +352,8 @@ fun CollaboratorsDialog(
                                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                 )
                                             },
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.5f)),
+                                            shape = RoundedCornerShape(999.dp),
+                                            border = BorderStroke(1.dp, ext.success.copy(alpha = 0.5f)),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -360,12 +367,13 @@ fun CollaboratorsDialog(
                             if (sentInvites.isNotEmpty()) {
                                 Text(
                                     text = "Invitaciones pendientes (${sentInvites.size})",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 sentInvites.forEach { invite ->
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = StudioInputSurface,
+                                        color = ext.surfaceInput,
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -378,12 +386,13 @@ fun CollaboratorsDialog(
                                                 Text(
                                                     text = invite.collaboratorEmail,
                                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
                                                     text = "Código: ${invite.code}",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum"),
+                                                    style = OneStockMonoSmall,
                                                     color = MaterialTheme.colorScheme.primary
                                                 )
                                             }
@@ -408,7 +417,8 @@ fun CollaboratorsDialog(
                             ) {
                                 Text(
                                     text = "Colaboradores activos (${myCollaborators.size})",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 if (myCollaborators.isNotEmpty()) {
                                     TextButton(onClick = onSyncInventory, enabled = !isBusy) {
@@ -429,7 +439,7 @@ fun CollaboratorsDialog(
                                 myCollaborators.forEach { member ->
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = StudioInputSurface,
+                                        color = ext.surfaceInput,
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -441,10 +451,11 @@ fun CollaboratorsDialog(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = member.collaboratorName,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.onSurface
                                                 )
                                                 Text(
-                                                    text = "${member.collaboratorEmail} • Puede cargar y editar",
+                                                    text = "${member.collaboratorEmail} · Puede cargar y editar",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
@@ -465,13 +476,14 @@ fun CollaboratorsDialog(
                             if (pendingInvitesForMe.isNotEmpty()) {
                                 Text(
                                     text = "Invitaciones recibidas",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 pendingInvitesForMe.forEach { invite ->
                                     Card(
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = CardDefaults.cardColors(containerColor = ProfitEmeraldContainer),
-                                        border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.4f))
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = CardDefaults.cardColors(containerColor = ext.successContainer),
+                                        border = BorderStroke(1.dp, ext.success.copy(alpha = 0.4f))
                                     ) {
                                         Row(
                                             modifier = Modifier
@@ -483,22 +495,23 @@ fun CollaboratorsDialog(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = invite.ownerName,
-                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = ext.onSuccessContainer
                                                 )
                                                 Text(
-                                                    text = "${invite.ownerEmail} • Código ${invite.code}",
+                                                    text = "${invite.ownerEmail} · Código ${invite.code}",
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = ext.onSuccessContainer.copy(alpha = 0.8f)
                                                 )
                                             }
                                             Button(
                                                 onClick = { onAcceptInvite(invite.code) },
                                                 enabled = !isBusy,
                                                 colors = ButtonDefaults.buttonColors(
-                                                    containerColor = ProfitEmerald,
-                                                    contentColor = StudioOnEmerald
+                                                    containerColor = ext.success,
+                                                    contentColor = ext.onSuccess
                                                 ),
-                                                shape = RoundedCornerShape(10.dp)
+                                                shape = RoundedCornerShape(999.dp)
                                             ) {
                                                 Text("Unirme")
                                             }
@@ -509,7 +522,8 @@ fun CollaboratorsDialog(
 
                             Text(
                                 text = "Ingresar código de invitación",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -521,7 +535,11 @@ fun CollaboratorsDialog(
                                     onValueChange = { inviteCodeInput = it.uppercase() },
                                     label = { Text("Código (ej. RT-A7K9M2)") },
                                     singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = GoogleSansFamily, fontFeatureSettings = "tnum"),
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        fontFamily = InstrumentSansFontFamily,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
                                     colors = studioOutlinedFieldColors(),
                                     modifier = Modifier
                                         .weight(1f)
@@ -536,7 +554,7 @@ fun CollaboratorsDialog(
                                         }
                                     },
                                     enabled = !isBusy && inviteCodeInput.isNotBlank(),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(999.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.primary,
                                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -551,7 +569,8 @@ fun CollaboratorsDialog(
 
                             Text(
                                 text = "Cambiar catálogo activo",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
 
                             WorkspaceOptionCard(
@@ -567,7 +586,7 @@ fun CollaboratorsDialog(
                             joinedWorkspaces.forEach { ws ->
                                 WorkspaceOptionCard(
                                     title = ws.ownerName,
-                                    subtitle = "Colaborador • ${ws.ownerEmail}",
+                                    subtitle = "Colaborador · ${ws.ownerEmail}",
                                     isSelected = activeWorkspace.ownerUid == ws.ownerUid,
                                     onSelect = {
                                         onSwitchWorkspace(ws.ownerUid, ws.ownerName, ws.ownerEmail)
@@ -592,10 +611,11 @@ private fun WorkspaceOptionCard(
     onSelect: () -> Unit,
     onLeave: (() -> Unit)? = null
 ) {
+    val ext = LocalOneStockColors.current
     Surface(
         onClick = onSelect,
         shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else StudioInputSurface,
+        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else ext.surfaceInput,
         border = BorderStroke(
             1.2.dp,
             if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
@@ -611,12 +631,16 @@ private fun WorkspaceOptionCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
