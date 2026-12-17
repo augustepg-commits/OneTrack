@@ -110,7 +110,8 @@ fun ProductDetailScreen(
     onDeleteConfirm: () -> Unit,
     onRegisterSaleClick: () -> Unit,
     onShareToClient: (selectedRemoteUrls: List<String>, selectedLocalIds: List<String>, includeLinks: Boolean) -> Unit,
-    onCopyText: (includeLinks: Boolean) -> Unit
+    onCopyText: (includeLinks: Boolean) -> Unit,
+    snackbarHost: @Composable () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -139,6 +140,7 @@ fun ProductDetailScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = snackbarHost,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             Column {
@@ -433,7 +435,7 @@ fun ProductDetailScreen(
                             )
                             MetricBox(
                                 label = "Ganancia",
-                                value = "+${ShareListingHelper.formatUsd(product.unitProfitUsd)}",
+                                value = ShareListingHelper.formatSignedUsd(product.unitProfitUsd),
                                 valueColor = if (product.unitProfitUsd >= 0) ext.success else MaterialTheme.colorScheme.error,
                                 modifier = Modifier.weight(1f)
                             )
@@ -560,7 +562,9 @@ fun ProductDetailScreen(
                                             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                                         ),
-                                        modifier = Modifier.height(34.dp)
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .height(34.dp)
                                     )
                                 }
                                 OutlinedButton(

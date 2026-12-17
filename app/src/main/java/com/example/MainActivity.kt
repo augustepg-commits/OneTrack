@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Inventory2
@@ -78,6 +79,7 @@ import com.example.data.local.RepuestoDatabase
 import com.example.data.model.ImportedMlProduct
 import com.example.data.model.Product
 import com.example.data.model.UiState
+import com.example.data.share.BusinessDocumentType
 import com.example.ui.components.OneStockBottomBar
 import com.example.ui.components.OneStockMenuDrawerOverlay
 import com.example.ui.components.OneStockSettingsSheet
@@ -88,6 +90,7 @@ import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BatchPublicationsDialog
 import com.example.ui.screens.CatalogScreen
 import com.example.ui.screens.CollaboratorsDialog
+import com.example.ui.screens.DocumentCreatorDialog
 import com.example.ui.screens.GeminiAccountKeyDialog
 import com.example.ui.screens.ImportMlSheet
 import com.example.ui.screens.ProductDetailScreen
@@ -413,6 +416,7 @@ private fun AuthenticatedRepuestoApp(
     var showCollaboratorsDialog by remember { mutableStateOf(false) }
     var showPortableCatalogDialog by remember { mutableStateOf(false) }
     var showBatchDialog by rememberSaveable { mutableStateOf(false) }
+    var activeDocumentType by remember { mutableStateOf<BusinessDocumentType?>(null) }
 
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var prefilledFromMl by remember { mutableStateOf<ImportedMlProduct?>(null) }
@@ -437,6 +441,9 @@ private fun AuthenticatedRepuestoApp(
     LaunchedEffect(workspaceOwnerId) {
         selectedProductId = null
         currentTab = MainTab.CATALOG
+        sellingItems = emptyList()
+        showQuickSalePicker = false
+        activeDocumentType = null
     }
 
     val selectedProduct = remember(productsState, selectedProductId) {
@@ -450,8 +457,11 @@ private fun AuthenticatedRepuestoApp(
         }
     }
 
-    val availableProducts = remember(productsState) {
-        (productsState as? UiState.Success)?.data?.filter { it.stock > 0L }.orEmpty()
+    val allProducts = remember(productsState) {
+        (productsState as? UiState.Success)?.data.orEmpty()
+    }
+    val availableProducts = remember(allProducts) {
+        allProducts.filter { it.stock > 0L }
     }
 
     if (selectedProduct != null) {
@@ -490,7 +500,8 @@ private fun AuthenticatedRepuestoApp(
             },
             onCopyText = { includeLinks ->
                 inventoryViewModel.copyListingText(context, selectedProduct, includeLinks)
-            }
+            },
+            snackbarHost = { SnackbarHost(snackbarHostState) }
         )
     } else {
         if (currentTab == MainTab.SALES) {
@@ -586,6 +597,30 @@ private fun AuthenticatedRepuestoApp(
                                     modifier = Modifier.testTag("rail_${tab.name.lowercase()}")
                                 )
                             }
+                            if (!isCollaboratorMode) {
+                                NavigationRailItem(
+                                    selected = false,
+                                    onClick = {
+                                        quickSaleStartMulti = false
+                                        showQuickSalePicker = true
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.PointOfSale,
+                                            contentDescription = "Crear venta"
+                                        )
+                                    },
+                                    label = { Text("Vender") },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer
+                                    ),
+                                    modifier = Modifier.testTag("rail_create_sale")
+                                )
+                            }
                         }
                         VerticalDivider(
                             thickness = 1.dp,
@@ -668,6 +703,8 @@ private fun AuthenticatedRepuestoApp(
                 onOpenCollaborators = { showCollaboratorsDialog = true },
                 onSwitchToOwnCatalog = { collaboratorsViewModel?.switchToOwnWorkspace() },
                 onOpenAddMenu = { showAddMenuSheet = true },
+                onCreateQuotation = { activeDocumentType = BusinessDocumentType.QUOTATION },
+                onCreateDeliveryNote = { activeDocumentType = BusinessDocumentType.DELIVERY_NOTE },
                 onOpenSettings = { showSettingsSheet = true },
                 onConnectGoogleClick = onConnectGoogle,
                 onSignOutClick = {
@@ -695,6 +732,16 @@ private fun AuthenticatedRepuestoApp(
             onImportMl = openImportMlAction,
             onAddManual = openManualAction,
             onDismiss = { showAddMenuSheet = false }
+        )
+    }
+
+    val currentDocumentType = activeDocumentType
+    if (currentDocumentType != null) {
+        DocumentCreatorDialog(
+            documentType = currentDocumentType,
+            allProducts = allProducts,
+            localPhotosByProduct = localPhotosByProduct,
+            onDismiss = { activeDocumentType = null }
         )
     }
 

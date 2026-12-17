@@ -129,6 +129,7 @@ data class SaleRecord(
     val channel: String = SaleChannel.ML.code,
     val dayKey: String = "",
     val customerNote: String? = null,
+    val isPendingShipment: Boolean = false,
     @ServerTimestamp val soldAt: Timestamp? = null
 ) {
     @get:Exclude

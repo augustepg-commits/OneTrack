@@ -1,9 +1,8 @@
 package com.example.ui.screens
 
-import android.content.ClipboardManager
-import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.importer.MercadoLibreImporter
 import com.example.data.model.ImportedMlProduct
+import com.example.data.share.ShareListingHelper
 import com.example.ui.components.studioOutlinedFieldColors
 import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
@@ -180,7 +180,11 @@ fun ImportMlSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    onClick = { if (!isLoading) showUrlInputPanel = true },
+                    onClick = {
+                        if (!isLoading) {
+                            showUrlInputPanel = !showUrlInputPanel
+                        }
+                    },
                     shape = RoundedCornerShape(16.dp),
                     color = if (showUrlInputPanel) ext.warningContainer else ext.surfaceInput,
                     contentColor = if (showUrlInputPanel) ext.onWarningContainer else MaterialTheme.colorScheme.onSurface,
@@ -229,16 +233,24 @@ fun ImportMlSheet(
                 Surface(
                     onClick = {
                         if (!isLoading) {
-                            filePickerLauncher.launch(
-                                arrayOf(
-                                    "application/json",
-                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                    "text/csv",
-                                    "text/comma-separated-values",
-                                    "text/plain",
-                                    "*/*"
+                            runCatching {
+                                filePickerLauncher.launch(
+                                    arrayOf(
+                                        "application/json",
+                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                        "text/csv",
+                                        "text/comma-separated-values",
+                                        "text/plain",
+                                        "*/*"
+                                    )
                                 )
-                            )
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    "No se encontró un selector de archivos en este dispositivo.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     },
                     shape = RoundedCornerShape(16.dp),
@@ -299,13 +311,12 @@ fun ImportMlSheet(
                             trailingIcon = {
                                 IconButton(
                                     onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
-                                        if (!clipText.isNullOrBlank()) {
+                                        val clipText = ShareListingHelper.readClipboardText(context)
+                                        if (clipText != null) {
                                             urlInput = if (urlInput.isBlank()) {
-                                                clipText.trim()
+                                                clipText
                                             } else {
-                                                "${urlInput.trimEnd()}\n${clipText.trim()}"
+                                                "${urlInput.trimEnd()}\n$clipText"
                                             }
                                         }
                                     },
@@ -462,9 +473,17 @@ fun ImportMlSheet(
                             }
                             Button(
                                 onClick = {
-                                    screenshotLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
+                                    runCatching {
+                                        screenshotLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }.onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            "No se pudo abrir la galería de fotos.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 },
                                 enabled = !isLoading,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),

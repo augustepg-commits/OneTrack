@@ -1,8 +1,7 @@
 package com.example.ui.screens
 
-import android.content.ClipboardManager
-import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -94,6 +93,7 @@ import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.viewmodel.PhotoStudioState
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private sealed interface StudioTarget {
     val previewModel: Any
@@ -427,9 +427,18 @@ fun ProductFormSheet(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                val uri = ShareListingHelper.createCameraCaptureUri(context)
-                                pendingCameraUri = uri
-                                cameraLauncher.launch(uri)
+                                runCatching {
+                                    val uri = ShareListingHelper.createCameraCaptureUri(context)
+                                    pendingCameraUri = uri
+                                    cameraLauncher.launch(uri)
+                                }.onFailure {
+                                    pendingCameraUri = null
+                                    Toast.makeText(
+                                        context,
+                                        "No se pudo abrir la cámara en este dispositivo.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             },
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -451,9 +460,17 @@ fun ProductFormSheet(
                         }
                         OutlinedButton(
                             onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
+                                runCatching {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }.onFailure {
+                                    Toast.makeText(
+                                        context,
+                                        "No se pudo abrir la galería de fotos.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             },
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -740,7 +757,7 @@ fun ProductFormSheet(
                                             color = if (liveProfit >= 0) ext.onSuccessContainer else MaterialTheme.colorScheme.onErrorContainer
                                         )
                                         Text(
-                                            text = "${if (liveProfit >= 0) "+" else ""}${ShareListingHelper.formatUsd(liveProfit)} (${String.format("%.0f", liveMargin)}%)",
+                                            text = "${ShareListingHelper.formatSignedUsd(liveProfit)} (${String.format(Locale.US, "%.0f", liveMargin)}%)",
                                             style = MaterialTheme.typography.titleSmall.copy(
                                                 fontFamily = InstrumentSansFontFamily,
                                                 fontFeatureSettings = "tnum",
@@ -841,10 +858,10 @@ fun ProductFormSheet(
                         salePriceUsd = sale,
                         stock = stockText.toLongOrNull() ?: 0L,
                         lowStockThreshold = lowStockText.toLongOrNull() ?: 2L,
-                        channels = emptyList(),
+                        channels = editingProduct?.channels ?: emptyList(),
                         photoUrls = remotePhotoUrls.toList(),
                         mlUrl = mlUrl.trim().takeIf { it.isNotEmpty() },
-                        fbUrl = null,
+                        fbUrl = editingProduct?.fbUrl,
                         mlItemId = editingProduct?.mlItemId ?: prefilledFromMl?.mlItemId
                     )
                     onSave(
@@ -854,7 +871,7 @@ fun ProductFormSheet(
                         removedLocalPhotoIds.toList()
                     )
                 },
-                enabled = !isSaving,
+                enabled = !isSaving && !isAutoEnhancing,
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -865,14 +882,14 @@ fun ProductFormSheet(
                     .height(52.dp)
                     .testTag("save_product_button")
             ) {
-                if (isSaving) {
+                if (isSaving || isAutoEnhancing) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         color = MaterialTheme.colorScheme.onPrimary,
                         strokeWidth = 2.dp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Guardando...")
+                    Text(if (isSaving) "Guardando..." else "Mejorando fotos...")
                 } else {
                     Icon(Icons.Rounded.Save, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
@@ -910,13 +927,12 @@ fun ProductFormSheet(
                         trailingIcon = {
                             IconButton(
                                 onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
-                                    if (!clipText.isNullOrBlank()) {
+                                    val clipText = ShareListingHelper.readClipboardText(context)
+                                    if (clipText != null) {
                                         photoUrlInput = if (photoUrlInput.isBlank()) {
-                                            clipText.trim()
+                                            clipText
                                         } else {
-                                            "${photoUrlInput.trimEnd()}\n${clipText.trim()}"
+                                            "${photoUrlInput.trimEnd()}\n$clipText"
                                         }
                                     }
                                 },

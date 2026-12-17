@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -49,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,7 +113,7 @@ fun RegisterSaleSheet(
     val ext = LocalOneStockColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var lines by remember(initialItems.map { it.first.id to it.second }) {
+    var lines by remember {
         mutableStateOf(
             initialItems.map { (product, qty) ->
                 SaleEditableLine(
@@ -125,6 +127,25 @@ fun RegisterSaleSheet(
                 )
             }
         )
+    }
+
+    LaunchedEffect(availableProducts) {
+        if (availableProducts.isEmpty()) return@LaunchedEffect
+        val freshById = availableProducts.associateBy { it.id }
+        var changed = false
+        val updated = lines.map { line ->
+            val fresh = freshById[line.product.id]
+            if (fresh != null && fresh != line.product) {
+                changed = true
+                val maxQty = fresh.stock.toInt().coerceAtLeast(1)
+                line.copy(product = fresh, quantity = line.quantity.coerceIn(1, maxQty))
+            } else {
+                line
+            }
+        }
+        if (changed) {
+            lines = updated
+        }
     }
 
     var selectedChannel by remember { mutableStateOf(SaleChannel.DIRECT) }
@@ -173,9 +194,9 @@ fun RegisterSaleSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Registrar venta",
                         style = MaterialTheme.typography.titleLarge,
@@ -534,14 +555,20 @@ fun RegisterSaleSheet(
                                 context = context,
                                 rawPhone = customerPhone,
                                 receiptText = receipt
-                            )
+                            ).onFailure {
+                                Toast.makeText(
+                                    context,
+                                    "No se encontró una app para enviar el recibo.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         },
                         shape = RoundedCornerShape(12.dp),
                         color = BrandWhatsAppGreen,
                         contentColor = Color.White,
                         modifier = Modifier
-                            .height(54.dp)
                             .minimumInteractiveComponentSize()
+                            .height(54.dp)
                             .testTag("send_whatsapp_receipt_button")
                     ) {
                         Row(
@@ -616,7 +643,7 @@ fun RegisterSaleSheet(
                                 color = ext.onSuccessContainer
                             )
                             Text(
-                                text = "${if (grandTotalProfit >= 0) "+" else ""}${ShareListingHelper.formatUsd(grandTotalProfit)}",
+                                text = ShareListingHelper.formatSignedUsd(grandTotalProfit),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = InstrumentSansFontFamily,
                                     fontFeatureSettings = "tnum",
@@ -686,7 +713,7 @@ fun RegisterSaleSheet(
                     Icon(Icons.Rounded.PointOfSale, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     val prefix = if (lines.size > 1) "Confirmar ${lines.size} art." else "Confirmar"
-                    Text("$prefix (+${ShareListingHelper.formatUsd(grandTotalProfit)})")
+                    Text("$prefix (${ShareListingHelper.formatSignedUsd(grandTotalProfit)})")
                 }
             }
 

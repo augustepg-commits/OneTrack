@@ -88,6 +88,7 @@ data class LocalSaleEntity(
     val channel: String,
     val dayKey: String,
     val customerNote: String?,
+    val isPendingShipment: Boolean = false,
     val soldAtMillis: Long
 ) {
     fun toDomain(): SaleRecord = SaleRecord(
@@ -104,6 +105,7 @@ data class LocalSaleEntity(
         channel = channel,
         dayKey = dayKey,
         customerNote = customerNote,
+        isPendingShipment = isPendingShipment,
         soldAt = Timestamp(Date(soldAtMillis))
     )
 }

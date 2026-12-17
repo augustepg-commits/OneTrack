@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -398,7 +399,14 @@ fun CatalogScreen(
                                         valueColor = MaterialTheme.colorScheme.tertiary,
                                         icon = Icons.Outlined.NotificationsActive,
                                         iconTint = MaterialTheme.colorScheme.tertiary,
-                                        onClick = { onFilterChange(CatalogFilter.LOW_STOCK) },
+                                        onClick = {
+                                            val targetFilter = if (catalogSummary.lowStockCount == 0 && catalogSummary.outOfStockCount > 0) {
+                                                CatalogFilter.OUT_OF_STOCK
+                                            } else {
+                                                CatalogFilter.LOW_STOCK
+                                            }
+                                            onFilterChange(targetFilter)
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -447,7 +455,7 @@ fun CatalogScreen(
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                                 Text(
-                                                    text = "Hoy +${ShareListingHelper.formatUsd(todaySummary.totalProfitUsd)}",
+                                                    text = "Hoy ${ShareListingHelper.formatSignedUsd(todaySummary.totalProfitUsd)}",
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFamily = InstrumentSansFontFamily,
                                                         fontFeatureSettings = "tnum",
@@ -622,7 +630,7 @@ fun CatalogScreen(
                     )
                     Button(
                         onClick = {
-                            val chosen = filteredProducts.filter { it.id in selectedIds }
+                            val chosen = allProducts.filter { it.id in selectedIds }
                             if (chosen.size == 1) {
                                 onShareClick(chosen.first())
                             } else if (chosen.isNotEmpty()) {
@@ -633,10 +641,18 @@ fun CatalogScreen(
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, combined)
                                 }
-                                context.startActivity(
-                                    Intent.createChooser(sendIntent, "Compartir ${chosen.size} repuestos")
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
+                                runCatching {
+                                    context.startActivity(
+                                        Intent.createChooser(sendIntent, "Compartir ${chosen.size} repuestos")
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }.onFailure {
+                                    Toast.makeText(
+                                        context,
+                                        "No se encontró una app para compartir.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             }
                             selectedIds.clear()
                         },
@@ -698,7 +714,10 @@ fun CatalogScreen(
                             tint = MaterialTheme.colorScheme.inverseOnSurface
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
                         Text(
                             text = "${cartProductEntries.size} pub. · $totalUnits uds",
                             style = MaterialTheme.typography.labelLarge.copy(
@@ -706,13 +725,16 @@ fun CatalogScreen(
                                 fontFeatureSettings = "tnum",
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = MaterialTheme.colorScheme.inverseOnSurface
+                            color = MaterialTheme.colorScheme.inverseOnSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${ShareListingHelper.formatUsd(totalUsd)} · Toca más tarjetas",
                             style = OneStockMonoSmall,
                             color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.8f),
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Button(
@@ -781,7 +803,7 @@ fun CatalogScreen(
                 onDismiss = { showMultiSaleCheckout = false }
             )
         } else {
-            showMultiSaleCheckout = false
+            LaunchedEffect(Unit) { showMultiSaleCheckout = false }
         }
     }
 }

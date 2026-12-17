@@ -249,4 +249,57 @@ class RepuestoLogicTest {
         assertEquals(true, receipt.contains("*Total: $65.00 USD*"))
         assertEquals(true, receipt.contains("Canal: WhatsApp"))
     }
+
+    @Test
+    fun businessDocumentDefaultsAndFormatting_omitBcvAndPreserveDate() {
+        val quotationType = com.example.data.share.BusinessDocumentType.QUOTATION
+        val deliveryType = com.example.data.share.BusinessDocumentType.DELIVERY_NOTE
+        assertEquals("La cotización es válida por 7 días.", quotationType.defaultNote)
+        assertEquals(false, quotationType.defaultNote.contains("BCV", ignoreCase = true))
+        assertEquals("", deliveryType.defaultNote)
+
+        val gen = com.example.data.share.BusinessDocumentPdfGenerator
+        assertEquals("35$", gen.formatDocumentAmount(35.0))
+        assertEquals("35.50$", gen.formatDocumentAmount(35.5))
+        assertEquals("0$", gen.formatDocumentAmount(0.0))
+        assertEquals("0$", gen.formatDocumentAmount(-0.001))
+        assertEquals("130", gen.formatDocumentAmount(130.0, includeDollarSign = false))
+
+        // UTC midnight for 2026-12-17 must NOT shift back to Dec 16 in Caracas (UTC-4)
+        val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(2026, java.util.Calendar.DECEMBER, 17, 0, 0, 0)
+        }
+        assertEquals(
+            "San Diego, 17 de Diciembre 2026",
+            gen.formatDateFromUtcMillis(utcCal.timeInMillis, "")
+        )
+        assertEquals(
+            "Valencia, 17 de Diciembre 2026",
+            gen.formatDateFromUtcMillis(utcCal.timeInMillis, "Valencia, 1 de Enero 2026")
+        )
+
+        val draft = com.example.data.share.BusinessDocumentDraft(
+            type = quotationType,
+            dateText = "San Diego, 17 de Diciembre 2026",
+            customerName = "CONSORCIO JA-NA, C.Á.",
+            customerAddress = "Guacara",
+            customerPhone = "0412-6869053",
+            customerTaxId = "J502663061",
+            items = listOf(
+                com.example.data.share.BusinessDocumentLineItem("Mica Stop Nkr LH", 1, 35.0),
+                com.example.data.share.BusinessDocumentLineItem("Mica Stop Nkr RH", 2, 17.5)
+            ),
+            discountUsd = 10.0
+        )
+        assertEquals(70.0, draft.subtotalUsd, 0.001)
+        assertEquals(60.0, draft.totalUsd, 0.001)
+        assertEquals(
+            "Cotizacion_Marauno_Parts_CONSORCIO_JA_NA_C_A_12345.pdf",
+            gen.buildSafeFileName(draft, timestamp = 12345L)
+        )
+
+        val overDiscounted = draft.copy(discountUsd = 500.0)
+        assertEquals(0.0, overDiscounted.totalUsd, 0.001)
+    }
 }

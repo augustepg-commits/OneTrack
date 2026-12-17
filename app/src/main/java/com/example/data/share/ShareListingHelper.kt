@@ -26,6 +26,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 object ShareListingHelper {
 
@@ -34,8 +35,31 @@ object ShareListingHelper {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    fun formatUsd(amount: Double): String =
-        String.format(Locale.US, "$%.2f", amount)
+    fun formatUsd(amount: Double): String {
+        val normalized = if (abs(amount) < 0.005) 0.0 else amount
+        return if (normalized < 0.0) {
+            String.format(Locale.US, "-$%.2f", abs(normalized))
+        } else {
+            String.format(Locale.US, "$%.2f", normalized)
+        }
+    }
+
+    fun formatSignedUsd(amount: Double): String {
+        val normalized = if (abs(amount) < 0.005) 0.0 else amount
+        return if (normalized < 0.0) {
+            formatUsd(normalized)
+        } else {
+            "+${formatUsd(normalized)}"
+        }
+    }
+
+    fun readClipboardText(context: Context): String? = runCatching {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            ?: return@runCatching null
+        val clip = clipboard.primaryClip ?: return@runCatching null
+        if (clip.itemCount <= 0) return@runCatching null
+        clip.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
 
     fun buildCustomerShareText(product: Product, includeLinks: Boolean = false): String {
         val sb = StringBuilder()

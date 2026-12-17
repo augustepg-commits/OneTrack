@@ -377,10 +377,10 @@ private fun HeroProfitCard(
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Ganancia Neta · $periodLabel",
                             style = MaterialTheme.typography.labelLarge,
@@ -388,7 +388,7 @@ private fun HeroProfitCard(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${if (summary.totalProfitUsd >= 0) "+" else ""}${ShareListingHelper.formatUsd(summary.totalProfitUsd)} USD",
+                            text = "${ShareListingHelper.formatSignedUsd(summary.totalProfitUsd)} USD",
                             style = MaterialTheme.typography.displaySmall.copy(
                                 fontFamily = InstrumentSansFontFamily,
                                 fontFeatureSettings = "tnum",
@@ -469,13 +469,13 @@ private fun DailyBucketCard(bucket: DailyProfitBucket) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "+${ShareListingHelper.formatUsd(bucket.profitUsd)}",
+                text = ShareListingHelper.formatSignedUsd(bucket.profitUsd),
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontFamily = InstrumentSansFontFamily,
                     fontFeatureSettings = "tnum",
                     fontWeight = FontWeight.Bold
                 ),
-                color = ext.success
+                color = if (bucket.profitUsd >= 0) ext.success else MaterialTheme.colorScheme.error
             )
             Text(
                 text = "${bucket.salesCount} vtas · ${bucket.unitsSold} uds",
@@ -566,7 +566,7 @@ private fun SaleRowCard(
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "+${ShareListingHelper.formatUsd(sale.totalProfitUsd)}",
+                    text = ShareListingHelper.formatSignedUsd(sale.totalProfitUsd),
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = InstrumentSansFontFamily,
                         fontFeatureSettings = "tnum",

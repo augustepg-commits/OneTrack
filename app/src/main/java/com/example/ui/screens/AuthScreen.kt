@@ -189,7 +189,7 @@ fun AuthScreen(
                 OneStockWordmark()
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Tu consola de repuestos en la nube: importa desde Mercado Libre, escanea etiquetas con Gemini y calcula tus ganancias diarias en USD.",
+                    text = "Tu consola de repuestos en la nube: importa desde Mercado Libre, mejora fotos en estudio con IA y calcula tus ganancias diarias en USD.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center

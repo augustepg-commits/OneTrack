@@ -796,7 +796,7 @@ class InventoryViewModel(
                         val normalizedMlUrl = row.mlUrl?.let { mlImporter.normalizeUrl(it) ?: it }
                         val resolvedLocation = row.warehouseLocation.ifBlank { cleanDefaultLocation }
                         val needsMlExtraction = row.title.isBlank() && !normalizedMlUrl.isNullOrBlank()
-                        val fallback = if (needsMlExtraction && normalizedMlUrl != null) {
+                        val fallback = if (needsMlExtraction) {
                             mlImporter.buildFallbackImportedFromUrl(normalizedMlUrl)
                         } else null
 
@@ -1228,7 +1228,7 @@ class InventoryViewModel(
                             quantity = quantity
                         )
                         _snackbarEvents.tryEmit(
-                            "Venta registrada: +${ShareListingHelper.formatUsd(profit)} USD de ganancia"
+                            "Venta registrada: ${ShareListingHelper.formatSignedUsd(profit)} USD de ganancia"
                         )
                         onSold()
                     },
@@ -1291,11 +1291,11 @@ class InventoryViewModel(
                     )
                 }
                 if (successCount > 0) {
-                    val profitStr = ShareListingHelper.formatUsd(totalProfit)
+                    val profitStr = ShareListingHelper.formatSignedUsd(totalProfit)
                     val msg = if (successCount == items.size) {
-                        "Venta múltiple ($successCount pub.): +$profitStr USD de ganancia"
+                        "Venta múltiple ($successCount pub.): $profitStr USD de ganancia"
                     } else {
-                        "Se registraron $successCount de ${items.size} publicaciones (+$profitStr USD). ${firstError.orEmpty()}"
+                        "Se registraron $successCount de ${items.size} publicaciones ($profitStr USD). ${firstError.orEmpty()}"
                     }
                     _snackbarEvents.tryEmit(msg)
                     onSold()

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -340,17 +341,25 @@ fun CollaboratorsDialog(
                                                 val msg = buildString {
                                                     append("Te comparto acceso de colaborador en OneStock para cargar y editar repuestos.\n\n")
                                                     append("1. Abre OneStock e inicia sesión con tu correo Google (${createdInvite.collaboratorEmail}).\n")
-                                                    append("2. En el menú lateral entra a 'Equipo y colaboradores'.\n")
+                                                    append("2. En el menú lateral entra a 'Equipo'.\n")
                                                     append("3. Acepta la invitación o ingresa el código: ${createdInvite.code}")
                                                 }
                                                 val intent = Intent(Intent.ACTION_SEND).apply {
                                                     type = "text/plain"
                                                     putExtra(Intent.EXTRA_TEXT, msg)
                                                 }
-                                                context.startActivity(
-                                                    Intent.createChooser(intent, "Enviar invitación a colaborador")
-                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                )
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent.createChooser(intent, "Enviar invitación a colaborador")
+                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    )
+                                                }.onFailure {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "No se encontró una app para compartir.",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
                                             },
                                             shape = RoundedCornerShape(999.dp),
                                             border = BorderStroke(1.dp, ext.success.copy(alpha = 0.5f)),
@@ -396,7 +405,10 @@ fun CollaboratorsDialog(
                                                     color = MaterialTheme.colorScheme.primary
                                                 )
                                             }
-                                            IconButton(onClick = { onRevokeInvite(invite.code) }) {
+                                            IconButton(
+                                                onClick = { onRevokeInvite(invite.code) },
+                                                enabled = !isBusy
+                                            ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.DeleteOutline,
                                                     contentDescription = "Cancelar invitación",
@@ -592,6 +604,7 @@ fun CollaboratorsDialog(
                                         onSwitchWorkspace(ws.ownerUid, ws.ownerName, ws.ownerEmail)
                                         onDismiss()
                                     },
+                                    leaveEnabled = !isBusy,
                                     onLeave = { onLeaveWorkspace(ws) }
                                 )
                             }
@@ -609,6 +622,7 @@ private fun WorkspaceOptionCard(
     subtitle: String,
     isSelected: Boolean,
     onSelect: () -> Unit,
+    leaveEnabled: Boolean = true,
     onLeave: (() -> Unit)? = null
 ) {
     val ext = LocalOneStockColors.current
@@ -655,7 +669,7 @@ private fun WorkspaceOptionCard(
             }
             if (onLeave != null) {
                 Spacer(modifier = Modifier.width(6.dp))
-                TextButton(onClick = onLeave) {
+                TextButton(onClick = onLeave, enabled = leaveEnabled) {
                     Text("Salir", color = MaterialTheme.colorScheme.error)
                 }
             }

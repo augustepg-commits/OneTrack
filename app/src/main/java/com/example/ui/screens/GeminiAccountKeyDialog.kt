@@ -1,9 +1,8 @@
 package com.example.ui.screens
 
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +51,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.data.share.ShareListingHelper
 import com.example.ui.components.studioOutlinedFieldColors
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.theme.OneStockMonoMedium
@@ -173,6 +173,11 @@ fun GeminiAccountKeyDialog(
                             }
                             context.startActivity(intent)
                         } catch (_: Exception) {
+                            Toast.makeText(
+                                context,
+                                "No se encontró un navegador para abrir Google AI Studio.",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     },
                     shape = RoundedCornerShape(999.dp),
@@ -200,10 +205,9 @@ fun GeminiAccountKeyDialog(
                         Row {
                             IconButton(
                                 onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clip = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
-                                    if (!clip.isNullOrBlank()) {
-                                        apiKeyInput = clip.trim()
+                                    val clip = ShareListingHelper.readClipboardText(context)
+                                    if (clip != null) {
+                                        apiKeyInput = clip
                                     }
                                 },
                                 modifier = Modifier.testTag("paste_gemini_key_button")

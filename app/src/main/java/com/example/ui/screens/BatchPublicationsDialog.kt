@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import android.content.ClipboardManager
-import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -75,6 +73,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.importer.MercadoLibreImporter
 import com.example.data.model.ImportedMlProduct
+import com.example.data.share.ShareListingHelper
 import com.example.ui.components.studioOutlinedFieldColors
 import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
@@ -319,7 +318,7 @@ fun BatchPublicationsDialog(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Toca URLs ML, +1 o +5 arriba",
+                                    text = "Toca URLs ML o +1 arriba",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -455,13 +454,12 @@ fun BatchPublicationsDialog(
                         trailingIcon = {
                             IconButton(
                                 onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
-                                    if (!clipText.isNullOrBlank()) {
+                                    val clipText = ShareListingHelper.readClipboardText(context)
+                                    if (clipText != null) {
                                         pasteUrlsInput = if (pasteUrlsInput.isBlank()) {
-                                            clipText.trim()
+                                            clipText
                                         } else {
-                                            "${pasteUrlsInput.trimEnd()}\n${clipText.trim()}"
+                                            "${pasteUrlsInput.trimEnd()}\n$clipText"
                                         }
                                     }
                                 },
@@ -601,13 +599,12 @@ fun BatchPublicationsDialog(
                         trailingIcon = {
                             IconButton(
                                 onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
-                                    if (!clipText.isNullOrBlank()) {
+                                    val clipText = ShareListingHelper.readClipboardText(context)
+                                    if (clipText != null) {
                                         photoUrlsInput = if (photoUrlsInput.isBlank()) {
-                                            clipText.trim()
+                                            clipText
                                         } else {
-                                            "${photoUrlsInput.trimEnd()}\n${clipText.trim()}"
+                                            "${photoUrlsInput.trimEnd()}\n$clipText"
                                         }
                                     }
                                 }
@@ -726,7 +723,7 @@ private fun BatchPublicationCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!item.mlUrl.isNullOrBlank()) {
+                    if (!item.mlUrl.isNullOrBlank() || item.sourceUrl.isNotBlank()) {
                         IconButton(
                             onClick = onOpenMlBrowser,
                             enabled = !isBusy
