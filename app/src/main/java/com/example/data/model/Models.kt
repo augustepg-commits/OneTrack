@@ -6,6 +6,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 enum class SaleChannel(val code: String, val label: String, val shortLabel: String) {
@@ -129,6 +130,11 @@ data class SaleRecord(
     val channel: String = SaleChannel.ML.code,
     val dayKey: String = "",
     val customerNote: String? = null,
+    val customerName: String? = null,
+    val customerPhone: String? = null,
+    val orderGroupId: String? = null,
+    @get:PropertyName("isPendingShipment")
+    @field:PropertyName("isPendingShipment")
     val isPendingShipment: Boolean = false,
     @ServerTimestamp val soldAt: Timestamp? = null
 ) {

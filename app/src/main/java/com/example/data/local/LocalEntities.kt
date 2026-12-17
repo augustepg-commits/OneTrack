@@ -88,6 +88,9 @@ data class LocalSaleEntity(
     val channel: String,
     val dayKey: String,
     val customerNote: String?,
+    val customerName: String? = null,
+    val customerPhone: String? = null,
+    val orderGroupId: String? = null,
     val isPendingShipment: Boolean = false,
     val soldAtMillis: Long
 ) {
@@ -105,6 +108,9 @@ data class LocalSaleEntity(
         channel = channel,
         dayKey = dayKey,
         customerNote = customerNote,
+        customerName = customerName,
+        customerPhone = customerPhone,
+        orderGroupId = orderGroupId,
         isPendingShipment = isPendingShipment,
         soldAt = Timestamp(Date(soldAtMillis))
     )

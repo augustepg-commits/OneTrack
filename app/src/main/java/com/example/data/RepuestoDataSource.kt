@@ -38,7 +38,17 @@ interface RepuestoDataSource {
         quantity: Int,
         finalUnitSalePriceUsd: Double,
         channel: SaleChannel,
-        customerNote: String?
+        customerNote: String?,
+        customerName: String? = null,
+        customerPhone: String? = null,
+        isPendingShipment: Boolean = false,
+        orderGroupId: String? = null
+    ): Result<Unit>
+
+    suspend fun updateSalesPendingShipment(
+        workspaceOwnerId: String,
+        saleIds: List<String>,
+        isPendingShipment: Boolean
     ): Result<Unit>
 
     suspend fun voidSale(workspaceOwnerId: String, sale: SaleRecord): Result<Unit>

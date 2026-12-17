@@ -93,6 +93,7 @@ import com.example.ui.screens.CollaboratorsDialog
 import com.example.ui.screens.DocumentCreatorDialog
 import com.example.ui.screens.GeminiAccountKeyDialog
 import com.example.ui.screens.ImportMlSheet
+import com.example.ui.screens.PendingShipmentsDialog
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProductFormSheet
 import com.example.ui.screens.RegisterSaleSheet
@@ -383,6 +384,7 @@ private fun AuthenticatedRepuestoApp(
     val profitSummary by salesViewModel.profitSummary.collectAsStateWithLifecycle()
     val todaySummary by salesViewModel.todaySummary.collectAsStateWithLifecycle()
     val filteredSales by salesViewModel.filteredSales.collectAsStateWithLifecycle()
+    val pendingShipmentOrders by salesViewModel.pendingShipmentOrders.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -417,6 +419,7 @@ private fun AuthenticatedRepuestoApp(
     var showPortableCatalogDialog by remember { mutableStateOf(false) }
     var showBatchDialog by rememberSaveable { mutableStateOf(false) }
     var activeDocumentType by remember { mutableStateOf<BusinessDocumentType?>(null) }
+    var showPendingShipmentsDialog by remember { mutableStateOf(false) }
 
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var prefilledFromMl by remember { mutableStateOf<ImportedMlProduct?>(null) }
@@ -444,6 +447,7 @@ private fun AuthenticatedRepuestoApp(
         sellingItems = emptyList()
         showQuickSalePicker = false
         activeDocumentType = null
+        showPendingShipmentsDialog = false
     }
 
     val selectedProduct = remember(productsState, selectedProductId) {
@@ -655,11 +659,14 @@ private fun AuthenticatedRepuestoApp(
                                 onSellClick = remember(inventoryViewModel) {
                                     { product -> sellingItems = listOf(product to 1) }
                                 },
-                                onMultiSellConfirm = { items, channel, note, onDone ->
+                                onMultiSellConfirm = { items, channel, note, customerName, customerPhone, isPendingShipment, onDone ->
                                     inventoryViewModel.recordMultiSale(
                                         items = items,
                                         channel = channel,
                                         customerNote = note,
+                                        customerName = customerName,
+                                        customerPhone = customerPhone,
+                                        isPendingShipment = isPendingShipment,
                                         onSold = onDone
                                     )
                                 },
@@ -693,6 +700,7 @@ private fun AuthenticatedRepuestoApp(
                 isCollaboratorMode = isCollaboratorMode,
                 activeWorkspaceLabel = activeWorkspace.ownerLabel,
                 pendingInvitesCount = pendingInvitesForMe.size,
+                pendingShipmentsCount = if (isCollaboratorMode) 0 else pendingShipmentOrders.size,
                 onDismiss = { showMenuDrawer = false },
                 onOpenStatsTab = { currentTab = MainTab.SALES },
                 onOpenQuickSale = {
@@ -705,6 +713,7 @@ private fun AuthenticatedRepuestoApp(
                 onOpenAddMenu = { showAddMenuSheet = true },
                 onCreateQuotation = { activeDocumentType = BusinessDocumentType.QUOTATION },
                 onCreateDeliveryNote = { activeDocumentType = BusinessDocumentType.DELIVERY_NOTE },
+                onOpenPendingShipments = { showPendingShipmentsDialog = true },
                 onOpenSettings = { showSettingsSheet = true },
                 onConnectGoogleClick = onConnectGoogle,
                 onSignOutClick = {
@@ -742,6 +751,14 @@ private fun AuthenticatedRepuestoApp(
             allProducts = allProducts,
             localPhotosByProduct = localPhotosByProduct,
             onDismiss = { activeDocumentType = null }
+        )
+    }
+
+    if (showPendingShipmentsDialog && !isCollaboratorMode) {
+        PendingShipmentsDialog(
+            orders = pendingShipmentOrders,
+            onMarkOrderShipped = { saleIds -> salesViewModel.markOrderShipped(saleIds) },
+            onDismiss = { showPendingShipmentsDialog = false }
         )
     }
 
@@ -940,7 +957,7 @@ private fun AuthenticatedRepuestoApp(
             availableProducts = availableProducts,
             localPhotosByProduct = localPhotosByProduct,
             isSaving = isSaving,
-            onConfirmSale = { items, channel, note ->
+            onConfirmSale = { items, channel, note, customerName, customerPhone, isPendingShipment ->
                 if (items.size == 1) {
                     val only = items.first()
                     inventoryViewModel.recordSale(
@@ -948,7 +965,10 @@ private fun AuthenticatedRepuestoApp(
                         quantity = only.quantity,
                         finalUnitPriceUsd = only.finalUnitPriceUsd,
                         channel = channel,
-                        customerNote = note
+                        customerNote = note,
+                        customerName = customerName,
+                        customerPhone = customerPhone,
+                        isPendingShipment = isPendingShipment
                     ) {
                         sellingItems = emptyList()
                     }
@@ -956,7 +976,10 @@ private fun AuthenticatedRepuestoApp(
                     inventoryViewModel.recordMultiSale(
                         items = items,
                         channel = channel,
-                        customerNote = note
+                        customerNote = note,
+                        customerName = customerName,
+                        customerPhone = customerPhone,
+                        isPendingShipment = isPendingShipment
                     ) {
                         sellingItems = emptyList()
                     }

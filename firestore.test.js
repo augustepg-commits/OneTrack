@@ -63,7 +63,7 @@ function validProductPayload(userId, now, extra = {}) {
   };
 }
 
-function validSalePayload(userId, productId, now) {
+function validSalePayload(userId, productId, now, extra = {}) {
   return {
     userId,
     productId,
@@ -78,6 +78,7 @@ function validSalePayload(userId, productId, now) {
     dayKey: "2026-12-13",
     customerNote: "Envío por Zoom Valencia",
     soldAt: now,
+    ...extra,
   };
 }
 
@@ -360,6 +361,63 @@ test("SaleRecord: owner create, query, delete, and invalid bounds check", async 
 
   await assertSucceeds(
     aliceDb.collection(`users/${ALICE_UID}/sales`).doc("sale_1").delete()
+  );
+
+  // Pending shipment sale create + owner-only status toggle
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .set(
+        validSalePayload(ALICE_UID, "prod_1", now, {
+          customerName: "Carlos Pérez",
+          customerPhone: "04141234567",
+          orderGroupId: "grp_abc_123",
+          isPendingShipment: true,
+        })
+      )
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ isPendingShipment: false })
+  );
+
+  // Reject mutating any immutable field alongside or instead of isPendingShipment
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ isPendingShipment: true, totalRevenueUsd: 999.0 })
+  );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ isPendingShipment: "no" })
+  );
+
+  // Reject oversized customer fields or wrong type on create
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_bad_phone")
+      .set(
+        validSalePayload(ALICE_UID, "prod_1", now, {
+          customerPhone: "9".repeat(41),
+          isPendingShipment: true,
+        })
+      )
+  );
+
+  // Other user cannot update Alice's shipment flag
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await assertFails(
+    bobDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ isPendingShipment: false })
   );
 });
 

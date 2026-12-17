@@ -1203,6 +1203,9 @@ class InventoryViewModel(
         finalUnitPriceUsd: Double,
         channel: SaleChannel,
         customerNote: String?,
+        customerName: String? = null,
+        customerPhone: String? = null,
+        isPendingShipment: Boolean = false,
         onSold: () -> Unit
     ) {
         if (!isOwnerWorkspace) {
@@ -1210,6 +1213,9 @@ class InventoryViewModel(
             return
         }
         if (_isSaving.value) return
+        val cleanName = customerName?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+        val cleanPhone = customerPhone?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
+        val orderGroupId = if (isPendingShipment) java.util.UUID.randomUUID().toString() else null
         viewModelScope.launch {
             _isSaving.value = true
             try {
@@ -1219,7 +1225,11 @@ class InventoryViewModel(
                     quantity = quantity,
                     finalUnitSalePriceUsd = finalUnitPriceUsd,
                     channel = channel,
-                    customerNote = customerNote
+                    customerNote = customerNote,
+                    customerName = cleanName,
+                    customerPhone = cleanPhone,
+                    isPendingShipment = isPendingShipment,
+                    orderGroupId = orderGroupId
                 ).fold(
                     onSuccess = {
                         val profit = channel.calculateNetProfitUsd(
@@ -1227,8 +1237,9 @@ class InventoryViewModel(
                             unitSalePriceUsd = finalUnitPriceUsd,
                             quantity = quantity
                         )
+                        val suffix = if (isPendingShipment) " (Para enviar)" else ""
                         _snackbarEvents.tryEmit(
-                            "Venta registrada: ${ShareListingHelper.formatSignedUsd(profit)} USD de ganancia"
+                            "Venta registrada: ${ShareListingHelper.formatSignedUsd(profit)} USD de ganancia$suffix"
                         )
                         onSold()
                     },
@@ -1252,6 +1263,9 @@ class InventoryViewModel(
         items: List<MultiSaleItemInput>,
         channel: SaleChannel = SaleChannel.DIRECT,
         customerNote: String?,
+        customerName: String? = null,
+        customerPhone: String? = null,
+        isPendingShipment: Boolean = false,
         onSold: () -> Unit
     ) {
         if (!isOwnerWorkspace) {
@@ -1259,6 +1273,13 @@ class InventoryViewModel(
             return
         }
         if (items.isEmpty() || _isSaving.value) return
+        val cleanName = customerName?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+        val cleanPhone = customerPhone?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
+        val orderGroupId = if (items.size > 1 || isPendingShipment) {
+            java.util.UUID.randomUUID().toString()
+        } else {
+            null
+        }
         viewModelScope.launch {
             _isSaving.value = true
             try {
@@ -1272,7 +1293,11 @@ class InventoryViewModel(
                         quantity = entry.quantity,
                         finalUnitSalePriceUsd = entry.finalUnitPriceUsd,
                         channel = channel,
-                        customerNote = customerNote
+                        customerNote = customerNote,
+                        customerName = cleanName,
+                        customerPhone = cleanPhone,
+                        isPendingShipment = isPendingShipment,
+                        orderGroupId = orderGroupId
                     )
                     res.fold(
                         onSuccess = {
@@ -1292,10 +1317,12 @@ class InventoryViewModel(
                 }
                 if (successCount > 0) {
                     val profitStr = ShareListingHelper.formatSignedUsd(totalProfit)
+                    val suffix = if (isPendingShipment) " (Para enviar)" else ""
                     val msg = if (successCount == items.size) {
-                        "Venta múltiple ($successCount pub.): $profitStr USD de ganancia"
+                        val header = if (successCount == 1) "Venta registrada" else "Venta múltiple ($successCount pub.)"
+                        "$header: $profitStr USD de ganancia$suffix"
                     } else {
-                        "Se registraron $successCount de ${items.size} publicaciones ($profitStr USD). ${firstError.orEmpty()}"
+                        "Se registraron $successCount de ${items.size} publicaciones ($profitStr USD)$suffix. ${firstError.orEmpty()}"
                     }
                     _snackbarEvents.tryEmit(msg)
                     onSold()

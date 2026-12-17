@@ -62,6 +62,18 @@ data class ProfitSummary(
     val dailyBreakdown: List<DailyProfitBucket> = emptyList()
 )
 
+data class PendingShipmentOrder(
+    val orderId: String,
+    val sales: List<SaleRecord>,
+    val customerName: String?,
+    val customerPhone: String?,
+    val extraNote: String?,
+    val channel: SaleChannel,
+    val soldAtMillis: Long,
+    val totalRevenueUsd: Double,
+    val totalUnits: Long
+)
+
 class SalesViewModel(
     private val repository: RepuestoDataSource,
     val currentUserId: String
@@ -126,6 +138,15 @@ class SalesViewModel(
         initialValue = ProfitSummary()
     )
 
+    val pendingShipmentOrders: StateFlow<List<PendingShipmentOrder>> = salesState.map { state ->
+        val allSales = (state as? UiState.Success)?.data ?: emptyList()
+        groupPendingShipmentOrders(allSales)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
+
     fun setPeriod(period: SalesPeriod) {
         _selectedPeriod.value = period
     }
@@ -144,6 +165,27 @@ class SalesViewModel(
                 },
                 onFailure = { err ->
                     _snackbarEvents.tryEmit(err.message ?: "No se pudo anular la venta.")
+                }
+            )
+        }
+    }
+
+    fun markOrderShipped(saleIds: List<String>, onDone: () -> Unit = {}) {
+        if (saleIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.updateSalesPendingShipment(
+                workspaceOwnerId = currentUserId,
+                saleIds = saleIds,
+                isPendingShipment = false
+            ).fold(
+                onSuccess = {
+                    _snackbarEvents.tryEmit("Pedido marcado como enviado.")
+                    onDone()
+                },
+                onFailure = { err ->
+                    _snackbarEvents.tryEmit(
+                        err.message ?: "No se pudo marcar el pedido como enviado."
+                    )
                 }
             )
         }
@@ -233,7 +275,70 @@ class SalesViewModel(
         }
     }
 
-    private companion object {
-        const val TAG = "SalesVM"
+    companion object {
+        private const val TAG = "SalesVM"
+        private val PHONE_SEGMENT_REGEX = Regex("^[+0-9()\\s-]{7,25}$")
+
+        fun groupPendingShipmentOrders(sales: List<SaleRecord>): List<PendingShipmentOrder> {
+            val pending = sales.filter { it.isPendingShipment }
+            if (pending.isEmpty()) return emptyList()
+
+            return pending
+                .groupBy { it.orderGroupId?.trim()?.takeIf { id -> id.isNotEmpty() } ?: it.id }
+                .entries
+                .map { (orderId, group) ->
+                    val orderedSales = group.sortedBy { it.productTitle.lowercase(Locale.ROOT) }
+                    val rawName = group.firstNotNullOfOrNull {
+                        it.customerName?.trim()?.takeIf { s -> s.isNotEmpty() }
+                    }
+                    var rawPhone = group.firstNotNullOfOrNull {
+                        it.customerPhone?.trim()?.takeIf { s -> s.isNotEmpty() }
+                    }
+                    val rawNote = group.firstNotNullOfOrNull {
+                        it.customerNote?.trim()?.takeIf { s -> s.isNotEmpty() }
+                    }
+
+                    val noteParts = rawNote
+                        ?.split(" · ")
+                        ?.map { it.trim() }
+                        ?.filter { it.isNotEmpty() }
+                        .orEmpty()
+
+                    if (rawPhone == null) {
+                        rawPhone = noteParts.firstOrNull { segment ->
+                            PHONE_SEGMENT_REGEX.matches(segment) &&
+                                ShareListingHelper.normalizeWhatsAppPhone(segment).isNotEmpty()
+                        }
+                    }
+
+                    val cleanExtraNote = noteParts
+                        .filterNot { part ->
+                            (rawName != null && part.equals(rawName, ignoreCase = true)) ||
+                                (rawPhone != null && part.equals(rawPhone, ignoreCase = true))
+                        }
+                        .joinToString(" · ")
+                        .takeIf { it.isNotEmpty() }
+
+                    val soldAtMillis = group.mapNotNull { it.soldAt?.toDate()?.time }.maxOrNull() ?: 0L
+                    val latestDayKey = group.mapNotNull { it.dayKey.takeIf { k -> k.isNotBlank() } }.maxOrNull() ?: ""
+                    val order = PendingShipmentOrder(
+                        orderId = orderId,
+                        sales = orderedSales,
+                        customerName = rawName,
+                        customerPhone = rawPhone,
+                        extraNote = cleanExtraNote,
+                        channel = group.first().saleChannel,
+                        soldAtMillis = soldAtMillis,
+                        totalRevenueUsd = group.sumOf { it.totalRevenueUsd },
+                        totalUnits = group.sumOf { it.quantity }
+                    )
+                    Triple(soldAtMillis, latestDayKey, order)
+                }
+                .sortedWith(
+                    compareByDescending<Triple<Long, String, PendingShipmentOrder>> { it.first }
+                        .thenByDescending { it.second }
+                )
+                .map { it.third }
+        }
     }
 }

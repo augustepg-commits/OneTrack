@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Person
@@ -45,6 +46,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -68,6 +71,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,7 +112,14 @@ fun RegisterSaleSheet(
     isSaving: Boolean,
     onUpdateExternalQuantity: ((productId: String, nextQty: Int) -> Unit)? = null,
     onRemoveExternalItem: ((productId: String) -> Unit)? = null,
-    onConfirmSale: (items: List<InventoryViewModel.MultiSaleItemInput>, channel: SaleChannel, customerNote: String?) -> Unit,
+    onConfirmSale: (
+        items: List<InventoryViewModel.MultiSaleItemInput>,
+        channel: SaleChannel,
+        customerNote: String?,
+        customerName: String?,
+        customerPhone: String?,
+        isPendingShipment: Boolean
+    ) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -152,6 +165,7 @@ fun RegisterSaleSheet(
     var customerName by remember { mutableStateOf("") }
     var customerPhone by remember { mutableStateOf("") }
     var extraNote by remember { mutableStateOf("") }
+    var isPendingShipment by remember { mutableStateOf(false) }
     var showAddProductDialog by remember { mutableStateOf(false) }
 
     val parsedLines = remember(lines, selectedChannel) {
@@ -601,6 +615,67 @@ fun RegisterSaleSheet(
                     colors = studioOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Surface(
+                    onClick = { isPendingShipment = !isPendingShipment },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isPendingShipment) ext.warningContainer else ext.surfaceInput,
+                    border = BorderStroke(
+                        width = if (isPendingShipment) 1.5.dp else 1.dp,
+                        color = if (isPendingShipment) ext.warning else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .semantics { role = Role.Switch }
+                        .testTag("sale_pending_shipment_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocalShipping,
+                            contentDescription = null,
+                            tint = if (isPendingShipment) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = "Para enviar",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (isPendingShipment) ext.onWarningContainer else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (isPendingShipment) {
+                                    "Se guardará en Pedidos por enviar"
+                                } else {
+                                    "Activar si esta venta requiere envío"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isPendingShipment) {
+                                    ext.onWarningContainer.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        Switch(
+                            checked = isPendingShipment,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ext.onWarning,
+                                checkedTrackColor = ext.warning
+                            )
+                        )
+                    }
+                }
             }
 
             // Financial summary card (includes 16% ML commission breakdown if ML selected)
@@ -688,7 +763,16 @@ fun RegisterSaleSheet(
                         extraNote.trim().takeIf { it.isNotEmpty() }
                     ).joinToString(" · ").take(300).takeIf { it.isNotEmpty() }
 
-                    onConfirmSale(inputs, selectedChannel, combinedNote)
+                    val cleanName = customerName.trim().take(120).takeIf { it.isNotEmpty() }
+                    val cleanPhone = customerPhone.trim().take(40).takeIf { it.isNotEmpty() }
+                    onConfirmSale(
+                        inputs,
+                        selectedChannel,
+                        combinedNote,
+                        cleanName,
+                        cleanPhone,
+                        isPendingShipment
+                    )
                 },
                 enabled = !isSaving && allValid,
                 shape = RoundedCornerShape(999.dp),

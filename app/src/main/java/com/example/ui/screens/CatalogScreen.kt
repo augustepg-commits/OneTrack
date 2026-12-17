@@ -140,7 +140,15 @@ fun CatalogScreen(
     onProductClick: (Product) -> Unit,
     onShareClick: (Product) -> Unit,
     onSellClick: (Product) -> Unit,
-    onMultiSellConfirm: (items: List<InventoryViewModel.MultiSaleItemInput>, channel: SaleChannel, customerNote: String?, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
+    onMultiSellConfirm: (
+        items: List<InventoryViewModel.MultiSaleItemInput>,
+        channel: SaleChannel,
+        customerNote: String?,
+        customerName: String?,
+        customerPhone: String?,
+        isPendingShipment: Boolean,
+        onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
     onOpenImportMl: () -> Unit,
     onOpenAddManual: () -> Unit,
     onOpenSalesTab: () -> Unit,
@@ -794,8 +802,8 @@ fun CatalogScreen(
                 onRemoveExternalItem = { productId ->
                     multiSaleCart = multiSaleCart - productId
                 },
-                onConfirmSale = { items, channel, note ->
-                    onMultiSellConfirm(items, channel, note) {
+                onConfirmSale = { items, channel, note, customerName, customerPhone, isPendingShipment ->
+                    onMultiSellConfirm(items, channel, note, customerName, customerPhone, isPendingShipment) {
                         showMultiSaleCheckout = false
                         multiSaleCart = emptyMap()
                     }

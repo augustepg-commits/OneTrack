@@ -302,4 +302,99 @@ class RepuestoLogicTest {
         val overDiscounted = draft.copy(discountUsd = 500.0)
         assertEquals(0.0, overDiscounted.totalUsd, 0.001)
     }
+
+    @Test
+    fun pendingShipmentGrouping_and_dispatchMessage_behaveCorrectly() {
+        val t1 = com.google.firebase.Timestamp(1_765_900_000L, 0)
+        val t2 = com.google.firebase.Timestamp(1_765_950_000L, 0)
+        val sales = listOf(
+            com.example.data.model.SaleRecord(
+                id = "s1",
+                productTitle = "Mica Stop LH",
+                quantity = 1L,
+                unitSalePriceUsd = 35.0,
+                totalRevenueUsd = 35.0,
+                channel = com.example.data.model.SaleChannel.ML.code,
+                dayKey = "2026-12-17",
+                customerName = "Carlos Pérez",
+                customerPhone = "0414-1234567",
+                customerNote = "Carlos Pérez · 0414-1234567 · Envío MRW",
+                orderGroupId = "grp_1",
+                isPendingShipment = true,
+                soldAt = t2
+            ),
+            com.example.data.model.SaleRecord(
+                id = "s2",
+                productTitle = "Mica Stop RH",
+                quantity = 2L,
+                unitSalePriceUsd = 35.0,
+                totalRevenueUsd = 70.0,
+                channel = com.example.data.model.SaleChannel.ML.code,
+                dayKey = "2026-12-17",
+                customerName = "Carlos Pérez",
+                customerPhone = "0414-1234567",
+                customerNote = "Carlos Pérez · 0414-1234567 · Envío MRW",
+                orderGroupId = "grp_1",
+                isPendingShipment = true,
+                soldAt = t2
+            ),
+            com.example.data.model.SaleRecord(
+                id = "s_shipped",
+                productTitle = "Filtro Aceite",
+                quantity = 1L,
+                unitSalePriceUsd = 10.0,
+                totalRevenueUsd = 10.0,
+                isPendingShipment = false,
+                soldAt = t2
+            ),
+            com.example.data.model.SaleRecord(
+                id = "s_legacy",
+                productTitle = "Vidrio FVR",
+                quantity = 1L,
+                unitSalePriceUsd = 130.0,
+                totalRevenueUsd = 130.0,
+                customerNote = "0412-5556677 · Zoom",
+                orderGroupId = null,
+                isPendingShipment = true,
+                soldAt = t1
+            )
+        )
+
+        val grouped = com.example.ui.viewmodel.SalesViewModel.groupPendingShipmentOrders(sales)
+        assertEquals(2, grouped.size)
+
+        val first = grouped[0]
+        assertEquals("grp_1", first.orderId)
+        assertEquals(2, first.sales.size)
+        assertEquals(3L, first.totalUnits)
+        assertEquals(105.0, first.totalRevenueUsd, 0.001)
+        assertEquals("Carlos Pérez", first.customerName)
+        assertEquals("0414-1234567", first.customerPhone)
+        assertEquals("Envío MRW", first.extraNote)
+
+        val second = grouped[1]
+        assertEquals("s_legacy", second.orderId)
+        assertEquals("0412-5556677", second.customerPhone)
+        assertEquals("Zoom", second.extraNote)
+
+        val msgNamed = com.example.data.share.ShipmentReceiptGenerator.buildWhatsAppDispatchMessage(
+            customerName = "Carlos",
+            totalUsd = 105.0,
+            itemCount = 3
+        )
+        assertEquals(true, msgNamed.contains("Carlos"))
+        assertEquals(true, msgNamed.contains("Marauno Parts C.A"))
+        assertEquals(true, msgNamed.contains("105$"))
+        assertEquals(true, msgNamed.contains("3 unidades"))
+        assertEquals(false, msgNamed.contains("BCV", ignoreCase = true))
+
+        val msgAnon = com.example.data.share.ShipmentReceiptGenerator.buildWhatsAppDispatchMessage(
+            customerName = null,
+            totalUsd = 35.5,
+            itemCount = 1
+        )
+        assertEquals(true, msgAnon.startsWith("¡Hola!"))
+        assertEquals(true, msgAnon.contains("1 unidad"))
+        assertEquals(true, msgAnon.contains("35.50$"))
+    }
 }

@@ -193,7 +193,11 @@ class LocalRoomRepuestoRepository(
         quantity: Int,
         finalUnitSalePriceUsd: Double,
         channel: SaleChannel,
-        customerNote: String?
+        customerNote: String?,
+        customerName: String?,
+        customerPhone: String?,
+        isPendingShipment: Boolean,
+        orderGroupId: String?
     ): Result<Unit> = try {
         require(product.id.isNotBlank()) { "Producto inválido." }
         require(quantity in 1..100_000) { "La cantidad vendida debe ser al menos 1." }
@@ -219,9 +223,29 @@ class LocalRoomRepuestoRepository(
             channel = channel.code,
             dayKey = RepuestoRepository.currentVenezuelaDayKey(),
             customerNote = customerNote?.trim()?.takeIf { it.isNotEmpty() }?.take(300),
+            customerName = customerName?.trim()?.takeIf { it.isNotEmpty() }?.take(120),
+            customerPhone = customerPhone?.trim()?.takeIf { it.isNotEmpty() }?.take(40),
+            orderGroupId = orderGroupId?.trim()?.takeIf { it.isNotEmpty() }?.take(64),
+            isPendingShipment = isPendingShipment,
             soldAtMillis = now
         )
         dao.recordSaleAtomic(saleEntity)
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    override suspend fun updateSalesPendingShipment(
+        workspaceOwnerId: String,
+        saleIds: List<String>,
+        isPendingShipment: Boolean
+    ): Result<Unit> = try {
+        val cleanIds = saleIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanIds.isNotEmpty()) {
+            dao.updateSalesPendingShipment(cleanIds, isPendingShipment)
+        }
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e

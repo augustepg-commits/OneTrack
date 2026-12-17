@@ -48,6 +48,9 @@ interface LocalRepuestoDao {
     @Query("DELETE FROM local_sales WHERE id = :saleId")
     suspend fun deleteSaleById(saleId: String)
 
+    @Query("UPDATE local_sales SET isPendingShipment = :pending WHERE id IN (:saleIds)")
+    suspend fun updateSalesPendingShipment(saleIds: List<String>, pending: Boolean)
+
     @Transaction
     suspend fun saveProductWithPhotos(
         product: LocalProductEntity,

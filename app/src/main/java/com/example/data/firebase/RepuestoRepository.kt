@@ -130,10 +130,14 @@ class RepuestoRepository(
                 .orderBy("soldAt", Query.Direction.DESCENDING)
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        SaleRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+                    snapshot.documents.mapNotNull { doc ->
+                        doc.toObject(
+                            SaleRecord::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )?.copy(
+                            isPendingShipment = doc.getBoolean("isPendingShipment") ?: false
+                        )
+                    }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -442,7 +446,11 @@ class RepuestoRepository(
         quantity: Int,
         finalUnitSalePriceUsd: Double,
         channel: SaleChannel,
-        customerNote: String?
+        customerNote: String?,
+        customerName: String?,
+        customerPhone: String?,
+        isPendingShipment: Boolean,
+        orderGroupId: String?
     ): Result<Unit> {
         val salePath = "users/$workspaceOwnerId/sales"
         return try {
@@ -462,6 +470,9 @@ class RepuestoRepository(
             )
             val dayKey = currentVenezuelaDayKey()
             val cleanNote = customerNote?.trim()?.takeIf { it.isNotEmpty() }?.take(300)
+            val cleanCustomerName = customerName?.trim()?.takeIf { it.isNotEmpty() }?.take(120)
+            val cleanCustomerPhone = customerPhone?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+            val cleanOrderGroupId = orderGroupId?.trim()?.takeIf { it.isNotEmpty() }?.take(64)
             val thumbUrl = product.photoUrls.firstOrNull()?.takeIf { it.isNotBlank() }?.take(800)
 
             val salePayload = mapOf(
@@ -477,6 +488,10 @@ class RepuestoRepository(
                 "channel" to channel.code,
                 "dayKey" to dayKey,
                 "customerNote" to cleanNote,
+                "customerName" to cleanCustomerName,
+                "customerPhone" to cleanCustomerPhone,
+                "orderGroupId" to cleanOrderGroupId,
+                "isPendingShipment" to isPendingShipment,
                 "soldAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
 
@@ -505,6 +520,30 @@ class RepuestoRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, salePath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateSalesPendingShipment(
+        workspaceOwnerId: String,
+        saleIds: List<String>,
+        isPendingShipment: Boolean
+    ): Result<Unit> {
+        val cleanIds = saleIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanIds.isEmpty()) return Result.success(Unit)
+        val path = "users/$workspaceOwnerId/sales"
+        return try {
+            val uid = requireOwnerUid(workspaceOwnerId)
+            val salesCol = db.collection("users").document(uid).collection("sales")
+            val updates = cleanIds.map { id ->
+                salesCol.document(id) to mapOf<String, Any>("isPendingShipment" to isPendingShipment)
+            }
+            commitChunkedUpdates(updates)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

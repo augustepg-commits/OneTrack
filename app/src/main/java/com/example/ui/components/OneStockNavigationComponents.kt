@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.ReceiptLong
@@ -397,6 +398,7 @@ fun OneStockMenuDrawerOverlay(
     isCollaboratorMode: Boolean,
     activeWorkspaceLabel: String,
     pendingInvitesCount: Int,
+    pendingShipmentsCount: Int = 0,
     onDismiss: () -> Unit,
     onOpenStatsTab: () -> Unit,
     onOpenQuickSale: () -> Unit,
@@ -406,6 +408,7 @@ fun OneStockMenuDrawerOverlay(
     onOpenAddMenu: () -> Unit,
     onCreateQuotation: () -> Unit,
     onCreateDeliveryNote: () -> Unit,
+    onOpenPendingShipments: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onConnectGoogleClick: () -> Unit,
     onSignOutClick: () -> Unit
@@ -700,6 +703,26 @@ fun OneStockMenuDrawerOverlay(
                             }
                         }
 
+                        if (!isCollaboratorMode) {
+                            DrawerNavItem(
+                                icon = Icons.Outlined.LocalShipping,
+                                iconTint = if (pendingShipmentsCount > 0) {
+                                    ext.warning
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                label = "Pedidos por enviar",
+                                badgeText = pendingShipmentsCount.takeIf { it > 0 }?.toString(),
+                                badgeContainerColor = ext.warningContainer,
+                                badgeContentColor = ext.onWarningContainer,
+                                onClick = {
+                                    onDismiss()
+                                    onOpenPendingShipments()
+                                },
+                                modifier = Modifier.testTag("menu_pending_shipments_item")
+                            )
+                        }
+
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant,
                             modifier = Modifier.padding(vertical = 8.dp)
@@ -973,7 +996,10 @@ private fun DrawerNavItem(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    trailingIcon: ImageVector? = null
+    trailingIcon: ImageVector? = null,
+    badgeText: String? = null,
+    badgeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    badgeContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
 ) {
     Surface(
         onClick = onClick,
@@ -1004,6 +1030,20 @@ private fun DrawerNavItem(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            if (!badgeText.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = badgeContainerColor,
+                    contentColor = badgeContentColor
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = OneStockMonoSmall.copy(fontWeight = FontWeight.Bold),
+                        color = badgeContentColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
             if (trailingIcon != null) {
                 Icon(
                     imageVector = trailingIcon,

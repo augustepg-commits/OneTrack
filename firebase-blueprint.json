@@ -202,6 +202,22 @@
           "type": "string",
           "description": "Optional buyer or delivery note."
         },
+        "customerName": {
+          "type": "string",
+          "description": "Optional buyer full name for shipment receipt."
+        },
+        "customerPhone": {
+          "type": "string",
+          "description": "Optional buyer WhatsApp phone number."
+        },
+        "orderGroupId": {
+          "type": "string",
+          "description": "Optional shared identifier grouping line items from a multi-item order."
+        },
+        "isPendingShipment": {
+          "type": "boolean",
+          "description": "True while the sale is waiting to be shipped and dispatched."
+        },
         "soldAt": {
           "type": "string",
           "format": "date-time",

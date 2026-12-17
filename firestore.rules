@@ -101,6 +101,10 @@ service cloud.firestore {
              data.channel is string && data.channel in ['ML', 'FB', 'DIRECT'] &&
              data.dayKey is string && data.dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
              (!('customerNote' in data) || (data.customerNote is string && data.customerNote.size() <= 300)) &&
+             (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 120)) &&
+             (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 40)) &&
+             (!('orderGroupId' in data) || (data.orderGroupId is string && data.orderGroupId.size() <= 64)) &&
+             (!('isPendingShipment' in data) || data.isPendingShipment is bool) &&
              data.soldAt is timestamp && data.soldAt <= request.time;
     }
 
@@ -251,9 +255,16 @@ service cloud.firestore {
                          'userId', 'productId', 'productTitle', 'productThumbUrl',
                          'quantity', 'unitCostUsd', 'unitSalePriceUsd',
                          'totalRevenueUsd', 'totalProfitUsd', 'channel', 'dayKey',
-                         'customerNote', 'soldAt'
+                         'customerNote', 'customerName', 'customerPhone',
+                         'orderGroupId', 'isPendingShipment', 'soldAt'
                        ]) &&
                        isValidSaleRecord(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(saleId) &&
+                       isValidSaleRecord(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['isPendingShipment']) &&
+                       incoming().isPendingShipment is bool;
 
       allow delete: if isOwner(userId) && isValidId(saleId);
     }
