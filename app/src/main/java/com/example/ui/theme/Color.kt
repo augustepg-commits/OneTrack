@@ -136,3 +136,16 @@ val StudioGeminiBrush = Brush.linearGradient(
         Color(0xFF7C3AED)
     )
 )
+
+// Chart palette tokens (high contrast on both light and dark card surfaces)
+val ChartEmerald = Color(0xFF10B981)
+val ChartBlue = Color(0xFF3B82F6)
+val ChartAmber = Color(0xFFF59E0B)
+val ChartCoral = Color(0xFFEF4444)
+val ChartViolet = Color(0xFF8B5CF6)
+val ChartRose = Color(0xFFEC4899)
+val ChartTeal = Color(0xFF14B8A6)
+val ChartMercadoYellow = Color(0xFFEAB308)
+val ChartFacebookBlue = Color(0xFF1877F2)
+val ChartWhatsAppGreen = Color(0xFF25D366)
+

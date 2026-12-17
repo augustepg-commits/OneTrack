@@ -20,50 +20,31 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoGraph
-import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.SaleChannel
 import com.example.data.model.SaleRecord
 import com.example.data.model.UiState
 import com.example.data.share.ShareListingHelper
-import com.example.ui.components.ProductThumbnailImage
 import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.theme.OneStockMonoSmall
 import com.example.ui.viewmodel.DailyProfitBucket
 import com.example.ui.viewmodel.ProfitSummary
 import com.example.ui.viewmodel.SalesPeriod
-import java.text.SimpleDateFormat
 import java.util.Locale
-import java.util.TimeZone
 
 @Composable
 fun SalesProfitScreen(
@@ -74,11 +55,9 @@ fun SalesProfitScreen(
     filteredSales: List<SaleRecord>,
     onPeriodChange: (SalesPeriod) -> Unit,
     onChannelChange: (SaleChannel?) -> Unit,
-    onVoidSale: (SaleRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalOneStockColors.current
-    var saleToVoid by remember { mutableStateOf<SaleRecord?>(null) }
 
     Box(
         modifier = modifier
@@ -97,12 +76,12 @@ fun SalesProfitScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = "Ganancias",
+                    text = "Estadísticas",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Resumen en USD · Venezuela",
+                    text = "Resumen financiero en USD · Venezuela",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -250,6 +229,13 @@ fun SalesProfitScreen(
                             )
                         }
 
+                        item {
+                            SalesPieChartCard(
+                                summary = summary,
+                                filteredSales = filteredSales
+                            )
+                        }
+
                         if (summary.dailyBreakdown.size > 1) {
                             item {
                                 Text(
@@ -266,86 +252,10 @@ fun SalesProfitScreen(
                                 }
                             }
                         }
-
-                        item {
-                            Text(
-                                text = "Ventas (${filteredSales.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(top = 4.dp)
-                            )
-                        }
-
-                        if (filteredSales.isEmpty()) {
-                            item {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = ext.cardSurface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(24.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AutoGraph,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                            modifier = Modifier.size(34.dp)
-                                        )
-                                        Text(
-                                            text = "Sin ventas",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            items(filteredSales, key = { it.id }) { sale ->
-                                SaleRowCard(
-                                    sale = sale,
-                                    onVoidClick = { saleToVoid = sale }
-                                )
-                            }
-                        }
                     }
                 }
             }
         }
-    }
-
-    if (saleToVoid != null) {
-        val target = saleToVoid!!
-        AlertDialog(
-            onDismissRequest = { saleToVoid = null },
-            containerColor = ext.topBarSurface,
-            title = { Text("Anular venta") },
-            text = {
-                Text("¿Anular la venta de \"${target.productTitle}\" (${target.quantity} uds)? Se devolverán las unidades al inventario.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        saleToVoid = null
-                        onVoidSale(target)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text("Anular y devolver stock")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { saleToVoid = null }) {
-                    Text("Cancelar")
-                }
-            }
-        )
     }
 }
 
@@ -482,115 +392,6 @@ private fun DailyBucketCard(bucket: DailyProfitBucket) {
                 style = OneStockMonoSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-    }
-}
-
-@Composable
-private fun SaleRowCard(
-    sale: SaleRecord,
-    onVoidClick: () -> Unit
-) {
-    val ext = LocalOneStockColors.current
-    val timeText = remember(sale.soldAt) {
-        val date = sale.soldAt?.toDate() ?: return@remember sale.dayKey
-        val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("America/Caracas")
-        }
-        fmt.format(date)
-    }
-
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = ext.cardSurface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            ProductThumbnailImage(
-                remoteUrl = sale.productThumbUrl,
-                localBase64 = null,
-                contentDescription = sale.productTitle,
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(10.dp))
-            )
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    ChannelBrandBadgeIcon(
-                        channel = sale.saleChannel,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = sale.productTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                val commissionTag = if (sale.saleChannel == SaleChannel.ML && sale.inferredCommissionUsd > 0.0) {
-                    " · Com.ML -${ShareListingHelper.formatUsd(sale.inferredCommissionUsd)}"
-                } else {
-                    ""
-                }
-                Text(
-                    text = "${sale.quantity} x ${ShareListingHelper.formatUsd(sale.unitSalePriceUsd)}$commissionTag · $timeText",
-                    style = OneStockMonoSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!sale.customerNote.isNullOrBlank()) {
-                    Text(
-                        text = sale.customerNote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = ShareListingHelper.formatSignedUsd(sale.totalProfitUsd),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = InstrumentSansFontFamily,
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = if (sale.totalProfitUsd >= 0) ext.success else MaterialTheme.colorScheme.error
-                )
-                Text(
-                    text = "Cobro: ${ShareListingHelper.formatUsd(sale.totalRevenueUsd)}",
-                    style = OneStockMonoSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            IconButton(
-                onClick = onVoidClick,
-                modifier = Modifier.testTag("void_sale_${sale.id}")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.RestoreFromTrash,
-                    contentDescription = "Anular venta",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
     }
 }

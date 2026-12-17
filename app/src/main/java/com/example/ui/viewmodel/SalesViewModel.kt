@@ -191,31 +191,6 @@ class SalesViewModel(
         }
     }
 
-    private fun matchesPeriod(dayKey: String, period: SalesPeriod): Boolean {
-        if (period == SalesPeriod.ALL) return true
-        val tz = TimeZone.getTimeZone("America/Caracas")
-        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
-        val cal = Calendar.getInstance(tz)
-        val todayKey = fmt.format(cal.time)
-        return when (period) {
-            SalesPeriod.TODAY -> dayKey == todayKey
-            SalesPeriod.YESTERDAY -> {
-                cal.add(Calendar.DAY_OF_YEAR, -1)
-                dayKey == fmt.format(cal.time)
-            }
-            SalesPeriod.LAST_7_DAYS -> {
-                cal.add(Calendar.DAY_OF_YEAR, -6)
-                val cutoff = fmt.format(cal.time)
-                dayKey >= cutoff && dayKey <= todayKey
-            }
-            SalesPeriod.THIS_MONTH -> {
-                val monthPrefix = todayKey.substring(0, 7) // YYYY-MM
-                dayKey.startsWith(monthPrefix)
-            }
-            SalesPeriod.ALL -> true
-        }
-    }
-
     private fun computeSummary(sales: List<SaleRecord>): ProfitSummary {
         val revenue = sales.sumOf { it.totalRevenueUsd }
         val profit = sales.sumOf { it.totalProfitUsd }
@@ -278,6 +253,35 @@ class SalesViewModel(
     companion object {
         private const val TAG = "SalesVM"
         private val PHONE_SEGMENT_REGEX = Regex("^[+0-9()\\s-]{7,25}$")
+
+        fun matchesPeriod(
+            dayKey: String,
+            period: SalesPeriod,
+            nowMillis: Long = System.currentTimeMillis()
+        ): Boolean {
+            if (period == SalesPeriod.ALL) return true
+            val tz = TimeZone.getTimeZone("America/Caracas")
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
+            val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
+            val todayKey = fmt.format(cal.time)
+            return when (period) {
+                SalesPeriod.TODAY -> dayKey == todayKey
+                SalesPeriod.YESTERDAY -> {
+                    cal.add(Calendar.DAY_OF_YEAR, -1)
+                    dayKey == fmt.format(cal.time)
+                }
+                SalesPeriod.LAST_7_DAYS -> {
+                    cal.add(Calendar.DAY_OF_YEAR, -6)
+                    val cutoff = fmt.format(cal.time)
+                    dayKey >= cutoff && dayKey <= todayKey
+                }
+                SalesPeriod.THIS_MONTH -> {
+                    val monthPrefix = todayKey.substring(0, 7)
+                    dayKey.startsWith(monthPrefix)
+                }
+                SalesPeriod.ALL -> true
+            }
+        }
 
         fun groupPendingShipmentOrders(sales: List<SaleRecord>): List<PendingShipmentOrder> {
             val pending = sales.filter { it.isPendingShipment }

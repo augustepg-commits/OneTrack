@@ -397,4 +397,83 @@ class RepuestoLogicTest {
         assertEquals(true, msgAnon.contains("1 unidad"))
         assertEquals(true, msgAnon.contains("35.50$"))
     }
+
+    @Test
+    fun pieSlicesAndPeriodMatcher_computeExpectedResults() {
+        val summary = com.example.ui.viewmodel.ProfitSummary(
+            totalRevenueUsd = 200.0,
+            totalCostUsd = 100.0,
+            mlCommissionUsd = 16.0,
+            totalProfitUsd = 84.0,
+            mlRevenueUsd = 100.0,
+            mlProfitUsd = 34.0,
+            fbRevenueUsd = 60.0,
+            fbProfitUsd = 30.0,
+            directRevenueUsd = 40.0,
+            directProfitUsd = 20.0
+        )
+
+        val breakdown = com.example.ui.screens.computePieSlices(
+            mode = com.example.ui.screens.PieChartMode.BREAKDOWN,
+            summary = summary,
+            sales = emptyList()
+        )
+        assertEquals(listOf("profit", "cost", "ml_commission"), breakdown.map { it.id })
+        assertEquals(84.0, breakdown[0].magnitude, 0.001)
+
+        val lossBreakdown = com.example.ui.screens.computePieSlices(
+            mode = com.example.ui.screens.PieChartMode.BREAKDOWN,
+            summary = summary.copy(totalProfitUsd = -12.0),
+            sales = emptyList()
+        )
+        assertEquals("loss", lossBreakdown[0].id)
+        assertEquals(12.0, lossBreakdown[0].magnitude, 0.001)
+        assertEquals(-12.0, lossBreakdown[0].displayAmountUsd, 0.001)
+
+        val channels = com.example.ui.screens.computePieSlices(
+            mode = com.example.ui.screens.PieChartMode.CHANNEL,
+            summary = summary,
+            sales = emptyList()
+        )
+        assertEquals(listOf("ch_ml", "ch_fb", "ch_direct"), channels.map { it.id })
+
+        val manySales = (1..7).map { i ->
+            com.example.data.model.SaleRecord(
+                id = "p$i",
+                productTitle = "Repuesto $i",
+                quantity = 1L,
+                totalRevenueUsd = i * 10.0
+            )
+        }
+        val productSlices = com.example.ui.screens.computePieSlices(
+            mode = com.example.ui.screens.PieChartMode.PRODUCT,
+            summary = summary,
+            sales = manySales
+        )
+        assertEquals(6, productSlices.size) // top 5 + Otros (2)
+        assertEquals("Repuesto 7", productSlices.first().label)
+        assertEquals("Otros (2)", productSlices.last().label)
+        assertEquals(30.0, productSlices.last().magnitude, 0.001)
+
+        assertEquals(
+            0,
+            com.example.ui.screens.computePieSlices(
+                mode = com.example.ui.screens.PieChartMode.BREAKDOWN,
+                summary = com.example.ui.viewmodel.ProfitSummary(),
+                sales = emptyList()
+            ).size
+        )
+
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("America/Caracas")).apply {
+            clear()
+            set(2026, java.util.Calendar.DECEMBER, 17, 12, 0, 0)
+        }
+        val now = cal.timeInMillis
+        assertEquals(true, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-12-17", com.example.ui.viewmodel.SalesPeriod.TODAY, now))
+        assertEquals(true, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-12-16", com.example.ui.viewmodel.SalesPeriod.YESTERDAY, now))
+        assertEquals(true, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-12-11", com.example.ui.viewmodel.SalesPeriod.LAST_7_DAYS, now))
+        assertEquals(false, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-12-10", com.example.ui.viewmodel.SalesPeriod.LAST_7_DAYS, now))
+        assertEquals(true, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-12-01", com.example.ui.viewmodel.SalesPeriod.THIS_MONTH, now))
+        assertEquals(true, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2024-01-01", com.example.ui.viewmodel.SalesPeriod.ALL, now))
+    }
 }

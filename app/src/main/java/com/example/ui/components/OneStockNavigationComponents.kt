@@ -401,7 +401,7 @@ fun OneStockMenuDrawerOverlay(
     pendingShipmentsCount: Int = 0,
     onDismiss: () -> Unit,
     onOpenStatsTab: () -> Unit,
-    onOpenQuickSale: () -> Unit,
+    onOpenSalesHistory: () -> Unit,
     onOpenPortableCatalog: () -> Unit,
     onOpenCollaborators: () -> Unit,
     onSwitchToOwnCatalog: () -> Unit,
@@ -550,17 +550,6 @@ fun OneStockMenuDrawerOverlay(
                                 },
                                 modifier = Modifier.testTag("menu_stats_item")
                             )
-
-                            DrawerNavItem(
-                                icon = Icons.Outlined.PointOfSale,
-                                iconTint = ext.success,
-                                label = "Ventas",
-                                onClick = {
-                                    onDismiss()
-                                    onOpenQuickSale()
-                                },
-                                modifier = Modifier.testTag("menu_sales_item")
-                            )
                         }
 
                         DrawerNavItem(
@@ -704,6 +693,17 @@ fun OneStockMenuDrawerOverlay(
                         }
 
                         if (!isCollaboratorMode) {
+                            DrawerNavItem(
+                                icon = Icons.Outlined.ReceiptLong,
+                                iconTint = ext.success,
+                                label = "Ventas",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenSalesHistory()
+                                },
+                                modifier = Modifier.testTag("menu_sales_item")
+                            )
+
                             DrawerNavItem(
                                 icon = Icons.Outlined.LocalShipping,
                                 iconTint = if (pendingShipmentsCount > 0) {

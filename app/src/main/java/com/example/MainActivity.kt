@@ -22,9 +22,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PointOfSale
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -97,6 +99,7 @@ import com.example.ui.screens.PendingShipmentsDialog
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProductFormSheet
 import com.example.ui.screens.RegisterSaleSheet
+import com.example.ui.screens.SalesHistoryScreen
 import com.example.ui.screens.SalesProfitScreen
 import com.example.ui.screens.SharePortableCatalogDialog
 import com.example.ui.theme.LocalOneStockColors
@@ -113,7 +116,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 
 private enum class MainTab(val label: String) {
     CATALOG("Inventario"),
-    SALES("Ganancias")
+    SALES("Estadísticas"),
+    SALES_HISTORY("Ventas")
 }
 
 private const val PREFS_NAME = "repuestotrack_prefs"
@@ -508,7 +512,7 @@ private fun AuthenticatedRepuestoApp(
             snackbarHost = { SnackbarHost(snackbarHostState) }
         )
     } else {
-        if (currentTab == MainTab.SALES) {
+        if (currentTab != MainTab.CATALOG) {
             BackHandler { currentTab = MainTab.CATALOG }
         }
 
@@ -586,6 +590,7 @@ private fun AuthenticatedRepuestoApp(
                                             imageVector = when (tab) {
                                                 MainTab.CATALOG -> if (selected) Icons.Rounded.Inventory2 else Icons.Outlined.Inventory2
                                                 MainTab.SALES -> if (selected) Icons.Rounded.AutoGraph else Icons.Outlined.AutoGraph
+                                                MainTab.SALES_HISTORY -> if (selected) Icons.Rounded.ReceiptLong else Icons.Outlined.ReceiptLong
                                             },
                                             contentDescription = tab.label
                                         )
@@ -684,8 +689,15 @@ private fun AuthenticatedRepuestoApp(
                                 summary = profitSummary,
                                 filteredSales = filteredSales,
                                 onPeriodChange = salesViewModel::setPeriod,
-                                onChannelChange = salesViewModel::setChannelFilter,
-                                onVoidSale = salesViewModel::voidSale
+                                onChannelChange = salesViewModel::setChannelFilter
+                            )
+                            MainTab.SALES_HISTORY -> SalesHistoryScreen(
+                                salesState = salesState,
+                                onVoidSale = salesViewModel::voidSale,
+                                onCreateSaleClick = {
+                                    quickSaleStartMulti = false
+                                    showQuickSalePicker = true
+                                }
                             )
                         }
                     }
@@ -703,10 +715,7 @@ private fun AuthenticatedRepuestoApp(
                 pendingShipmentsCount = if (isCollaboratorMode) 0 else pendingShipmentOrders.size,
                 onDismiss = { showMenuDrawer = false },
                 onOpenStatsTab = { currentTab = MainTab.SALES },
-                onOpenQuickSale = {
-                    quickSaleStartMulti = false
-                    showQuickSalePicker = true
-                },
+                onOpenSalesHistory = { currentTab = MainTab.SALES_HISTORY },
                 onOpenPortableCatalog = { showPortableCatalogDialog = true },
                 onOpenCollaborators = { showCollaboratorsDialog = true },
                 onSwitchToOwnCatalog = { collaboratorsViewModel?.switchToOwnWorkspace() },
