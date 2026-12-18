@@ -95,6 +95,9 @@ fun BusinessProfileDialog(
     var city by remember(profile) { mutableStateOf(profile.city) }
     var defaultQuotationNote by remember(profile) { mutableStateOf(profile.defaultQuotationNote) }
     var defaultDeliveryNote by remember(profile) { mutableStateOf(profile.defaultDeliveryNote) }
+    var pagoMovilInfo by remember(profile) { mutableStateOf(profile.pagoMovilInfo) }
+    var bankAccountInfo by remember(profile) { mutableStateOf(profile.bankAccountInfo) }
+    var binanceInfo by remember(profile) { mutableStateOf(profile.binanceInfo) }
     var mlCommissionText by remember(profile) {
         val v = profile.mlCommissionPercent
         val formatted = if (abs(v - v.roundToLong()) < 0.005) {
@@ -485,6 +488,69 @@ fun BusinessProfileDialog(
                         }
                     }
 
+                    // Payment details
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ext.cardSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Datos de pago",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Se incluyen al compartir el recibo o los datos de cobro al cliente.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = pagoMovilInfo,
+                                onValueChange = { if (it.length <= 300) pagoMovilInfo = it },
+                                label = { Text("Pago Móvil (Banco, Teléfono, CI/RIF)") },
+                                placeholder = { Text("Ej: 0102 Banco de Venezuela\nTel: 0412-4431998\nRIF: J-29766904-3") },
+                                minLines = 2,
+                                maxLines = 4,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = studioOutlinedFieldColors(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("business_profile_pagomovil_input")
+                            )
+                            OutlinedTextField(
+                                value = bankAccountInfo,
+                                onValueChange = { if (it.length <= 300) bankAccountInfo = it },
+                                label = { Text("Cuenta Bancaria Nacional") },
+                                placeholder = { Text("Ej: Banco Provincial\nCta: 0108-...\nTitular / RIF: ...") },
+                                minLines = 2,
+                                maxLines = 4,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = studioOutlinedFieldColors(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("business_profile_bank_input")
+                            )
+                            OutlinedTextField(
+                                value = binanceInfo,
+                                onValueChange = { if (it.length <= 300) binanceInfo = it },
+                                label = { Text("Cuenta de Binance (Pay ID / Correo)") },
+                                placeholder = { Text("Ej: Pay ID: ...\nCorreo: ...\nUSDT") },
+                                minLines = 2,
+                                maxLines = 4,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = studioOutlinedFieldColors(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("business_profile_binance_input")
+                            )
+                        }
+                    }
+
                     if (errorMessage != null) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -544,7 +610,10 @@ fun BusinessProfileDialog(
                                 defaultQuotationNote = defaultQuotationNote.trim(),
                                 defaultDeliveryNote = defaultDeliveryNote.trim(),
                                 logoBase64 = logoBase64?.takeIf { it.isNotBlank() },
-                                mlCommissionPercent = pct
+                                mlCommissionPercent = pct,
+                                pagoMovilInfo = pagoMovilInfo.trim(),
+                                bankAccountInfo = bankAccountInfo.trim(),
+                                binanceInfo = binanceInfo.trim()
                             )
                             onSave(updated) { result ->
                                 isSaving = false

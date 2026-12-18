@@ -167,6 +167,9 @@ class LocalRoomRepuestoRepository(
                 defaultDeliveryNote = profile.defaultDeliveryNote.trim().take(500),
                 logoBase64 = profile.logoBase64?.takeIf { it.isNotBlank() && it.length <= 280_000 },
                 mlCommissionPercent = profile.mlCommissionPercent.coerceIn(0.0, 100.0),
+                pagoMovilInfo = profile.pagoMovilInfo.trim().take(300),
+                bankAccountInfo = profile.bankAccountInfo.trim().take(300),
+                binanceInfo = profile.binanceInfo.trim().take(300),
                 updatedAtMillis = System.currentTimeMillis()
             )
         )

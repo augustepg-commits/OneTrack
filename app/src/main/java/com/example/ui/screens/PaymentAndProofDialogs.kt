@@ -22,20 +22,31 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +64,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.currency.BsExchangeRateType
+import com.example.data.currency.ExchangeRatesSnapshot
+import com.example.data.currency.VenezuelaExchangeRateService
 import com.example.data.model.BusinessProfile
 import com.example.data.model.PAYMENT_METHODS
 import com.example.data.share.BusinessDocumentDraft
@@ -76,7 +90,9 @@ data class SaleOrderExtras(
     val paidAmountUsd: Double? = null,
     val commissionRate: Double? = null,
     val shippingCarrier: String? = null,
-    val trackingNumber: String? = null
+    val trackingNumber: String? = null,
+    val bsRateType: BsExchangeRateType? = null,
+    val bsRateValue: Double? = null
 )
 
 internal fun formatPercentLabel(percent: Double): String {
@@ -135,11 +151,13 @@ fun PendingShipmentOrder.toDeliveryNoteDraft(profile: BusinessProfile = Business
         note = profile.defaultDeliveryNote.ifBlank { extraNote.orEmpty() }
     )
 
-fun PendingShipmentOrder.buildWhatsAppQuickMessage(): String {
+fun PendingShipmentOrder.buildWhatsAppQuickMessage(
+    profile: BusinessProfile = BusinessProfile.DEFAULT
+): String {
     val cleanName = customerName?.trim().orEmpty()
     val greeting = if (cleanName.isNotEmpty()) "¡Hola $cleanName!" else "¡Hola!"
     val totalStr = ShareListingHelper.formatUsd(totalRevenueUsd)
-    return when {
+    val base = when {
         !isPaid && isPartiallyPaid ->
             "$greeting Te escribimos sobre tu pedido (total $totalStr). Queda un saldo pendiente de ${ShareListingHelper.formatUsd(pendingAmountUsd)}."
         !isPaid ->
@@ -150,6 +168,245 @@ fun PendingShipmentOrder.buildWhatsAppQuickMessage(): String {
             "$greeting Te compartimos la guía de tu pedido${shippingCarrier?.let { " por $it" }.orEmpty()}: $trackingNumber."
         else ->
             "$greeting ¡Gracias por tu compra de $totalStr!"
+    }
+    if (!isPaid) {
+        val paymentBlock = profile.formatPaymentInfoForMessage(paymentMethod)
+        if (paymentBlock.isNotEmpty()) {
+            return "$base\n\n*Datos de pago:*\n$paymentBlock"
+        }
+    }
+    return base
+}
+
+/**
+ * Encodes/decodes customer shipping fields (C.I./RIF and destination branch/address) inside the
+ * existing `extraNote` / `customerNote` segment list without breaking legacy Firestore documents.
+ */
+data class ParsedShippingNote(
+    val customerIdNumber: String,
+    val destinationAgency: String,
+    val plainNote: String
+)
+
+object ShippingNoteCodec {
+    private const val ID_PREFIX = "C.I.:"
+    private const val AGENCY_PREFIX = "Agencia destino:"
+    private const val ADDRESS_PREFIX = "Dirección:"
+
+    fun parse(extraNote: String?): ParsedShippingNote {
+        if (extraNote.isNullOrBlank()) {
+            return ParsedShippingNote("", "", "")
+        }
+        var idNumber = ""
+        var agency = ""
+        val remaining = mutableListOf<String>()
+        for (rawPart in extraNote.split(" · ")) {
+            val part = rawPart.trim()
+            if (part.isEmpty()) continue
+            when {
+                part.startsWith(ID_PREFIX, ignoreCase = true) && idNumber.isEmpty() ->
+                    idNumber = part.substringAfter(":").trim()
+                part.startsWith(AGENCY_PREFIX, ignoreCase = true) && agency.isEmpty() ->
+                    agency = part.substringAfter(":").trim()
+                part.startsWith(ADDRESS_PREFIX, ignoreCase = true) && agency.isEmpty() ->
+                    agency = part.substringAfter(":").trim()
+                else -> remaining.add(part)
+            }
+        }
+        return ParsedShippingNote(
+            customerIdNumber = idNumber,
+            destinationAgency = agency,
+            plainNote = remaining.joinToString(" · ")
+        )
+    }
+
+    fun compose(
+        customerIdNumber: String?,
+        destinationAgency: String?,
+        shippingCarrier: String?,
+        plainNote: String?
+    ): String? {
+        val cleanId = customerIdNumber?.trim().orEmpty()
+        val cleanDest = destinationAgency?.trim().orEmpty()
+        val cleanNote = plainNote?.trim().orEmpty()
+        val destLabel = if (shippingCarrier.equals("Entrega personal", ignoreCase = true)) {
+            ADDRESS_PREFIX
+        } else {
+            AGENCY_PREFIX
+        }
+        return listOfNotNull(
+            cleanId.takeIf { it.isNotEmpty() }?.let { "$ID_PREFIX $it" },
+            cleanDest.takeIf { it.isNotEmpty() }?.let { "$destLabel $it" },
+            cleanNote.takeIf { it.isNotEmpty() }
+        ).joinToString(" · ").take(240).takeIf { it.isNotEmpty() }
+    }
+}
+
+data class SaleCompletedShareData(
+    val items: List<ShareListingHelper.ReceiptLineItem>,
+    val channel: com.example.data.model.SaleChannel,
+    val customerName: String?,
+    val customerIdNumber: String?,
+    val customerPhone: String?,
+    val note: String?,
+    val paymentMethod: String?,
+    val isPaid: Boolean,
+    val shippingCarrier: String?,
+    val shippingDestination: String?,
+    val trackingNumber: String?,
+    val isPendingShipment: Boolean,
+    val paidAmountUsd: Double? = null,
+    val bsRateType: BsExchangeRateType? = null,
+    val bsRateValue: Double? = null
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BolivaresRateSelectorPanel(
+    amountUsdToPay: Double,
+    selectedRateType: BsExchangeRateType,
+    ratesSnapshot: ExchangeRatesSnapshot?,
+    isLoading: Boolean,
+    onSelectRateType: (BsExchangeRateType) -> Unit,
+    onRefresh: () -> Unit,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier,
+    amountLabel: String = "Total a pagar (Bs.)",
+    fallbackRateValue: Double? = null
+) {
+    val ext = LocalOneStockColors.current
+    val euroQuote = ratesSnapshot?.euroRate
+    val usdtQuote = ratesSnapshot?.usdtRate
+    val selectedQuote = ratesSnapshot?.quoteFor(selectedRateType)
+    val effectiveRate = selectedQuote?.rateBsPerUnit
+        ?: fallbackRateValue?.takeIf { !it.isNaN() && it > 0.0 }
+    val amountBs = effectiveRate?.let { amountUsdToPay.coerceAtLeast(0.0) * it }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = ext.surfaceInput,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Tasa de cambio en Bolívares",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val sourceText = selectedQuote?.sourceLabel?.takeIf { it.isNotBlank() }
+                        ?: if (fallbackRateValue != null && fallbackRateValue > 0.0) {
+                            "Tasa guardada en la venta"
+                        } else if (isLoading) {
+                            "Consultando tasa en vivo..."
+                        } else {
+                            "Elige Euro oficial o USDT P2P"
+                        }
+                    Text(
+                        text = sourceText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !isLoading,
+                    modifier = Modifier.testTag("${testTagPrefix}_refresh_rate_button")
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Actualizar tasas en Bolívares",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                BsExchangeRateType.entries.forEach { rateType ->
+                    val quote = when (rateType) {
+                        BsExchangeRateType.EURO_OFICIAL -> euroQuote
+                        BsExchangeRateType.USDT_P2P -> usdtQuote
+                    }
+                    val rateSuffix = when {
+                        quote != null -> VenezuelaExchangeRateService.formatRate(quote.rateBsPerUnit)
+                        isLoading -> "..."
+                        else -> "Sin tasa"
+                    }
+                    FilterChip(
+                        selected = selectedRateType == rateType,
+                        onClick = { onSelectRateType(rateType) },
+                        label = {
+                            Text(
+                                text = "${rateType.label} · $rateSuffix",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .testTag("${testTagPrefix}_rate_chip_${rateType.code.lowercase(Locale.ROOT)}")
+                    )
+                }
+            }
+
+            if (!isLoading && effectiveRate == null && ratesSnapshot?.errorMessage != null) {
+                Text(
+                    text = ratesSnapshot.errorMessage,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = amountLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = if (amountBs != null) {
+                            VenezuelaExchangeRateService.formatBs(amountBs)
+                        } else {
+                            "—"
+                        },
+                        style = OneStockMonoMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.testTag("${testTagPrefix}_bs_total_text")
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -386,7 +643,7 @@ fun DispatchProofViewerDialog(
                             ShipmentReceiptGenerator.shareProofBase64ViaWhatsApp(
                                 context = context,
                                 proofBase64 = proofBase64,
-                                caption = order.buildWhatsAppQuickMessage(),
+                                caption = order.buildWhatsAppQuickMessage(businessProfile),
                                 rawPhone = order.customerPhone,
                                 profile = businessProfile
                             ).onFailure {
@@ -407,4 +664,247 @@ fun DispatchProofViewerDialog(
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SaleCompletedShareDialog(
+    data: SaleCompletedShareData,
+    businessProfile: BusinessProfile,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val ext = LocalOneStockColors.current
+    val scope = rememberCoroutineScope()
+
+    var sendAllAccounts by remember(data) {
+        mutableStateOf(
+            data.paymentMethod.isNullOrBlank() ||
+                businessProfile.formatPaymentInfoForMessage(data.paymentMethod).isEmpty()
+        )
+    }
+    val isBolivaresMethod = remember(data.paymentMethod) {
+        VenezuelaExchangeRateService.isBolivaresPaymentMethod(data.paymentMethod)
+    }
+    var includeBsWhenAllAccounts by remember(data) {
+        mutableStateOf(isBolivaresMethod || data.paymentMethod.isNullOrBlank() || data.bsRateValue != null)
+    }
+    val includeBsAmount = isBolivaresMethod || (sendAllAccounts && includeBsWhenAllAccounts)
+
+    var selectedBsRateType by remember(data) {
+        mutableStateOf(data.bsRateType ?: BsExchangeRateType.EURO_OFICIAL)
+    }
+    var ratesSnapshot by remember { mutableStateOf(VenezuelaExchangeRateService.getCached()) }
+    var isLoadingRates by remember { mutableStateOf(false) }
+
+    LaunchedEffect(includeBsAmount) {
+        if (includeBsAmount && (ratesSnapshot == null || !ratesSnapshot!!.hasAnyRate)) {
+            isLoadingRates = true
+            ratesSnapshot = VenezuelaExchangeRateService.fetchRates()
+            isLoadingRates = false
+        }
+    }
+
+    val totalUsd = remember(data.items) { data.items.sumOf { it.unitPriceUsd * it.quantity } }
+    val cleanPaidUsd = remember(data.paidAmountUsd, totalUsd) {
+        data.paidAmountUsd?.takeIf { it > 0.005 && it < totalUsd - 0.005 }
+    }
+    val amountUsdToPay = remember(totalUsd, cleanPaidUsd) {
+        if (cleanPaidUsd != null) (totalUsd - cleanPaidUsd).coerceAtLeast(0.0) else totalUsd
+    }
+    val fallbackRateForSelected = remember(selectedBsRateType, data.bsRateType, data.bsRateValue) {
+        if (selectedBsRateType == (data.bsRateType ?: BsExchangeRateType.EURO_OFICIAL)) {
+            data.bsRateValue?.takeIf { !it.isNaN() && it > 0.0 }
+        } else {
+            null
+        }
+    }
+    val activeBsRate = remember(ratesSnapshot, selectedBsRateType, fallbackRateForSelected) {
+        ratesSnapshot?.quoteFor(selectedBsRateType)?.rateBsPerUnit ?: fallbackRateForSelected
+    }
+
+    val paymentInfoText = remember(data.paymentMethod, sendAllAccounts, businessProfile) {
+        if (sendAllAccounts) businessProfile.formatPaymentInfoForMessage(null)
+        else businessProfile.formatPaymentInfoForMessage(data.paymentMethod)
+    }
+
+    val receiptMessage = remember(
+        data,
+        paymentInfoText,
+        businessProfile,
+        includeBsAmount,
+        selectedBsRateType,
+        activeBsRate
+    ) {
+        ShareListingHelper.buildWhatsAppReceiptText(
+            items = data.items,
+            channel = data.channel,
+            customerName = data.customerName,
+            customerPhone = data.customerPhone,
+            note = data.note,
+            paymentMethod = data.paymentMethod,
+            paymentInfoText = paymentInfoText.takeIf { it.isNotBlank() },
+            shippingCarrier = data.shippingCarrier,
+            shippingDestination = data.shippingDestination,
+            customerIdNumber = data.customerIdNumber,
+            trackingNumber = data.trackingNumber,
+            isPendingShipment = data.isPendingShipment,
+            companyName = businessProfile.displayCompanyName,
+            paidAmountUsd = data.paidAmountUsd,
+            bsRateLabel = if (includeBsAmount && activeBsRate != null) selectedBsRateType.label else null,
+            bsRateValue = if (includeBsAmount) activeBsRate else null
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = null,
+                tint = ext.success,
+                modifier = Modifier.size(28.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "Venta registrada · ${ShareListingHelper.formatUsd(totalUsd)}",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (businessProfile.hasAnyPaymentInfo) {
+                        "¿Deseas enviar el recibo y tus datos de pago al cliente?"
+                    } else {
+                        "¿Deseas enviar el recibo al cliente? (Agrega tus datos de pago en Ajustes → Datos de la empresa.)"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if ((businessProfile.hasAnyPaymentInfo && !data.paymentMethod.isNullOrBlank()) || (!isBolivaresMethod && sendAllAccounts)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (businessProfile.hasAnyPaymentInfo && !data.paymentMethod.isNullOrBlank()) {
+                            FilterChip(
+                                selected = !sendAllAccounts,
+                                onClick = { sendAllAccounts = false },
+                                label = { Text("Solo ${data.paymentMethod}") },
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                            FilterChip(
+                                selected = sendAllAccounts,
+                                onClick = { sendAllAccounts = true },
+                                label = { Text("Todas mis cuentas") },
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        }
+                        if (!isBolivaresMethod && sendAllAccounts) {
+                            FilterChip(
+                                selected = includeBsWhenAllAccounts,
+                                onClick = { includeBsWhenAllAccounts = !includeBsWhenAllAccounts },
+                                label = { Text("Incluir monto en Bs.") },
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .testTag("sale_completed_include_bs_chip")
+                            )
+                        }
+                    }
+                }
+
+                if (includeBsAmount) {
+                    BolivaresRateSelectorPanel(
+                        amountUsdToPay = amountUsdToPay,
+                        selectedRateType = selectedBsRateType,
+                        ratesSnapshot = ratesSnapshot,
+                        isLoading = isLoadingRates,
+                        onSelectRateType = { selectedBsRateType = it },
+                        onRefresh = {
+                            scope.launch {
+                                isLoadingRates = true
+                                ratesSnapshot = VenezuelaExchangeRateService.fetchRates(forceRefresh = true)
+                                isLoadingRates = false
+                            }
+                        },
+                        testTagPrefix = "sale_completed",
+                        amountLabel = if (cleanPaidUsd != null) "Resta por pagar (Bs.)" else "Total a pagar (Bs.)",
+                        fallbackRateValue = fallbackRateForSelected
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ext.surfaceInput,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = receiptMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(receiptMessage))
+                        Toast.makeText(context, "Datos copiados al portapapeles.", Toast.LENGTH_SHORT).show()
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("sale_completed_copy_button")
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Copiar mensaje")
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    ShareListingHelper.shareReceiptViaWhatsApp(
+                        context = context,
+                        rawPhone = data.customerPhone.orEmpty(),
+                        receiptText = receiptMessage
+                    ).onFailure {
+                        Toast.makeText(context, "No se encontró una app para compartir.", Toast.LENGTH_SHORT).show()
+                    }
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("sale_completed_whatsapp_button")
+            ) {
+                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Enviar por WhatsApp")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("sale_completed_dismiss_button")
+            ) {
+                Text("Cerrar")
+            }
+        }
+    )
 }

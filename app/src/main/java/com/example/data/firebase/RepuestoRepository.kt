@@ -501,6 +501,9 @@ class RepuestoRepository(
                 "defaultDeliveryNote" to profile.defaultDeliveryNote.trim().take(500),
                 "logoBase64" to profile.logoBase64?.takeIf { it.isNotBlank() && it.length <= 280_000 },
                 "mlCommissionPercent" to profile.mlCommissionPercent.coerceIn(0.0, 100.0),
+                "pagoMovilInfo" to profile.pagoMovilInfo.trim().take(300),
+                "bankAccountInfo" to profile.bankAccountInfo.trim().take(300),
+                "binanceInfo" to profile.binanceInfo.trim().take(300),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
             db.collection("users").document(uid)

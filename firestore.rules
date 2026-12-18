@@ -156,6 +156,9 @@ service cloud.firestore {
              data.defaultDeliveryNote is string && data.defaultDeliveryNote.size() <= 500 &&
              (!('logoBase64' in data) || (data.logoBase64 is string && data.logoBase64.size() <= 280000)) &&
              data.mlCommissionPercent is number && data.mlCommissionPercent >= 0.0 && data.mlCommissionPercent <= 100.0 &&
+             (!('pagoMovilInfo' in data) || (data.pagoMovilInfo is string && data.pagoMovilInfo.size() <= 300)) &&
+             (!('bankAccountInfo' in data) || (data.bankAccountInfo is string && data.bankAccountInfo.size() <= 300)) &&
+             (!('binanceInfo' in data) || (data.binanceInfo is string && data.binanceInfo.size() <= 300)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -416,7 +419,8 @@ service cloud.firestore {
                                incoming().keys().hasOnly([
                                  'userId', 'companyName', 'taxId', 'phone', 'email',
                                  'socialHandle', 'city', 'defaultQuotationNote',
-                                 'defaultDeliveryNote', 'logoBase64', 'mlCommissionPercent', 'updatedAt'
+                                 'defaultDeliveryNote', 'logoBase64', 'mlCommissionPercent',
+                                 'pagoMovilInfo', 'bankAccountInfo', 'binanceInfo', 'updatedAt'
                                ]) &&
                                isValidBusinessProfile(incoming(), userId);
 

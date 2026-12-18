@@ -98,7 +98,9 @@ object ShipmentReceiptGenerator {
         trackingNumber: String? = null,
         isShipped: Boolean = true,
         hasProof: Boolean = true,
-        profile: BusinessProfile = BusinessProfile.DEFAULT
+        profile: BusinessProfile = BusinessProfile.DEFAULT,
+        paymentMethod: String? = null,
+        includePaymentInfo: Boolean = !isShipped
     ): String {
         val cleanName = customerName?.trim().orEmpty()
         val greeting = if (cleanName.isNotEmpty()) "¡Hola $cleanName!" else "¡Hola!"
@@ -132,6 +134,12 @@ object ShipmentReceiptGenerator {
                 }
                 if (cleanTracking.isNotEmpty()) {
                     append("Guía: *").append(cleanTracking).append("*\n")
+                }
+            }
+            if (includePaymentInfo) {
+                val paymentBlock = profile.formatPaymentInfoForMessage(paymentMethod)
+                if (paymentBlock.isNotEmpty()) {
+                    append("\n*Datos de pago:*\n").append(paymentBlock).append('\n')
                 }
             }
             append("¡Muchas gracias por tu compra!")

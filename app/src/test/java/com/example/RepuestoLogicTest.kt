@@ -805,4 +805,159 @@ class RepuestoLogicTest {
         assertEquals(true, invCsv.contains("20.00,48.00"))
         assertEquals(false, invCsv.contains("BCV", ignoreCase = true))
     }
+
+    @Test
+    fun paymentInfoFormatting_and_shippingNoteCodec_behaveCorrectly() {
+        val profile = com.example.data.model.BusinessProfile(
+            companyName = "Marauno Parts C.A",
+            pagoMovilInfo = "0102 · 0412-4431998 · J-29766904-3",
+            bankAccountInfo = "Provincial · 0108-1111-22-3333333333",
+            binanceInfo = "Pay ID: 77889900"
+        )
+        assertEquals(true, profile.hasAnyPaymentInfo)
+        assertEquals(true, com.example.data.model.PAYMENT_METHODS.contains("Binance"))
+
+        val pmOnly = profile.formatPaymentInfoForMessage("Pago Móvil")
+        assertEquals(true, pmOnly.contains("Pago Móvil"))
+        assertEquals(false, pmOnly.contains("Binance"))
+
+        val bankOnly = profile.formatPaymentInfoForMessage("Transferencia")
+        assertEquals(true, bankOnly.contains("Cuenta Bancaria"))
+        assertEquals(false, bankOnly.contains("Pago Móvil"))
+
+        val binanceOnly = profile.formatPaymentInfoForMessage("Binance")
+        assertEquals(true, binanceOnly.contains("77889900"))
+        assertEquals(false, binanceOnly.contains("Provincial"))
+
+        val allAccounts = profile.formatPaymentInfoForMessage(null)
+        assertEquals(true, allAccounts.contains("Pago Móvil"))
+        assertEquals(true, allAccounts.contains("Cuenta Bancaria"))
+        assertEquals(true, allAccounts.contains("Binance"))
+        assertEquals("", profile.formatPaymentInfoForMessage("Efectivo"))
+        assertEquals(false, com.example.data.model.BusinessProfile.DEFAULT.hasAnyPaymentInfo)
+
+        // ShippingNoteCodec roundtrip for agency delivery
+        val composed = com.example.ui.screens.ShippingNoteCodec.compose(
+            customerIdNumber = "V-12345678",
+            destinationAgency = "MRW Centro Valencia",
+            shippingCarrier = "MRW",
+            plainNote = "Entregar en horario laboral"
+        )
+        val parsed = com.example.ui.screens.ShippingNoteCodec.parse(composed)
+        assertEquals("V-12345678", parsed.customerIdNumber)
+        assertEquals("MRW Centro Valencia", parsed.destinationAgency)
+        assertEquals("Entregar en horario laboral", parsed.plainNote)
+
+        // ShippingNoteCodec roundtrip for personal delivery
+        val personalComposed = com.example.ui.screens.ShippingNoteCodec.compose(
+            customerIdNumber = "V-99887766",
+            destinationAgency = "Av. Bolívar, Edif. Central",
+            shippingCarrier = "Entrega personal",
+            plainNote = null
+        )
+        assertEquals(true, personalComposed!!.contains("Dirección:"))
+        val personalParsed = com.example.ui.screens.ShippingNoteCodec.parse(personalComposed)
+        assertEquals("V-99887766", personalParsed.customerIdNumber)
+        assertEquals("Av. Bolívar, Edif. Central", personalParsed.destinationAgency)
+        assertEquals("", personalParsed.plainNote)
+
+        // WhatsApp receipt includes payment & shipping info
+        val receipt = com.example.data.share.ShareListingHelper.buildWhatsAppReceiptText(
+            items = listOf(com.example.data.share.ShareListingHelper.ReceiptLineItem("Pastilla", 1, 30.0)),
+            channel = com.example.data.model.SaleChannel.DIRECT,
+            customerName = "Carlos",
+            customerPhone = "04141234567",
+            note = null,
+            dateTimeText = "18/12/2026 09:00",
+            paymentMethod = "Binance",
+            paymentInfoText = binanceOnly,
+            shippingCarrier = "MRW",
+            shippingDestination = "MRW Centro Valencia",
+            customerIdNumber = "V-12345678",
+            isPendingShipment = true,
+            companyName = "Marauno Parts C.A"
+        )
+        assertEquals(true, receipt.contains("C.I./RIF: V-12345678"))
+        assertEquals(true, receipt.contains("Agencia: MRW"))
+        assertEquals(true, receipt.contains("Sucursal / Destino: MRW Centro Valencia"))
+        assertEquals(true, receipt.contains("Método de pago: Binance"))
+        assertEquals(true, receipt.contains("Pay ID: 77889900"))
+        assertEquals(true, receipt.contains("Datos de pago:"))
+        assertEquals(true, receipt.contains("Datos de envío:"))
+    }
+
+    @Test
+    fun venezuelaExchangeRateService_parsesFormatsAndBuildsBsReceipt() {
+        val svc = com.example.data.currency.VenezuelaExchangeRateService
+
+        val euroJson = """{"moneda":"EUR","fuente":"oficial","nombre":"Euro","compra":null,"venta":null,"promedio":1006.78425896,"fechaActualizacion":"2026-12-18T00:00:00-04:00"}"""
+        val euro = svc.parseEuroJson(euroJson)
+        assertEquals(com.example.data.currency.BsExchangeRateType.EURO_OFICIAL, euro?.type)
+        assertEquals(1006.78425896, euro!!.rateBsPerUnit, 0.0001)
+        assertEquals("2026-12-18T00:00:00-04:00", euro.updatedAtIso)
+        assertNull(svc.parseEuroJson("""{"promedio":0}"""))
+        assertNull(svc.parseEuroJson("not-json"))
+
+        val criptoYaJson = """{"ask":1076.9,"totalAsk":1076.9,"bid":1074.8,"totalBid":1074.8,"time":1797613237}"""
+        val usdt = svc.parseCriptoYaUsdtJson(criptoYaJson)
+        assertEquals(com.example.data.currency.BsExchangeRateType.USDT_P2P, usdt?.type)
+        assertEquals(1075.85, usdt!!.rateBsPerUnit, 0.001)
+        assertEquals("Binance P2P · USDT/VES", usdt.sourceLabel)
+        val askOnly = svc.parseCriptoYaUsdtJson("""{"ask":1080.25,"bid":0}""")
+        assertEquals(1080.25, askOnly!!.rateBsPerUnit, 0.001)
+        assertNull(svc.parseCriptoYaUsdtJson("""{"ask":0,"bid":0}"""))
+
+        val paraleloJson = """{"moneda":"USD","fuente":"paralelo","nombre":"Paralelo","compra":null,"venta":null,"promedio":1076.036033,"fechaActualizacion":"2026-12-18T16:06:30.520Z"}"""
+        val paralelo = svc.parseDolarApiParaleloJson(paraleloJson)
+        assertEquals(1076.036033, paralelo!!.rateBsPerUnit, 0.0001)
+        assertEquals("DolarApi · Paralelo", paralelo.sourceLabel)
+
+        assertEquals("Bs. 1.006,78", svc.formatBs(1006.78425896))
+        assertEquals("Bs. 25.169,61", svc.formatBs(25.0 * 1006.78425896))
+        assertEquals("Bs. 0,00", svc.formatBs(0.0))
+
+        assertEquals(true, svc.isBolivaresPaymentMethod("Pago Móvil"))
+        assertEquals(true, svc.isBolivaresPaymentMethod("pago movil"))
+        assertEquals(true, svc.isBolivaresPaymentMethod("Transferencia"))
+        assertEquals(true, svc.isBolivaresPaymentMethod("Cuenta Bancaria Nacional"))
+        assertEquals(false, svc.isBolivaresPaymentMethod("Binance"))
+        assertEquals(false, svc.isBolivaresPaymentMethod("Zelle"))
+        assertEquals(false, svc.isBolivaresPaymentMethod("Efectivo"))
+        assertEquals(false, svc.isBolivaresPaymentMethod(null))
+
+        val fullBsReceipt = com.example.data.share.ShareListingHelper.buildWhatsAppReceiptText(
+            items = listOf(com.example.data.share.ShareListingHelper.ReceiptLineItem("Bujías", 1, 25.0)),
+            channel = com.example.data.model.SaleChannel.DIRECT,
+            customerName = "María",
+            customerPhone = "04121234567",
+            note = null,
+            dateTimeText = "18/12/2026 09:30",
+            paymentMethod = "Pago Móvil",
+            paymentInfoText = "Pago Móvil: 0102 · 0412-0000000",
+            companyName = "Marauno Parts C.A",
+            bsRateLabel = "Euro oficial",
+            bsRateValue = 1006.78425896
+        )
+        assertEquals(true, fullBsReceipt.contains("*Total a pagar (Bs.): Bs. 25.169,61*"))
+        assertEquals(true, fullBsReceipt.contains("Tasa Euro oficial: Bs. 1.006,78"))
+        assertEquals(false, fullBsReceipt.contains("BCV", ignoreCase = true))
+
+        val partialBsReceipt = com.example.data.share.ShareListingHelper.buildWhatsAppReceiptText(
+            items = listOf(com.example.data.share.ShareListingHelper.ReceiptLineItem("Kit embrague", 1, 100.0)),
+            channel = com.example.data.model.SaleChannel.DIRECT,
+            customerName = "Pedro",
+            customerPhone = "04141112233",
+            note = null,
+            dateTimeText = "18/12/2026 09:35",
+            paymentMethod = "Transferencia",
+            paymentInfoText = "Cuenta Bancaria: Provincial",
+            paidAmountUsd = 40.0,
+            bsRateLabel = "USDT P2P",
+            bsRateValue = 1075.85
+        )
+        assertEquals(true, partialBsReceipt.contains("Abonado: $40.00 USD"))
+        assertEquals(true, partialBsReceipt.contains("*Saldo pendiente: $60.00 USD*"))
+        assertEquals(true, partialBsReceipt.contains("*Monto a pagar pendiente (Bs.): Bs. 64.551,00*"))
+        assertEquals(true, partialBsReceipt.contains("Tasa USDT P2P: Bs. 1.075,85"))
+    }
 }

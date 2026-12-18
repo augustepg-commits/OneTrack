@@ -146,6 +146,7 @@ fun CatalogScreen(
     isSavingSale: Boolean = false,
     customers: List<CustomerSummary> = emptyList(),
     defaultMlCommissionPercent: Double = BusinessProfile.DEFAULT_ML_COMMISSION_PERCENT,
+    businessProfile: BusinessProfile = BusinessProfile.DEFAULT,
     gridState: LazyGridState = rememberLazyGridState(),
     onSearchChange: (String) -> Unit,
     onFilterChange: (CatalogFilter) -> Unit,
@@ -805,6 +806,7 @@ fun CatalogScreen(
                 isSaving = isSavingSale,
                 customers = customers,
                 defaultMlCommissionPercent = defaultMlCommissionPercent,
+                businessProfile = businessProfile,
                 onUpdateExternalQuantity = { productId, nextQty ->
                     multiSaleCart = multiSaleCart + (productId to nextQty)
                 },

@@ -19,9 +19,10 @@ val SHIPPING_CARRIERS = listOf(
 
 val PAYMENT_METHODS = listOf(
     "Pago Móvil",
+    "Transferencia",
+    "Binance",
     "Zelle",
     "Efectivo",
-    "Transferencia",
     "Otro"
 )
 
@@ -48,6 +49,9 @@ data class BusinessProfile(
     val defaultDeliveryNote: String = DEFAULT_DELIVERY_NOTE,
     val logoBase64: String? = null,
     val mlCommissionPercent: Double = DEFAULT_ML_COMMISSION_PERCENT,
+    val pagoMovilInfo: String = DEFAULT_PAGO_MOVIL,
+    val bankAccountInfo: String = DEFAULT_BANK_ACCOUNT,
+    val binanceInfo: String = DEFAULT_BINANCE,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     @get:Exclude
@@ -62,6 +66,42 @@ data class BusinessProfile(
     val displayCity: String
         get() = city.trim().ifBlank { DEFAULT_CITY }
 
+    @get:Exclude
+    val hasAnyPaymentInfo: Boolean
+        get() = pagoMovilInfo.isNotBlank() || bankAccountInfo.isNotBlank() || binanceInfo.isNotBlank()
+
+    /**
+     * Formats configured payment instructions for customer-facing messages.
+     * If [preferredMethod] matches one of the configured accounts, that account is returned first;
+     * otherwise all configured accounts are included.
+     */
+    fun formatPaymentInfoForMessage(preferredMethod: String? = null): String {
+        val pm = pagoMovilInfo.trim()
+        val bank = bankAccountInfo.trim()
+        val bin = binanceInfo.trim()
+        if (pm.isEmpty() && bank.isEmpty() && bin.isEmpty()) return ""
+
+        val methodKey = preferredMethod?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val matched = when {
+            (methodKey.contains("móvil") || methodKey.contains("movil")) && pm.isNotEmpty() ->
+                listOf("• Pago Móvil:\n$pm")
+            (methodKey.contains("transferencia") || methodKey.contains("banco") || methodKey.contains("bancaria")) && bank.isNotEmpty() ->
+                listOf("• Cuenta Bancaria:\n$bank")
+            methodKey.contains("binance") && bin.isNotEmpty() ->
+                listOf("• Binance:\n$bin")
+            methodKey == "efectivo" || methodKey == "zelle" -> emptyList()
+            else -> emptyList()
+        }
+        if (matched.isNotEmpty()) return matched.joinToString("\n")
+        if (methodKey == "efectivo") return ""
+
+        return buildList {
+            if (pm.isNotEmpty()) add("• Pago Móvil:\n$pm")
+            if (bank.isNotEmpty()) add("• Cuenta Bancaria:\n$bank")
+            if (bin.isNotEmpty()) add("• Binance:\n$bin")
+        }.joinToString("\n")
+    }
+
     companion object {
         const val DOC_ID = "business_profile"
         const val DEFAULT_COMPANY_NAME = "Marauno Parts C.A"
@@ -73,6 +113,9 @@ data class BusinessProfile(
         const val DEFAULT_QUOTATION_NOTE = "La cotización es válida por 7 días."
         const val DEFAULT_DELIVERY_NOTE = ""
         const val DEFAULT_ML_COMMISSION_PERCENT = 16.0
+        const val DEFAULT_PAGO_MOVIL = ""
+        const val DEFAULT_BANK_ACCOUNT = ""
+        const val DEFAULT_BINANCE = ""
 
         val DEFAULT = BusinessProfile()
     }

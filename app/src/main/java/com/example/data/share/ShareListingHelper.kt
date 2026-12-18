@@ -108,22 +108,43 @@ object ShareListingHelper {
         customerName: String?,
         customerPhone: String?,
         note: String?,
-        dateTimeText: String? = null
+        dateTimeText: String? = null,
+        paymentMethod: String? = null,
+        paymentInfoText: String? = null,
+        shippingCarrier: String? = null,
+        shippingDestination: String? = null,
+        customerIdNumber: String? = null,
+        trackingNumber: String? = null,
+        isPendingShipment: Boolean = false,
+        companyName: String? = null,
+        paidAmountUsd: Double? = null,
+        bsRateLabel: String? = null,
+        bsRateValue: Double? = null
     ): String {
         val formattedDate = dateTimeText ?: SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("America/Caracas")
         }.format(Date())
         val total = items.sumOf { it.unitPriceUsd * it.quantity }
+        val cleanPaid = paidAmountUsd?.takeIf { it > 0.005 && it < total - 0.005 }
+        val remainingUsd = if (cleanPaid != null) (total - cleanPaid).coerceAtLeast(0.0) else total
+        val validRate = bsRateValue?.takeIf { !it.isNaN() && it > 0.0 }
+        val headerTitle = companyName?.trim()?.takeIf { it.isNotEmpty() } ?: "OneStock"
         val sb = StringBuilder()
-        sb.append("*RECIBO DE COMPRA · OneStock*\n")
+        sb.append("*RECIBO DE COMPRA · ").append(headerTitle).append("*\n")
         sb.append("Fecha: ").append(formattedDate).append('\n')
         if (!customerName.isNullOrBlank()) {
             sb.append("Cliente: ").append(customerName.trim()).append('\n')
+        }
+        if (!customerIdNumber.isNullOrBlank()) {
+            sb.append("C.I./RIF: ").append(customerIdNumber.trim()).append('\n')
         }
         if (!customerPhone.isNullOrBlank()) {
             sb.append("Teléfono: ").append(customerPhone.trim()).append('\n')
         }
         sb.append("Canal: ").append(channel.label).append('\n')
+        if (!paymentMethod.isNullOrBlank()) {
+            sb.append("Método de pago: ").append(paymentMethod.trim()).append('\n')
+        }
         sb.append("------------------------\n")
         for (item in items) {
             val lineTotal = item.unitPriceUsd * item.quantity
@@ -137,6 +158,43 @@ object ShareListingHelper {
         }
         sb.append("------------------------\n")
         sb.append("*Total: ").append(formatUsd(total)).append(" USD*\n")
+        if (cleanPaid != null) {
+            sb.append("Abonado: ").append(formatUsd(cleanPaid)).append(" USD\n")
+            sb.append("*Saldo pendiente: ").append(formatUsd(remainingUsd)).append(" USD*\n")
+        }
+        if (validRate != null) {
+            val label = bsRateLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "Bolívares"
+            val bsAmount = com.example.data.currency.VenezuelaExchangeRateService.formatBs(remainingUsd * validRate)
+            val rateText = com.example.data.currency.VenezuelaExchangeRateService.formatRate(validRate)
+            val amountLabel = if (cleanPaid != null) "Monto a pagar pendiente (Bs.)" else "Total a pagar (Bs.)"
+            sb.append("*").append(amountLabel).append(": ").append(bsAmount).append("*\n")
+            sb.append("Tasa ").append(label).append(": ").append(rateText).append('\n')
+        }
+        val hasShippingInfo = isPendingShipment ||
+            !shippingCarrier.isNullOrBlank() ||
+            !shippingDestination.isNullOrBlank() ||
+            !trackingNumber.isNullOrBlank()
+        if (hasShippingInfo) {
+            sb.append("\n*Datos de envío:*\n")
+            if (!shippingCarrier.isNullOrBlank()) {
+                sb.append("• Agencia: ").append(shippingCarrier.trim()).append('\n')
+            }
+            if (!shippingDestination.isNullOrBlank()) {
+                val destLabel = if (shippingCarrier.equals("Entrega personal", ignoreCase = true)) {
+                    "Dirección"
+                } else {
+                    "Sucursal / Destino"
+                }
+                sb.append("• ").append(destLabel).append(": ").append(shippingDestination.trim()).append('\n')
+            }
+            if (!trackingNumber.isNullOrBlank()) {
+                sb.append("• Guía: ").append(trackingNumber.trim()).append('\n')
+            }
+        }
+        if (!paymentInfoText.isNullOrBlank()) {
+            sb.append("\n*Datos de pago:*\n")
+            sb.append(paymentInfoText.trim()).append('\n')
+        }
         if (!note.isNullOrBlank()) {
             sb.append("Nota: ").append(note.trim()).append('\n')
         }

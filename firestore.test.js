@@ -854,6 +854,9 @@ test("SaleRecord extended fields + documents, expenses, and business_profile rul
     defaultQuotationNote: "Válida por 7 días.",
     defaultDeliveryNote: "",
     mlCommissionPercent: 14.5,
+    pagoMovilInfo: "Banco 0102 · 0412-4431998 · J-29766904-3",
+    bankAccountInfo: "Banco Provincial · 0108-1234-56-0000000001",
+    binanceInfo: "Pay ID: 987654321",
     updatedAt: now,
   };
   await assertSucceeds(
@@ -869,6 +872,12 @@ test("SaleRecord extended fields + documents, expenses, and business_profile rul
     aliceDb.collection(`users/${ALICE_UID}/settings`).doc("business_profile").set({
       ...validProfile,
       mlCommissionPercent: 150,
+    })
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/settings`).doc("business_profile").set({
+      ...validProfile,
+      pagoMovilInfo: "x".repeat(301),
     })
   );
   await assertFails(

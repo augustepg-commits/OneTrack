@@ -207,6 +207,9 @@ data class LocalBusinessProfileEntity(
     val defaultDeliveryNote: String,
     val logoBase64: String?,
     val mlCommissionPercent: Double,
+    val pagoMovilInfo: String = "",
+    val bankAccountInfo: String = "",
+    val binanceInfo: String = "",
     val updatedAtMillis: Long
 ) {
     fun toDomain(): com.example.data.model.BusinessProfile =
@@ -222,6 +225,9 @@ data class LocalBusinessProfileEntity(
             defaultDeliveryNote = defaultDeliveryNote,
             logoBase64 = logoBase64,
             mlCommissionPercent = mlCommissionPercent,
+            pagoMovilInfo = pagoMovilInfo,
+            bankAccountInfo = bankAccountInfo,
+            binanceInfo = binanceInfo,
             updatedAt = Timestamp(Date(updatedAtMillis))
         )
 }

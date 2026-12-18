@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -29,7 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Person
@@ -60,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,11 +86,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.data.currency.BsExchangeRateType
+import com.example.data.currency.VenezuelaExchangeRateService
 import com.example.data.model.BusinessProfile
 import com.example.data.model.CustomerSummary
 import com.example.data.model.PAYMENT_METHODS
 import com.example.data.model.Product
 import com.example.data.model.ProductPhoto
+import com.example.data.model.SHIPPING_CARRIERS
 import com.example.data.model.SaleChannel
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.ProductThumbnailImage
@@ -95,6 +102,7 @@ import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.theme.OneStockMonoSmall
 import com.example.ui.viewmodel.InventoryViewModel
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private val BrandMercadoYellow = Color(0xFFFFE600)
@@ -118,6 +126,7 @@ fun RegisterSaleSheet(
     isSaving: Boolean,
     customers: List<CustomerSummary> = emptyList(),
     defaultMlCommissionPercent: Double = BusinessProfile.DEFAULT_ML_COMMISSION_PERCENT,
+    businessProfile: BusinessProfile = BusinessProfile.DEFAULT,
     initialCustomerName: String = "",
     initialCustomerPhone: String = "",
     initialNote: String = "",
@@ -180,13 +189,32 @@ fun RegisterSaleSheet(
     }
     var customerName by remember { mutableStateOf(initialCustomerName) }
     var customerPhone by remember { mutableStateOf(initialCustomerPhone) }
+    val initialParsedNote = remember(initialNote) { ShippingNoteCodec.parse(initialNote) }
+    var customerIdNumber by remember { mutableStateOf(initialParsedNote.customerIdNumber) }
+    var destinationAgency by remember { mutableStateOf(initialParsedNote.destinationAgency) }
     var suppressCustomerSuggestions by remember { mutableStateOf(initialCustomerName.isNotBlank()) }
-    var extraNote by remember { mutableStateOf(initialNote) }
+    var extraNote by remember { mutableStateOf(initialParsedNote.plainNote) }
     var isPendingShipment by remember { mutableStateOf(false) }
+    var shippingCarrier by remember { mutableStateOf<String?>(null) }
+    var trackingNumber by remember { mutableStateOf("") }
     var isPaid by remember { mutableStateOf(false) }
     var paymentMethod by remember { mutableStateOf<String?>(null) }
     var partialPaidText by remember { mutableStateOf("") }
     var showAddProductDialog by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var selectedBsRateType by remember { mutableStateOf(BsExchangeRateType.EURO_OFICIAL) }
+    var exchangeRates by remember { mutableStateOf(VenezuelaExchangeRateService.getCached()) }
+    var isLoadingRates by remember { mutableStateOf(false) }
+    val isBolivaresPayment = VenezuelaExchangeRateService.isBolivaresPaymentMethod(paymentMethod)
+    val activeBsRate = exchangeRates?.quoteFor(selectedBsRateType)?.rateBsPerUnit
+
+    LaunchedEffect(isBolivaresPayment) {
+        if (isBolivaresPayment && (exchangeRates == null || !exchangeRates!!.hasAnyRate)) {
+            isLoadingRates = true
+            exchangeRates = VenezuelaExchangeRateService.fetchRates()
+            isLoadingRates = false
+        }
+    }
 
     val mlCommissionPercent = remember(mlCommissionText, defaultMlCommissionPercent) {
         mlCommissionText.replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 100.0)
@@ -219,6 +247,9 @@ fun RegisterSaleSheet(
     val grandTotalRevenue = parsedLines.sumOf { it.third.first }
     val grandTotalCommission = parsedLines.sumOf { it.third.second.first }
     val grandTotalProfit = parsedLines.sumOf { it.third.second.second }
+    val parsedPartial = partialPaidText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val isPartialNow = !isPaid && parsedPartial > 0.005 && parsedPartial < grandTotalRevenue - 0.005
+    val remainingUsd = (grandTotalRevenue - parsedPartial).coerceAtLeast(0.0)
     val totalUnits = lines.sumOf { it.quantity }
     val allValid = lines.isNotEmpty() && lines.all { line ->
         val parsed = line.unitPriceText.replace(",", ".").toDoubleOrNull()
@@ -590,6 +621,12 @@ fun RegisterSaleSheet(
                             if (!chosen.phone.isNullOrBlank()) {
                                 customerPhone = chosen.phone
                             }
+                            if (customerIdNumber.isBlank() && !chosen.taxId.isNullOrBlank()) {
+                                customerIdNumber = chosen.taxId
+                            }
+                            if (destinationAgency.isBlank() && !chosen.address.isNullOrBlank()) {
+                                destinationAgency = chosen.address
+                            }
                             suppressCustomerSuggestions = true
                         }
                     )
@@ -635,7 +672,18 @@ fun RegisterSaleSheet(
                                 channel = selectedChannel,
                                 customerName = customerName,
                                 customerPhone = customerPhone,
-                                note = extraNote
+                                note = extraNote,
+                                paymentMethod = paymentMethod,
+                                paymentInfoText = businessProfile.formatPaymentInfoForMessage(paymentMethod).takeIf { it.isNotBlank() },
+                                shippingCarrier = shippingCarrier,
+                                shippingDestination = destinationAgency,
+                                customerIdNumber = customerIdNumber,
+                                trackingNumber = trackingNumber,
+                                isPendingShipment = isPendingShipment,
+                                companyName = businessProfile.displayCompanyName,
+                                paidAmountUsd = parsedPartial.takeIf { isPartialNow },
+                                bsRateLabel = if (isBolivaresPayment && activeBsRate != null) selectedBsRateType.label else null,
+                                bsRateValue = if (isBolivaresPayment) activeBsRate else null
                             )
                             ShareListingHelper.shareReceiptViaWhatsApp(
                                 context = context,
@@ -749,9 +797,146 @@ fun RegisterSaleSheet(
                     }
                 }
 
-                val parsedPartial = partialPaidText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-                val isPartialNow = !isPaid && parsedPartial > 0.005 && parsedPartial < grandTotalRevenue - 0.005
-                val remainingUsd = (grandTotalRevenue - parsedPartial).coerceAtLeast(0.0)
+                AnimatedVisibility(visible = isPendingShipment) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ext.surfaceInput,
+                        border = BorderStroke(1.dp, ext.warning.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Agencia y datos de envío",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                SHIPPING_CARRIERS.forEach { carrier ->
+                                    FilterChip(
+                                        selected = shippingCarrier == carrier,
+                                        onClick = {
+                                            if (!isSaving) {
+                                                shippingCarrier = if (shippingCarrier == carrier) null else carrier
+                                            }
+                                        },
+                                        label = { Text(carrier, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier
+                                            .align(Alignment.CenterVertically)
+                                            .testTag("sale_carrier_chip_$carrier")
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(visible = shippingCarrier != null) {
+                                val isPersonalDelivery = shippingCarrier == "Entrega personal"
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "Datos del cliente para el envío ($shippingCarrier)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = ext.warning
+                                    )
+                                    OutlinedTextField(
+                                        value = customerName,
+                                        onValueChange = {
+                                            if (it.length <= 120) {
+                                                customerName = it
+                                                suppressCustomerSuggestions = false
+                                            }
+                                        },
+                                        enabled = !isSaving,
+                                        label = { Text("Nombre y apellido") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = studioOutlinedFieldColors(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sale_shipping_name_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = customerIdNumber,
+                                        onValueChange = { if (it.length <= 32) customerIdNumber = it },
+                                        enabled = !isSaving,
+                                        label = { Text("Cédula / RIF") },
+                                        placeholder = { Text("Ej: V-12345678") },
+                                        leadingIcon = {
+                                            Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = studioOutlinedFieldColors(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sale_shipping_id_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = customerPhone,
+                                        onValueChange = { if (it.length <= 40) customerPhone = it },
+                                        enabled = !isSaving,
+                                        label = { Text("Teléfono de contacto") },
+                                        placeholder = { Text("04141234567") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Phone, contentDescription = null, tint = BrandWhatsAppGreen, modifier = Modifier.size(18.dp))
+                                        },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = studioOutlinedFieldColors(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sale_shipping_phone_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = destinationAgency,
+                                        onValueChange = { if (it.length <= 160) destinationAgency = it },
+                                        enabled = !isSaving,
+                                        label = {
+                                            Text(if (isPersonalDelivery) "Dirección de entrega" else "Agencia / sucursal de destino")
+                                        },
+                                        placeholder = {
+                                            Text(
+                                                if (isPersonalDelivery) "Ej: Centro, Av. Bolívar"
+                                                else "Ej: $shippingCarrier Av. Bolívar Norte, Valencia"
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        },
+                                        singleLine = false,
+                                        maxLines = 2,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = studioOutlinedFieldColors(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sale_shipping_destination_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = trackingNumber,
+                                        onValueChange = { if (it.length <= 80) trackingNumber = it },
+                                        enabled = !isSaving,
+                                        label = { Text("Número de guía (opcional)") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = studioOutlinedFieldColors(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sale_tracking_input")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -850,9 +1035,30 @@ fun RegisterSaleSheet(
                                             }
                                         },
                                         label = { Text(method, style = MaterialTheme.typography.labelSmall) },
-                                        modifier = Modifier.align(Alignment.CenterVertically)
+                                        modifier = Modifier
+                                            .align(Alignment.CenterVertically)
+                                            .testTag("sale_payment_chip_$method")
                                     )
                                 }
+                            }
+                            AnimatedVisibility(visible = isBolivaresPayment) {
+                                BolivaresRateSelectorPanel(
+                                    amountUsdToPay = if (isPartialNow) remainingUsd else grandTotalRevenue,
+                                    selectedRateType = selectedBsRateType,
+                                    ratesSnapshot = exchangeRates,
+                                    isLoading = isLoadingRates,
+                                    onSelectRateType = { selectedBsRateType = it },
+                                    onRefresh = {
+                                        scope.launch {
+                                            isLoadingRates = true
+                                            exchangeRates = VenezuelaExchangeRateService.fetchRates(forceRefresh = true)
+                                            isLoadingRates = false
+                                        }
+                                    },
+                                    testTagPrefix = "sale_sheet",
+                                    amountLabel = if (isPartialNow) "Resta por pagar (Bs.)" else "Total a pagar (Bs.)",
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
                             }
                         }
                     }
@@ -938,10 +1144,16 @@ fun RegisterSaleSheet(
                             finalUnitPriceUsd = unitPrice
                         )
                     }
+                    val composedShippingNote = ShippingNoteCodec.compose(
+                        customerIdNumber = customerIdNumber,
+                        destinationAgency = destinationAgency,
+                        shippingCarrier = shippingCarrier,
+                        plainNote = extraNote
+                    )
                     val combinedNote = listOfNotNull(
                         customerName.trim().takeIf { it.isNotEmpty() },
                         customerPhone.trim().takeIf { it.isNotEmpty() },
-                        extraNote.trim().takeIf { it.isNotEmpty() }
+                        composedShippingNote
                     ).joinToString(" · ").take(300).takeIf { it.isNotEmpty() }
 
                     val cleanName = customerName.trim().take(120).takeIf { it.isNotEmpty() }
@@ -960,7 +1172,11 @@ fun RegisterSaleSheet(
                         SaleOrderExtras(
                             paymentMethod = paymentMethod,
                             paidAmountUsd = effectivePartial,
-                            commissionRate = mlCommissionRateOverride
+                            commissionRate = mlCommissionRateOverride,
+                            shippingCarrier = shippingCarrier,
+                            trackingNumber = trackingNumber.trim().takeIf { it.isNotEmpty() },
+                            bsRateType = if (isBolivaresPayment) selectedBsRateType else null,
+                            bsRateValue = if (isBolivaresPayment) activeBsRate else null
                         )
                     )
                 },

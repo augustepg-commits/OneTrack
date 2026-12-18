@@ -91,6 +91,7 @@ import com.example.data.model.UiState
 import com.example.data.share.BusinessDocumentDraft
 import com.example.data.share.BusinessDocumentType
 import com.example.data.share.CsvExportHelper
+import com.example.data.share.ShareListingHelper
 import com.example.ui.components.OneStockBottomBar
 import com.example.ui.components.OneStockMenuDrawerOverlay
 import com.example.ui.components.OneStockSettingsSheet
@@ -111,10 +112,13 @@ import com.example.ui.screens.PendingShipmentsDialog
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProductFormSheet
 import com.example.ui.screens.RegisterSaleSheet
+import com.example.ui.screens.SaleCompletedShareData
+import com.example.ui.screens.SaleCompletedShareDialog
 import com.example.ui.screens.SaleOrderExtras
 import com.example.ui.screens.SalesHistoryScreen
 import com.example.ui.screens.SalesProfitScreen
 import com.example.ui.screens.SharePortableCatalogDialog
+import com.example.ui.screens.ShippingNoteCodec
 import com.example.ui.screens.toDraft
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.theme.OneStockThemeMode
@@ -475,6 +479,7 @@ private fun AuthenticatedRepuestoApp(
     var sellingInitialCustomerPhone by remember { mutableStateOf("") }
     var sellingInitialNote by remember { mutableStateOf("") }
     var convertingQuoteId by remember { mutableStateOf<String?>(null) }
+    var completedSaleShareData by remember { mutableStateOf<SaleCompletedShareData?>(null) }
 
     val catalogGridState = rememberLazyGridState()
     val openImportMlAction = remember(inventoryViewModel) {
@@ -541,6 +546,7 @@ private fun AuthenticatedRepuestoApp(
         showBusinessProfileDialog = false
         showCustomersDialog = false
         showPendingShipmentsDialog = false
+        completedSaleShareData = null
     }
 
     val selectedProduct = remember(productsState, selectedProductId) {
@@ -757,6 +763,7 @@ private fun AuthenticatedRepuestoApp(
                                 isSavingSale = isSaving,
                                 customers = if (isCollaboratorMode) emptyList() else customers,
                                 defaultMlCommissionPercent = businessProfile.mlCommissionPercent,
+                                businessProfile = businessProfile,
                                 gridState = catalogGridState,
                                 onSearchChange = inventoryViewModel::setSearchQuery,
                                 onFilterChange = inventoryViewModel::setFilter,
@@ -783,10 +790,47 @@ private fun AuthenticatedRepuestoApp(
                                             customerPhone = customerPhone,
                                             isPendingShipment = isPendingShipment,
                                             isPaid = isPaid,
+                                            shippingCarrier = extras.shippingCarrier,
+                                            trackingNumber = extras.trackingNumber,
                                             paymentMethod = extras.paymentMethod,
                                             totalPaidAmountUsd = extras.paidAmountUsd,
                                             commissionRate = extras.commissionRate,
-                                            onSold = onDone
+                                            onSold = {
+                                                val parsed = ShippingNoteCodec.parse(
+                                                    note?.split(" · ")
+                                                        ?.map { it.trim() }
+                                                        ?.filterNot {
+                                                            it.isEmpty() ||
+                                                                (!customerName.isNullOrBlank() && it.equals(customerName, ignoreCase = true)) ||
+                                                                (!customerPhone.isNullOrBlank() && it.equals(customerPhone, ignoreCase = true))
+                                                        }
+                                                        ?.joinToString(" · ")
+                                                )
+                                                completedSaleShareData = SaleCompletedShareData(
+                                                    items = items.map {
+                                                        ShareListingHelper.ReceiptLineItem(
+                                                            title = it.product.title,
+                                                            quantity = it.quantity,
+                                                            unitPriceUsd = it.finalUnitPriceUsd
+                                                        )
+                                                    },
+                                                    channel = channel,
+                                                    customerName = customerName,
+                                                    customerIdNumber = parsed.customerIdNumber.takeIf { it.isNotBlank() },
+                                                    customerPhone = customerPhone,
+                                                    note = parsed.plainNote.takeIf { it.isNotBlank() },
+                                                    paymentMethod = extras.paymentMethod,
+                                                    isPaid = isPaid,
+                                                    shippingCarrier = extras.shippingCarrier,
+                                                    shippingDestination = parsed.destinationAgency.takeIf { it.isNotBlank() },
+                                                    trackingNumber = extras.trackingNumber,
+                                                    isPendingShipment = isPendingShipment,
+                                                    paidAmountUsd = extras.paidAmountUsd,
+                                                    bsRateType = extras.bsRateType,
+                                                    bsRateValue = extras.bsRateValue
+                                                )
+                                                onDone()
+                                            }
                                         )
                                     }
                                 },
@@ -1318,11 +1362,45 @@ private fun AuthenticatedRepuestoApp(
             isSaving = isSaving,
             customers = if (isCollaboratorMode) emptyList() else customers,
             defaultMlCommissionPercent = businessProfile.mlCommissionPercent,
+            businessProfile = businessProfile,
             initialCustomerName = sellingInitialCustomerName,
             initialCustomerPhone = sellingInitialCustomerPhone,
             initialNote = sellingInitialNote,
             onConfirmSale = { items, channel, note, customerName, customerPhone, isPendingShipment, isPaid, extras ->
                 val clearSaleState: () -> Unit = {
+                    val parsedNote = ShippingNoteCodec.parse(
+                        note?.split(" · ")
+                            ?.map { it.trim() }
+                            ?.filterNot {
+                                it.isEmpty() ||
+                                    (!customerName.isNullOrBlank() && it.equals(customerName, ignoreCase = true)) ||
+                                    (!customerPhone.isNullOrBlank() && it.equals(customerPhone, ignoreCase = true))
+                            }
+                            ?.joinToString(" · ")
+                    )
+                    completedSaleShareData = SaleCompletedShareData(
+                        items = items.map {
+                            ShareListingHelper.ReceiptLineItem(
+                                title = it.product.title,
+                                quantity = it.quantity,
+                                unitPriceUsd = it.finalUnitPriceUsd
+                            )
+                        },
+                        channel = channel,
+                        customerName = customerName,
+                        customerIdNumber = parsedNote.customerIdNumber.takeIf { it.isNotBlank() },
+                        customerPhone = customerPhone,
+                        note = parsedNote.plainNote.takeIf { it.isNotBlank() },
+                        paymentMethod = extras.paymentMethod,
+                        isPaid = isPaid,
+                        shippingCarrier = extras.shippingCarrier,
+                        shippingDestination = parsedNote.destinationAgency.takeIf { it.isNotBlank() },
+                        trackingNumber = extras.trackingNumber,
+                        isPendingShipment = isPendingShipment,
+                        paidAmountUsd = extras.paidAmountUsd,
+                        bsRateType = extras.bsRateType,
+                        bsRateValue = extras.bsRateValue
+                    )
                     val quoteId = convertingQuoteId
                     if (!quoteId.isNullOrBlank()) {
                         salesViewModel.markDocumentConverted(quoteId)
@@ -1345,6 +1423,8 @@ private fun AuthenticatedRepuestoApp(
                         customerPhone = customerPhone,
                         isPendingShipment = isPendingShipment,
                         isPaid = isPaid,
+                        shippingCarrier = extras.shippingCarrier,
+                        trackingNumber = extras.trackingNumber,
                         paymentMethod = extras.paymentMethod,
                         paidAmountUsd = extras.paidAmountUsd,
                         commissionRate = extras.commissionRate,
@@ -1359,6 +1439,8 @@ private fun AuthenticatedRepuestoApp(
                         customerPhone = customerPhone,
                         isPendingShipment = isPendingShipment,
                         isPaid = isPaid,
+                        shippingCarrier = extras.shippingCarrier,
+                        trackingNumber = extras.trackingNumber,
                         paymentMethod = extras.paymentMethod,
                         totalPaidAmountUsd = extras.paidAmountUsd,
                         commissionRate = extras.commissionRate,
@@ -1373,6 +1455,15 @@ private fun AuthenticatedRepuestoApp(
                 sellingInitialNote = ""
                 sellingItems = emptyList()
             }
+        )
+    }
+
+    val pendingShareAfterSale = completedSaleShareData
+    if (pendingShareAfterSale != null) {
+        SaleCompletedShareDialog(
+            data = pendingShareAfterSale,
+            businessProfile = businessProfile,
+            onDismiss = { completedSaleShareData = null }
         )
     }
 

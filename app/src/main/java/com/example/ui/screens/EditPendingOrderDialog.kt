@@ -29,9 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -228,8 +230,11 @@ internal fun EditPendingOrderDialog(
     }
     var customerName by remember(order.orderId) { mutableStateOf(order.customerName.orEmpty()) }
     var customerPhone by remember(order.orderId) { mutableStateOf(order.customerPhone.orEmpty()) }
+    val parsedShipping = remember(order.orderId) { ShippingNoteCodec.parse(order.extraNote) }
+    var customerIdNumber by remember(order.orderId) { mutableStateOf(parsedShipping.customerIdNumber) }
+    var destinationAgency by remember(order.orderId) { mutableStateOf(parsedShipping.destinationAgency) }
     var suppressCustomerSuggestions by remember(order.orderId) { mutableStateOf(true) }
-    var extraNote by remember(order.orderId) { mutableStateOf(order.extraNote.orEmpty()) }
+    var extraNote by remember(order.orderId) { mutableStateOf(parsedShipping.plainNote) }
     var isPaid by remember(order.orderId) { mutableStateOf(order.isPaid) }
     var paymentMethod by remember(order.orderId) { mutableStateOf(order.paymentMethod) }
     var partialPaidText by remember(order.orderId) {
@@ -613,6 +618,12 @@ internal fun EditPendingOrderDialog(
                                     if (!chosen.phone.isNullOrBlank()) {
                                         customerPhone = chosen.phone
                                     }
+                                    if (customerIdNumber.isBlank() && !chosen.taxId.isNullOrBlank()) {
+                                        customerIdNumber = chosen.taxId
+                                    }
+                                    if (destinationAgency.isBlank() && !chosen.address.isNullOrBlank()) {
+                                        destinationAgency = chosen.address
+                                    }
                                     suppressCustomerSuggestions = true
                                 }
                             )
@@ -667,6 +678,51 @@ internal fun EditPendingOrderDialog(
                                     modifier = Modifier.align(Alignment.CenterVertically)
                                 )
                             }
+                        }
+                        val isPersonalDelivery = shippingCarrier == "Entrega personal"
+                        if (shippingCarrier != null || isPendingShipment || customerIdNumber.isNotBlank() || destinationAgency.isNotBlank()) {
+                            OutlinedTextField(
+                                value = customerIdNumber,
+                                onValueChange = { if (it.length <= 32) customerIdNumber = it },
+                                enabled = !isSaving,
+                                label = { Text("Cédula / RIF del destinatario (opcional)") },
+                                placeholder = { Text("Ej: V-12345678") },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = studioOutlinedFieldColors(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("edit_order_customer_id_input")
+                            )
+                            OutlinedTextField(
+                                value = destinationAgency,
+                                onValueChange = { if (it.length <= 160) destinationAgency = it },
+                                enabled = !isSaving,
+                                label = {
+                                    Text(
+                                        if (isPersonalDelivery) "Dirección de entrega (opcional)"
+                                        else "Agencia / sucursal de destino (opcional)"
+                                    )
+                                },
+                                placeholder = {
+                                    Text(
+                                        if (isPersonalDelivery) "Ej: Centro, Av. Bolívar"
+                                        else "Ej: ${shippingCarrier ?: "MRW"} Av. Bolívar Norte, Valencia"
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                maxLines = 2,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = studioOutlinedFieldColors(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("edit_order_destination_agency_input")
+                            )
                         }
                         OutlinedTextField(
                             value = trackingNumber,
@@ -856,12 +912,18 @@ internal fun EditPendingOrderDialog(
                                 val enteredPaid = partialPaidText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                                 val effectivePaid = isPaid || (enteredPaid > 0.005 && enteredPaid >= totalRevenue - 0.005)
                                 val effectivePartial = if (!effectivePaid && enteredPaid > 0.005) enteredPaid else null
+                                val composedNote = ShippingNoteCodec.compose(
+                                    customerIdNumber = customerIdNumber,
+                                    destinationAgency = destinationAgency,
+                                    shippingCarrier = shippingCarrier,
+                                    plainNote = extraNote
+                                )
                                 onSave(
                                     parsedInputs,
                                     channel,
                                     customerName.trim().takeIf { it.isNotEmpty() },
                                     customerPhone.trim().takeIf { it.isNotEmpty() },
-                                    extraNote.trim().takeIf { it.isNotEmpty() },
+                                    composedNote,
                                     effectivePaid,
                                     isPendingShipment,
                                     SaleOrderExtras(

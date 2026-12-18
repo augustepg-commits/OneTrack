@@ -351,7 +351,7 @@ fun PendingShipmentsDialog(
                                         ShareListingHelper.openWhatsAppChat(
                                             context = context,
                                             rawPhone = phone,
-                                            message = order.buildWhatsAppQuickMessage()
+                                            message = order.buildWhatsAppQuickMessage(businessProfile)
                                         ).onFailure { err ->
                                             Toast.makeText(
                                                 context,
