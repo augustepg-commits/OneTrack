@@ -780,6 +780,38 @@ test("SaleRecord extended fields + documents, expenses, and business_profile rul
       .doc("sale_ext_1")
       .update({ paidAmountUsd: -5.0 })
   );
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ext_bs")
+      .set(
+        validSalePayload(ALICE_UID, "prod_1", now, {
+          paymentMethod: "Pago Móvil",
+          bsRateType: "EUR",
+          bsRateValue: 1006.78,
+        })
+      )
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ext_bs")
+      .update({
+        bsRateType: "USDT",
+        bsRateValue: 1075.85,
+      })
+  );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ext_bad_bs")
+      .set(
+        validSalePayload(ALICE_UID, "prod_1", now, {
+          bsRateType: "BTC",
+          bsRateValue: 100.0,
+        })
+      )
+  );
 
   // Business documents
   const validDoc = {
@@ -861,6 +893,12 @@ test("SaleRecord extended fields + documents, expenses, and business_profile rul
   };
   await assertSucceeds(
     aliceDb.collection(`users/${ALICE_UID}/settings`).doc("business_profile").set(validProfile)
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/settings`).doc("business_profile").set({
+      ...validProfile,
+      city: "",
+    })
   );
   await assertSucceeds(
     aliceDb.collection(`users/${ALICE_UID}/settings`).doc("business_profile").get()

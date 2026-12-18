@@ -6,8 +6,8 @@ import androidx.compose.ui.graphics.Color
 // OneStock Light Color Tokens
 val OneStockLightPrimary = Color(0xFF005BBF)
 val OneStockLightOnPrimary = Color(0xFFFFFFFF)
-val OneStockLightPrimaryContainer = Color(0xFF1A73E8)
-val OneStockLightOnPrimaryContainer = Color(0xFFFFFFFF)
+val OneStockLightPrimaryContainer = Color(0xFFD8E2FF)
+val OneStockLightOnPrimaryContainer = Color(0xFF002D6F)
 val OneStockLightSecondary = Color(0xFF475E8C)
 val OneStockLightOnSecondary = Color(0xFFFFFFFF)
 val OneStockLightSecondaryContainer = Color(0xFFD8E2FF)
@@ -42,8 +42,8 @@ val OneStockLightInversePrimary = Color(0xFFADC7FF)
 // OneStock Dark Color Tokens
 val OneStockDarkPrimary = Color(0xFFADC7FF)
 val OneStockDarkOnPrimary = Color(0xFF002E68)
-val OneStockDarkPrimaryContainer = Color(0xFF1A73E8)
-val OneStockDarkOnPrimaryContainer = Color(0xFFFFFFFF)
+val OneStockDarkPrimaryContainer = Color(0xFF1E3A6E)
+val OneStockDarkOnPrimaryContainer = Color(0xFFD8E2FF)
 val OneStockDarkSecondary = Color(0xFFAFC7FB)
 val OneStockDarkOnSecondary = Color(0xFF15305B)
 val OneStockDarkSecondaryContainer = Color(0xFF2E4673)
@@ -148,4 +148,11 @@ val ChartTeal = Color(0xFF14B8A6)
 val ChartMercadoYellow = Color(0xFFEAB308)
 val ChartFacebookBlue = Color(0xFF1877F2)
 val ChartWhatsAppGreen = Color(0xFF25D366)
+
+// Channel brand tokens shared across sale, shipping, and history screens
+val BrandMercadoYellow = Color(0xFFFFE600)
+val BrandMercadoNavy = Color(0xFF2D3277)
+val BrandFacebookBlue = ChartFacebookBlue
+val BrandWhatsAppGreen = ChartWhatsAppGreen
+val BrandWhatsAppDark = Color(0xFF075E54)
 

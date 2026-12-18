@@ -60,6 +60,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,18 +99,17 @@ import com.example.data.model.SaleChannel
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.ProductThumbnailImage
 import com.example.ui.components.studioOutlinedFieldColors
+import com.example.ui.theme.BrandFacebookBlue
+import com.example.ui.theme.BrandMercadoNavy
+import com.example.ui.theme.BrandMercadoYellow
+import com.example.ui.theme.BrandWhatsAppDark
+import com.example.ui.theme.BrandWhatsAppGreen
 import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.theme.OneStockMonoSmall
 import com.example.ui.viewmodel.InventoryViewModel
 import kotlinx.coroutines.launch
 import java.util.Locale
-
-private val BrandMercadoYellow = Color(0xFFFFE600)
-private val BrandMercadoNavy = Color(0xFF2D3277)
-private val BrandFacebookBlue = Color(0xFF1877F2)
-private val BrandWhatsAppGreen = Color(0xFF25D366)
-private val BrandWhatsAppDark = Color(0xFF075E54)
 
 private data class SaleEditableLine(
     val product: Product,
@@ -132,6 +132,7 @@ fun RegisterSaleSheet(
     initialNote: String = "",
     onUpdateExternalQuantity: ((productId: String, nextQty: Int) -> Unit)? = null,
     onRemoveExternalItem: ((productId: String) -> Unit)? = null,
+    onOpenBusinessProfile: (() -> Unit)? = null,
     onConfirmSale: (
         items: List<InventoryViewModel.MultiSaleItemInput>,
         channel: SaleChannel,
@@ -203,13 +204,15 @@ fun RegisterSaleSheet(
     var showAddProductDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var selectedBsRateType by remember { mutableStateOf(BsExchangeRateType.EURO_OFICIAL) }
+    val liveRates by VenezuelaExchangeRateService.ratesFlow.collectAsState()
     var exchangeRates by remember { mutableStateOf(VenezuelaExchangeRateService.getCached()) }
+    val effectiveRates = liveRates ?: exchangeRates
     var isLoadingRates by remember { mutableStateOf(false) }
     val isBolivaresPayment = VenezuelaExchangeRateService.isBolivaresPaymentMethod(paymentMethod)
-    val activeBsRate = exchangeRates?.quoteFor(selectedBsRateType)?.rateBsPerUnit
+    val activeBsRate = effectiveRates?.quoteFor(selectedBsRateType)?.rateBsPerUnit
 
     LaunchedEffect(isBolivaresPayment) {
-        if (isBolivaresPayment && (exchangeRates == null || !exchangeRates!!.hasAnyRate)) {
+        if (isBolivaresPayment && (effectiveRates == null || !effectiveRates.hasAnyRate || effectiveRates.isFromOfflineCache)) {
             isLoadingRates = true
             exchangeRates = VenezuelaExchangeRateService.fetchRates()
             isLoadingRates = false
@@ -227,7 +230,8 @@ fun RegisterSaleSheet(
 
     val parsedLines = remember(lines, selectedChannel, mlCommissionRateOverride) {
         lines.map { line ->
-            val unitPrice = line.unitPriceText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            val unitPrice = line.unitPriceText.replace(",", ".").toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
             val gross = unitPrice * line.quantity
             val commission = selectedChannel.calculateCommissionUsd(
                 unitSalePriceUsd = unitPrice,
@@ -247,13 +251,17 @@ fun RegisterSaleSheet(
     val grandTotalRevenue = parsedLines.sumOf { it.third.first }
     val grandTotalCommission = parsedLines.sumOf { it.third.second.first }
     val grandTotalProfit = parsedLines.sumOf { it.third.second.second }
-    val parsedPartial = partialPaidText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val parsedPartial = partialPaidText.replace(',', '.').toDoubleOrNull()
+        ?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
     val isPartialNow = !isPaid && parsedPartial > 0.005 && parsedPartial < grandTotalRevenue - 0.005
     val remainingUsd = (grandTotalRevenue - parsedPartial).coerceAtLeast(0.0)
     val totalUnits = lines.sumOf { it.quantity }
-    val allValid = lines.isNotEmpty() && lines.all { line ->
+    val hasInvalidPrice = lines.any { line ->
         val parsed = line.unitPriceText.replace(",", ".").toDoubleOrNull()
-        parsed != null && parsed >= 0.0 && line.quantity in 1..line.product.stock.toInt()
+        parsed == null || !parsed.isFinite() || parsed < 0.0 || parsed > 1_000_000.0
+    }
+    val allValid = lines.isNotEmpty() && !hasInvalidPrice && lines.all { line ->
+        line.quantity in 1..line.product.stock.toInt()
     }
 
     ModalBottomSheet(
@@ -457,14 +465,21 @@ fun RegisterSaleSheet(
                                     }
                                 }
 
+                                val parsedLinePrice = line.unitPriceText.replace(",", ".").toDoubleOrNull()
+                                val linePriceInvalid = parsedLinePrice == null || !parsedLinePrice.isFinite() || parsedLinePrice < 0.0 || parsedLinePrice > 1_000_000.0
                                 OutlinedTextField(
                                     value = line.unitPriceText,
                                     onValueChange = { raw ->
+                                        val filtered = raw.filter { it.isDigit() || it == '.' || it == ',' }
                                         lines = lines.map {
-                                            if (it.product.id == product.id) it.copy(unitPriceText = raw) else it
+                                            if (it.product.id == product.id) it.copy(unitPriceText = filtered) else it
                                         }
                                     },
                                     label = { Text("Precio USD") },
+                                    isError = linePriceInvalid,
+                                    supportingText = if (linePriceInvalid) {
+                                        { Text("Ingresa un precio válido") }
+                                    } else null,
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(
@@ -632,98 +647,26 @@ fun RegisterSaleSheet(
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = customerPhone,
-                        onValueChange = { customerPhone = it },
-                        label = { Text("Teléfono WhatsApp (opcional)") },
-                        placeholder = { Text("04141234567") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Phone,
-                                contentDescription = null,
-                                tint = BrandWhatsAppGreen
-                            )
-                        },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = studioOutlinedFieldColors(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("sale_customer_phone_input")
-                    )
-
-                    Surface(
-                        onClick = {
-                            val receiptItems = parsedLines.map { (line, unitPrice, _) ->
-                                ShareListingHelper.ReceiptLineItem(
-                                    title = line.product.title,
-                                    quantity = line.quantity,
-                                    unitPriceUsd = unitPrice
-                                )
-                            }
-                            val receipt = ShareListingHelper.buildWhatsAppReceiptText(
-                                items = receiptItems,
-                                channel = selectedChannel,
-                                customerName = customerName,
-                                customerPhone = customerPhone,
-                                note = extraNote,
-                                paymentMethod = paymentMethod,
-                                paymentInfoText = businessProfile.formatPaymentInfoForMessage(paymentMethod).takeIf { it.isNotBlank() },
-                                shippingCarrier = shippingCarrier,
-                                shippingDestination = destinationAgency,
-                                customerIdNumber = customerIdNumber,
-                                trackingNumber = trackingNumber,
-                                isPendingShipment = isPendingShipment,
-                                companyName = businessProfile.displayCompanyName,
-                                paidAmountUsd = parsedPartial.takeIf { isPartialNow },
-                                bsRateLabel = if (isBolivaresPayment && activeBsRate != null) selectedBsRateType.label else null,
-                                bsRateValue = if (isBolivaresPayment) activeBsRate else null
-                            )
-                            ShareListingHelper.shareReceiptViaWhatsApp(
-                                context = context,
-                                rawPhone = customerPhone,
-                                receiptText = receipt
-                            ).onFailure {
-                                Toast.makeText(
-                                    context,
-                                    "No se encontró una app para enviar el recibo.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = BrandWhatsAppGreen,
-                        contentColor = Color.White,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(54.dp)
-                            .testTag("send_whatsapp_receipt_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = "Enviar recibo por WhatsApp",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Recibo",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
+                OutlinedTextField(
+                    value = customerPhone,
+                    onValueChange = { customerPhone = it },
+                    label = { Text("Teléfono WhatsApp (opcional)") },
+                    placeholder = { Text("04141234567") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Phone,
+                            contentDescription = null,
+                            tint = BrandWhatsAppGreen
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = studioOutlinedFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sale_customer_phone_input")
+                )
 
                 OutlinedTextField(
                     value = extraNote,
@@ -768,7 +711,7 @@ fun RegisterSaleSheet(
                             verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Text(
-                                text = "Para enviar",
+                                text = "Por enviar",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = if (isPendingShipment) ext.onWarningContainer else MaterialTheme.colorScheme.onSurface
                             )
@@ -1041,6 +984,51 @@ fun RegisterSaleSheet(
                                     )
                                 }
                             }
+                            val requiresPaymentAccount = paymentMethod?.let { m ->
+                                val key = m.lowercase(Locale.ROOT)
+                                key.contains("móvil") || key.contains("movil") ||
+                                    key.contains("transferencia") || key.contains("binance")
+                            } == true
+                            val missingAccountInfo = requiresPaymentAccount &&
+                                businessProfile.formatPaymentInfoForMessage(paymentMethod).isEmpty()
+                            AnimatedVisibility(visible = missingAccountInfo) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = ext.warningContainer,
+                                    border = BorderStroke(1.dp, ext.warning.copy(alpha = 0.4f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "No tienes datos guardados para $paymentMethod.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.onWarningContainer,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (onOpenBusinessProfile != null) {
+                                            TextButton(
+                                                onClick = onOpenBusinessProfile,
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                                modifier = Modifier.heightIn(min = 48.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Configurar",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = ext.onWarningContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             AnimatedVisibility(visible = isBolivaresPayment) {
                                 BolivaresRateSelectorPanel(
                                     amountUsdToPay = if (isPartialNow) remainingUsd else grandTotalRevenue,
@@ -1059,6 +1047,73 @@ fun RegisterSaleSheet(
                                     amountLabel = if (isPartialNow) "Resta por pagar (Bs.)" else "Total a pagar (Bs.)",
                                     modifier = Modifier.padding(top = 6.dp)
                                 )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                onClick = {
+                                    val receiptItems = parsedLines.map { (line, unitPrice, _) ->
+                                        ShareListingHelper.ReceiptLineItem(
+                                            title = line.product.title,
+                                            quantity = line.quantity,
+                                            unitPriceUsd = unitPrice
+                                        )
+                                    }
+                                    val receipt = ShareListingHelper.buildWhatsAppReceiptText(
+                                        items = receiptItems,
+                                        channel = selectedChannel,
+                                        customerName = customerName,
+                                        customerPhone = customerPhone,
+                                        note = extraNote,
+                                        paymentMethod = paymentMethod,
+                                        paymentInfoText = businessProfile.formatPaymentInfoForMessage(paymentMethod).takeIf { it.isNotBlank() },
+                                        shippingCarrier = shippingCarrier,
+                                        shippingDestination = destinationAgency,
+                                        customerIdNumber = customerIdNumber,
+                                        trackingNumber = trackingNumber,
+                                        isPendingShipment = isPendingShipment,
+                                        companyName = businessProfile.displayCompanyName,
+                                        paidAmountUsd = parsedPartial.takeIf { isPartialNow },
+                                        bsRateLabel = if (isBolivaresPayment && activeBsRate != null) selectedBsRateType.label else null,
+                                        bsRateValue = if (isBolivaresPayment) activeBsRate else null
+                                    )
+                                    ShareListingHelper.shareReceiptViaWhatsApp(
+                                        context = context,
+                                        rawPhone = customerPhone,
+                                        receiptText = receipt
+                                    ).onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            "No se encontró una app para enviar el recibo.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = BrandWhatsAppGreen,
+                                contentColor = Color.White,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("send_whatsapp_receipt_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Share,
+                                        contentDescription = "Enviar recibo previo por WhatsApp",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Enviar vista previa del recibo por WhatsApp",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                     }
@@ -1135,6 +1190,15 @@ fun RegisterSaleSheet(
                 }
             }
 
+            if (hasInvalidPrice) {
+                Text(
+                    text = "Revisa el precio USD de los artículos para poder confirmar la venta.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+
             Button(
                 onClick = {
                     val inputs = parsedLines.map { (line, unitPrice, _) ->
@@ -1150,11 +1214,6 @@ fun RegisterSaleSheet(
                         shippingCarrier = shippingCarrier,
                         plainNote = extraNote
                     )
-                    val combinedNote = listOfNotNull(
-                        customerName.trim().takeIf { it.isNotEmpty() },
-                        customerPhone.trim().takeIf { it.isNotEmpty() },
-                        composedShippingNote
-                    ).joinToString(" · ").take(300).takeIf { it.isNotEmpty() }
 
                     val cleanName = customerName.trim().take(120).takeIf { it.isNotEmpty() }
                     val cleanPhone = customerPhone.trim().take(40).takeIf { it.isNotEmpty() }
@@ -1164,7 +1223,7 @@ fun RegisterSaleSheet(
                     onConfirmSale(
                         inputs,
                         selectedChannel,
-                        combinedNote,
+                        composedShippingNote,
                         cleanName,
                         cleanPhone,
                         isPendingShipment,
@@ -1175,7 +1234,7 @@ fun RegisterSaleSheet(
                             commissionRate = mlCommissionRateOverride,
                             shippingCarrier = shippingCarrier,
                             trackingNumber = trackingNumber.trim().takeIf { it.isNotEmpty() },
-                            bsRateType = if (isBolivaresPayment) selectedBsRateType else null,
+                            bsRateType = if (isBolivaresPayment && activeBsRate != null) selectedBsRateType else null,
                             bsRateValue = if (isBolivaresPayment) activeBsRate else null
                         )
                     )

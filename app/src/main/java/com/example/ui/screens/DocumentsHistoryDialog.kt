@@ -31,7 +31,8 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PointOfSale
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.Close
@@ -52,12 +53,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -122,8 +125,8 @@ fun DocumentsHistoryDialog(
     val scope = rememberCoroutineScope()
     val ext = LocalOneStockColors.current
 
-    var filter by remember { mutableStateOf(DocHistoryFilter.ALL) }
-    var query by remember { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(DocHistoryFilter.ALL) }
+    var query by rememberSaveable { mutableStateOf("") }
     var deletingDoc by remember { mutableStateOf<BusinessDocumentRecord?>(null) }
 
     val filtered = remember(documents, filter, query) {
@@ -172,7 +175,7 @@ fun DocumentsHistoryDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.size(40.dp)
                     ) {
@@ -188,7 +191,7 @@ fun DocumentsHistoryDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Historial de documentos",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
@@ -251,22 +254,41 @@ fun DocumentsHistoryDialog(
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Description,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.size(44.dp)
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                modifier = Modifier.size(64.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Description,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (documents.isEmpty()) {
+                                    "Aún no tienes documentos"
+                                } else {
+                                    "Sin resultados"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
                             )
                             Text(
                                 text = if (documents.isEmpty()) {
-                                    "Aún no has guardado cotizaciones ni notas de entrega."
+                                    "Crea tu primera cotización o nota de entrega para tenerla siempre a mano."
                                 } else {
-                                    "No hay documentos que coincidan con el filtro."
+                                    "Prueba con otra búsqueda o cambia el filtro."
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -438,7 +460,7 @@ fun DocumentsHistoryDialog(
                                                     .align(Alignment.CenterVertically)
                                                     .heightIn(min = 48.dp)
                                             ) {
-                                                Icon(Icons.Outlined.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Outlined.Receipt, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(Modifier.width(4.dp))
                                                 Text("Pasar a nota", style = MaterialTheme.typography.labelMedium)
                                             }

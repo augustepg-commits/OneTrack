@@ -37,6 +37,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -126,6 +128,7 @@ fun SalesHistoryScreen(
         () -> Unit
     ) -> Unit,
     onVoidOrder: (PendingShipmentOrder, () -> Unit) -> Unit,
+    onOpenBusinessProfile: (() -> Unit)? = null,
     onCreateSaleClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -158,6 +161,8 @@ fun SalesHistoryScreen(
             val matchesQuery = q.isEmpty() ||
                 order.customerName?.contains(q, ignoreCase = true) == true ||
                 order.customerPhone?.contains(q, ignoreCase = true) == true ||
+                order.shippingCarrier?.contains(q, ignoreCase = true) == true ||
+                order.paymentMethod?.contains(q, ignoreCase = true) == true ||
                 order.extraNote?.contains(q, ignoreCase = true) == true ||
                 order.trackingNumber?.contains(q, ignoreCase = true) == true ||
                 order.sales.any { sale ->
@@ -226,17 +231,20 @@ fun SalesHistoryScreen(
                     )
                     val subtitle = when (salesState) {
                         is UiState.Success -> {
-                            val totalCount = completedOrders.size
-                            val salesLabel = if (totalCount == 1) "1 venta" else "$totalCount ventas"
-                            val shippedLabel = if (totalShippedAllTime == 1) "1 enviado" else "$totalShippedAllTime enviados"
-                            "$salesLabel · $shippedLabel"
+                            if (visibleOrders.isEmpty()) {
+                                "Sin ventas en esta vista"
+                            } else {
+                                "Vendido: ${ShareListingHelper.formatUsd(totalRevenue)} · Cobrado: ${ShareListingHelper.formatUsd(totalCollected)}"
+                            }
                         }
                         else -> "Historial de ventas concretadas"
                     }
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (visibleOrders.isNotEmpty()) {
@@ -279,7 +287,7 @@ fun SalesHistoryScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Nueva", style = MaterialTheme.typography.labelLarge)
+                    Text("Vender", style = MaterialTheme.typography.labelLarge)
                 }
             }
 
@@ -361,7 +369,7 @@ fun SalesHistoryScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Buscar producto, cliente o teléfono...") },
+                placeholder = { Text("Buscar producto, cliente, agencia o pago...") },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Search,
@@ -400,39 +408,16 @@ fun SalesHistoryScreen(
             ) {
                 HISTORY_PERIODS.forEach { period ->
                     val selected = period == selectedPeriod
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(34.dp)
-                            .clip(HistoryPillShape)
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.secondaryContainer else ext.cardSurface
-                            )
-                            .then(
-                                if (selected) Modifier
-                                else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, HistoryPillShape)
-                            )
-                            .clickable { selectedPeriod = period }
-                            .padding(horizontal = 14.dp)
-                            .testTag("sales_history_period_${period.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = period.label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            ),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
+                    FilterChip(
+                        selected = selected,
+                        onClick = { selectedPeriod = period },
+                        label = { Text(period.label) },
+                        modifier = Modifier.testTag("sales_history_period_${period.name.lowercase()}")
+                    )
                 }
             }
 
-            // Channel filter chips
+            // Channel & payment filter chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -440,101 +425,34 @@ fun SalesHistoryScreen(
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val allSelected = selectedChannel == null
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .height(32.dp)
-                        .clip(HistoryPillShape)
-                        .background(
-                            if (allSelected) MaterialTheme.colorScheme.primaryContainer else ext.cardSurface
-                        )
-                        .then(
-                            if (allSelected) Modifier
-                            else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, HistoryPillShape)
-                        )
-                        .clickable { selectedChannel = null }
-                        .padding(horizontal = 12.dp)
-                        .testTag("sales_history_channel_all"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Todos",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = if (allSelected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
-                }
+                FilterChip(
+                    selected = selectedChannel == null,
+                    onClick = { selectedChannel = null },
+                    label = { Text("Todos") },
+                    modifier = Modifier.testTag("sales_history_channel_all")
+                )
                 SaleChannel.entries.forEach { ch ->
                     val selected = selectedChannel == ch
-                    Row(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(32.dp)
-                            .clip(HistoryPillShape)
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.secondaryContainer else ext.cardSurface
-                            )
-                            .border(
-                                1.dp,
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                HistoryPillShape
-                            )
-                            .clickable { selectedChannel = if (selected) null else ch }
-                            .padding(horizontal = 10.dp)
-                            .testTag("sales_history_channel_${ch.name.lowercase()}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        ChannelBrandBadgeIcon(channel = ch, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = ch.label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .height(32.dp)
-                        .clip(HistoryPillShape)
-                        .background(
-                            if (onlyUnpaid) MaterialTheme.colorScheme.errorContainer else ext.cardSurface
-                        )
-                        .border(
-                            1.dp,
-                            if (onlyUnpaid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant,
-                            HistoryPillShape
-                        )
-                        .clickable { onlyUnpaid = !onlyUnpaid }
-                        .padding(horizontal = 12.dp)
-                        .testTag("sales_history_filter_unpaid"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Por pagar ($unpaidCountInScope)",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (onlyUnpaid) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = if (onlyUnpaid) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                    FilterChip(
+                        selected = selected,
+                        onClick = { selectedChannel = if (selected) null else ch },
+                        leadingIcon = {
+                            ChannelBrandBadgeIcon(channel = ch, modifier = Modifier.size(14.dp))
+                        },
+                        label = { Text(ch.label) },
+                        modifier = Modifier.testTag("sales_history_channel_${ch.name.lowercase()}")
                     )
                 }
+                FilterChip(
+                    selected = onlyUnpaid,
+                    onClick = { onlyUnpaid = !onlyUnpaid },
+                    label = { Text("Por pagar ($unpaidCountInScope)") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer
+                    ),
+                    modifier = Modifier.testTag("sales_history_filter_unpaid")
+                )
             }
 
             when (salesState) {
@@ -816,6 +734,8 @@ fun SalesHistoryScreen(
             isSaving = isUpdatingOrder,
             customers = customers,
             defaultMlCommissionPercent = businessProfile.mlCommissionPercent,
+            businessProfile = businessProfile,
+            onOpenBusinessProfile = onOpenBusinessProfile,
             onSave = { items, channel, name, phone, note, isPaid, isPendingShipment, extras ->
                 onSaveEditedOrder(activeEdit, items, channel, name, phone, note, isPaid, isPendingShipment, extras) {
                     editingOrder = null

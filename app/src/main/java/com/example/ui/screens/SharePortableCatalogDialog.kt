@@ -100,12 +100,12 @@ fun SharePortableCatalogDialog(
                         )
                         Column {
                             Text(
-                                text = "Mini Web",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                text = "Catálogo web",
+                                style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "$availableCount disponibles",
+                                text = "$availableCount disponibles · Comparte como enlace",
                                 style = OneStockMonoSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -173,7 +173,7 @@ fun SharePortableCatalogDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Mini Web (HTML)",
+                                text = "Catálogo web (HTML)",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )

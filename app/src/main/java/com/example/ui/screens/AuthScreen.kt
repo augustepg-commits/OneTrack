@@ -177,19 +177,19 @@ fun AuthScreen(
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "Workspace · Repuestos USD + IA",
+                            text = "Tu negocio de repuestos en un solo lugar",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = ext.onAiContainer
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 OneStockWordmark()
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Tu consola de repuestos en la nube: importa desde Mercado Libre, mejora fotos en estudio con IA y calcula tus ganancias diarias en USD.",
+                    text = "Organiza tu inventario, importa desde Mercado Libre, mejora tus fotos y lleva tus ventas y ganancias al día.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -225,19 +225,19 @@ fun AuthScreen(
                                 icon = Icons.Rounded.Link,
                                 iconTint = ext.warning,
                                 title = "Importa desde Mercado Libre",
-                                subtitle = "Pega la URL de MLV y trae fotos, título, precio y descripción al instante."
+                                subtitle = "Pega el enlace de Mercado Libre y trae fotos, título, precio y descripción al instante."
                             )
                             FeatureBulletRow(
                                 icon = Icons.Rounded.Share,
                                 iconTint = MaterialTheme.colorScheme.primary,
-                                title = "Mini Web y fichas a clientes",
-                                subtitle = "Comparte fotos o catálogos portátiles solo con artículos disponibles."
+                                title = "Catálogo web y fichas para clientes",
+                                subtitle = "Comparte fotos o catálogos actualizados solo con tus artículos disponibles."
                             )
                             FeatureBulletRow(
                                 icon = Icons.Rounded.AutoGraph,
                                 iconTint = ext.success,
-                                title = "Ganancias diarias automatizadas",
-                                subtitle = "Controla tu costo, stock, equipo de trabajo y utilidad neta en USD."
+                                title = "Control diario de ventas y ganancias",
+                                subtitle = "Lleva costos, stock, gastos, equipo y ganancia neta en un solo vistazo."
                             )
                         }
                     }

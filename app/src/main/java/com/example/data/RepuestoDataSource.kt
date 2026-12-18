@@ -69,7 +69,9 @@ interface RepuestoDataSource {
         trackingNumber: String? = null,
         paymentMethod: String? = null,
         paidAmountUsd: Double? = null,
-        commissionRate: Double? = null
+        commissionRate: Double? = null,
+        bsRateType: String? = null,
+        bsRateValue: Double? = null
     ): Result<Unit>
 
     suspend fun updateSalesPendingShipment(
@@ -112,7 +114,9 @@ interface RepuestoDataSource {
         trackingNumber: String? = originalSales.firstNotNullOfOrNull { it.trackingNumber },
         paymentMethod: String? = originalSales.firstNotNullOfOrNull { it.paymentMethod },
         totalPaidAmountUsd: Double? = null,
-        commissionRate: Double? = originalSales.firstNotNullOfOrNull { it.commissionRate }
+        commissionRate: Double? = originalSales.firstNotNullOfOrNull { it.commissionRate },
+        bsRateType: String? = originalSales.firstNotNullOfOrNull { it.bsRateType },
+        bsRateValue: Double? = originalSales.firstNotNullOfOrNull { it.bsRateValue }
     ): Result<Unit>
 
     suspend fun voidSale(workspaceOwnerId: String, sale: SaleRecord): Result<Unit>

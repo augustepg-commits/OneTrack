@@ -45,12 +45,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Inventory2
@@ -59,7 +57,7 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PointOfSale
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.Add
@@ -68,6 +66,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Remove
@@ -135,15 +134,6 @@ fun OneStockTopBar(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalOneStockColors.current
-    val initialText = remember(userDisplayName, userEmail, isLocalMode) {
-        if (isLocalMode) {
-            null
-        } else {
-            val candidate = userDisplayName?.trim()?.firstOrNull()
-                ?: userEmail?.trim()?.firstOrNull()
-            candidate?.uppercaseChar()?.toString() ?: "G"
-        }
-    }
 
     Column(
         modifier = modifier
@@ -237,35 +227,15 @@ fun OneStockTopBar(
                 IconButton(
                     onClick = onOpenMenu,
                     modifier = Modifier
-                        .semantics { contentDescription = "Abrir menú de cuenta" }
+                        .semantics { contentDescription = "Abrir menú" }
                         .testTag("account_menu_button")
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (initialText != null) {
-                                Text(
-                                    text = initialText,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = InstrumentSansFontFamily
-                                    ),
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Person,
-                                    contentDescription = "Abrir menú de cuenta",
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = "Abrir menú",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
         }
@@ -356,10 +326,10 @@ fun OneStockBottomBar(
                 )
             }
 
-            // Right: Crear venta / Ganancias (tap for quick sale, long-press to pick multiple)
+            // Right: Vender (tap for quick sale, long-press to pick multiple)
             if (showSalesAction) {
                 BottomBarNavTab(
-                    label = "Crear venta",
+                    label = "Vender",
                     icon = if (isSalesSelected) Icons.Rounded.PointOfSale else Icons.Outlined.PointOfSale,
                     selected = isSalesSelected,
                     onClick = onCreateSaleClick,
@@ -451,13 +421,11 @@ fun OneStockMenuDrawerOverlay(
     onOpenPortableCatalog: () -> Unit,
     onOpenCollaborators: () -> Unit,
     onSwitchToOwnCatalog: () -> Unit,
-    onOpenAddMenu: () -> Unit,
     onCreateQuotation: () -> Unit,
     onCreateDeliveryNote: () -> Unit,
     onOpenDocumentsHistory: () -> Unit = {},
     onOpenPendingShipments: () -> Unit = {},
     onOpenCustomers: () -> Unit = {},
-    onExportInventoryCsv: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onConnectGoogleClick: () -> Unit,
     onSignOutClick: () -> Unit
@@ -589,6 +557,57 @@ fun OneStockMenuDrawerOverlay(
                         }
 
                         if (!isCollaboratorMode) {
+                            DrawerSectionHeader("Operaciones")
+
+                            DrawerNavItem(
+                                icon = Icons.Outlined.LocalShipping,
+                                iconTint = if (pendingShipmentsCount > 0) {
+                                    ext.warning
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                label = "Pedidos por enviar",
+                                badgeText = pendingShipmentsCount.takeIf { it > 0 }?.toString(),
+                                badgeContainerColor = ext.warningContainer,
+                                badgeContentColor = ext.onWarningContainer,
+                                onClick = {
+                                    onDismiss()
+                                    onOpenPendingShipments()
+                                },
+                                modifier = Modifier.testTag("menu_pending_shipments_item")
+                            )
+
+                            DrawerNavItem(
+                                icon = Icons.Outlined.CheckCircleOutline,
+                                iconTint = ext.success,
+                                label = "Ventas concretadas",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenSalesHistory()
+                                },
+                                modifier = Modifier.testTag("menu_sales_item")
+                            )
+
+                            DrawerNavItem(
+                                icon = Icons.Outlined.Contacts,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                label = "Clientes",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenCustomers()
+                                },
+                                modifier = Modifier.testTag("menu_customers_item")
+                            )
+
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+
+                        DrawerSectionHeader("Negocio")
+
+                        if (!isCollaboratorMode) {
                             DrawerNavItem(
                                 icon = Icons.Outlined.BarChart,
                                 iconTint = MaterialTheme.colorScheme.primary,
@@ -602,42 +621,9 @@ fun OneStockMenuDrawerOverlay(
                         }
 
                         DrawerNavItem(
-                            icon = Icons.Outlined.Language,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            label = "Mini Web",
-                            onClick = {
-                                onDismiss()
-                                onOpenPortableCatalog()
-                            },
-                            modifier = Modifier.testTag("portable_catalog_menu_item")
-                        )
-
-                        DrawerNavItem(
-                            icon = Icons.Outlined.Group,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            label = if (pendingInvitesCount > 0) "Equipo ($pendingInvitesCount)" else "Equipo",
-                            onClick = {
-                                onDismiss()
-                                onOpenCollaborators()
-                            },
-                            modifier = Modifier.testTag("collaborators_menu_item")
-                        )
-
-                        DrawerNavItem(
-                            icon = Icons.Outlined.AddCircleOutline,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            label = "Agregar",
-                            onClick = {
-                                onDismiss()
-                                onOpenAddMenu()
-                            },
-                            modifier = Modifier.testTag("menu_add_item")
-                        )
-
-                        DrawerNavItem(
                             icon = Icons.Outlined.Description,
                             iconTint = MaterialTheme.colorScheme.primary,
-                            label = "Crear",
+                            label = "Documentos",
                             trailingIcon = if (showCreateDocOptions) {
                                 Icons.Rounded.ExpandLess
                             } else {
@@ -727,7 +713,7 @@ fun OneStockMenuDrawerOverlay(
                                             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Outlined.ReceiptLong,
+                                                imageVector = Icons.Outlined.Receipt,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                                 modifier = Modifier.size(18.dp)
@@ -782,63 +768,34 @@ fun OneStockMenuDrawerOverlay(
                             }
                         }
 
-                        if (!isCollaboratorMode) {
-                            DrawerNavItem(
-                                icon = Icons.Outlined.LocalShipping,
-                                iconTint = if (pendingShipmentsCount > 0) {
-                                    ext.warning
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                                label = "Pedidos por enviar",
-                                badgeText = pendingShipmentsCount.takeIf { it > 0 }?.toString(),
-                                badgeContainerColor = ext.warningContainer,
-                                badgeContentColor = ext.onWarningContainer,
-                                onClick = {
-                                    onDismiss()
-                                    onOpenPendingShipments()
-                                },
-                                modifier = Modifier.testTag("menu_pending_shipments_item")
-                            )
+                        DrawerNavItem(
+                            icon = Icons.Outlined.Language,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            label = "Catálogo web",
+                            onClick = {
+                                onDismiss()
+                                onOpenPortableCatalog()
+                            },
+                            modifier = Modifier.testTag("portable_catalog_menu_item")
+                        )
 
-                            DrawerNavItem(
-                                icon = Icons.Outlined.CheckCircleOutline,
-                                iconTint = ext.success,
-                                label = "Ventas concretadas",
-                                onClick = {
-                                    onDismiss()
-                                    onOpenSalesHistory()
-                                },
-                                modifier = Modifier.testTag("menu_sales_item")
-                            )
-
-                            DrawerNavItem(
-                                icon = Icons.Outlined.Contacts,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                label = "Clientes",
-                                onClick = {
-                                    onDismiss()
-                                    onOpenCustomers()
-                                },
-                                modifier = Modifier.testTag("menu_customers_item")
-                            )
-
-                            DrawerNavItem(
-                                icon = Icons.Outlined.FileDownload,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                label = "Exportar inventario CSV",
-                                onClick = {
-                                    onDismiss()
-                                    onExportInventoryCsv()
-                                },
-                                modifier = Modifier.testTag("menu_export_inventory_csv_item")
-                            )
-                        }
+                        DrawerNavItem(
+                            icon = Icons.Outlined.Group,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            label = if (pendingInvitesCount > 0) "Equipo ($pendingInvitesCount)" else "Equipo",
+                            onClick = {
+                                onDismiss()
+                                onOpenCollaborators()
+                            },
+                            modifier = Modifier.testTag("collaborators_menu_item")
+                        )
 
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant,
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
+
+                        DrawerSectionHeader("Cuenta y ajustes")
 
                         DrawerNavItem(
                             icon = Icons.Outlined.Settings,
@@ -1145,6 +1102,16 @@ fun OneStockSettingsSheet(
             Spacer(modifier = Modifier.height(4.dp))
         }
     }
+}
+
+@Composable
+private fun DrawerSectionHeader(title: String) {
+    Text(
+        text = title.uppercase(),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp)
+    )
 }
 
 @Composable
@@ -1487,7 +1454,7 @@ fun QuickSalePickerSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (multiSelectMode) "Crear venta (varios)" else "Crear venta",
+                        text = if (multiSelectMode) "Vender (varios)" else "Vender",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1664,10 +1631,15 @@ fun QuickSalePickerSheet(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val isLowStock = product.stock <= product.lowStockThreshold
                                     Text(
-                                        text = "${product.stock} uds · ${ShareListingHelper.formatUsd(product.salePriceUsd)}",
+                                        text = buildString {
+                                            append("${product.stock} uds")
+                                            if (isLowStock) append(if (product.stock == 1L) " · Última" else " · Stock bajo")
+                                            append(" · ${ShareListingHelper.formatUsd(product.salePriceUsd)}")
+                                        },
                                         style = OneStockMonoSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isLowStock) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
 

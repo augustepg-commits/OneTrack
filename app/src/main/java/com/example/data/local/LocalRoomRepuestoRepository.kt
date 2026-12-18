@@ -384,7 +384,9 @@ class LocalRoomRepuestoRepository(
         trackingNumber: String?,
         paymentMethod: String?,
         paidAmountUsd: Double?,
-        commissionRate: Double?
+        commissionRate: Double?,
+        bsRateType: String?,
+        bsRateValue: Double?
     ): Result<Unit> = try {
         require(product.id.isNotBlank()) { "Producto inválido." }
         require(quantity in 1..100_000) { "La cantidad vendida debe ser al menos 1." }
@@ -396,6 +398,8 @@ class LocalRoomRepuestoRepository(
         } else {
             null
         }
+        val cleanRateType = bsRateType?.trim()?.uppercase()?.takeIf { it == "EUR" || it == "USDT" }
+        val cleanRateValue = bsRateValue?.takeIf { it.isFinite() && it > 0.0 && it <= 10_000_000.0 }
         val totalRevenue = finalUnitSalePriceUsd * quantity
         val totalProfit = channel.calculateNetProfitUsd(
             unitCostUsd = product.costUsd,
@@ -428,6 +432,8 @@ class LocalRoomRepuestoRepository(
             paymentMethod = paymentMethod?.trim()?.takeIf { it.isNotEmpty() }?.take(40),
             paidAmountUsd = cleanPaidAmount,
             commissionRate = effectiveRate,
+            bsRateType = if (cleanRateValue != null) cleanRateType else null,
+            bsRateValue = if (cleanRateType != null) cleanRateValue else null,
             soldAtMillis = now
         )
         dao.recordSaleAtomic(saleEntity)
@@ -539,7 +545,9 @@ class LocalRoomRepuestoRepository(
         trackingNumber: String?,
         paymentMethod: String?,
         totalPaidAmountUsd: Double?,
-        commissionRate: Double?
+        commissionRate: Double?,
+        bsRateType: String?,
+        bsRateValue: Double?
     ): Result<Unit> = try {
         val effectiveWasShipped = if (isPendingShipment) false else wasShipped
         require(originalSales.isNotEmpty()) { "No se encontró el pedido a modificar." }
@@ -547,14 +555,14 @@ class LocalRoomRepuestoRepository(
 
         val cleanName = customerName?.trim()?.takeIf { it.isNotEmpty() }?.take(120)
         val cleanPhone = customerPhone?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
-        val cleanExtra = extraNote?.trim()?.takeIf { it.isNotEmpty() }
-        val combinedNote = listOfNotNull(cleanName, cleanPhone, cleanExtra)
-            .joinToString(" · ")
-            .take(300)
-            .takeIf { it.isNotEmpty() }
+        val combinedNote = extraNote?.trim()?.takeIf { it.isNotEmpty() }?.take(300)
         val cleanCarrier = shippingCarrier?.trim()?.takeIf { it.isNotEmpty() }?.take(60)
         val cleanTracking = trackingNumber?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
         val cleanMethod = paymentMethod?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+        val cleanRateType = bsRateType?.trim()?.uppercase()?.takeIf { it == "EUR" || it == "USDT" }
+        val cleanRateValue = bsRateValue?.takeIf { it.isFinite() && it > 0.0 && it <= 10_000_000.0 }
+        val storedRateType = if (cleanRateValue != null) cleanRateType else null
+        val storedRateValue = if (cleanRateType != null) cleanRateValue else null
         val existingProof = originalSales.firstNotNullOfOrNull { it.dispatchProofBase64?.takeIf(String::isNotBlank) }
         val effectiveRate = if (channel == SaleChannel.ML) {
             (commissionRate ?: SaleChannel.ML_COMMISSION_RATE).coerceIn(0.0, 1.0)
@@ -569,6 +577,7 @@ class LocalRoomRepuestoRepository(
             it.dayKey.takeIf { k -> k.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) }
         } ?: RepuestoRepository.currentVenezuelaDayKey()
         val now = System.currentTimeMillis()
+        val orderSoldAtMillis = originalSales.mapNotNull { it.soldAt?.toDate()?.time }.minOrNull() ?: now
 
         val oldQtyByProduct = mutableMapOf<String, Long>()
         val titlesByProduct = mutableMapOf<String, String>()
@@ -634,7 +643,9 @@ class LocalRoomRepuestoRepository(
                 paymentMethod = cleanMethod,
                 paidAmountUsd = allocations[index],
                 commissionRate = effectiveRate,
-                soldAtMillis = existing?.soldAt?.toDate()?.time ?: now
+                bsRateType = storedRateType,
+                bsRateValue = storedRateValue,
+                soldAtMillis = existing?.soldAt?.toDate()?.time ?: orderSoldAtMillis
             )
         }
 

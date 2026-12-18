@@ -33,7 +33,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -356,7 +357,7 @@ fun DocumentCreatorDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.size(40.dp)
                     ) {
@@ -365,7 +366,7 @@ fun DocumentCreatorDialog(
                                 imageVector = if (documentType == BusinessDocumentType.QUOTATION) {
                                     Icons.Outlined.Description
                                 } else {
-                                    Icons.Outlined.ReceiptLong
+                                    Icons.Outlined.Receipt
                                 },
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,

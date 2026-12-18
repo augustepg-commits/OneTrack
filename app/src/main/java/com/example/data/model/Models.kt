@@ -153,6 +153,8 @@ data class SaleRecord(
     val paymentMethod: String? = null,
     val paidAmountUsd: Double? = null,
     val commissionRate: Double? = null,
+    val bsRateType: String? = null,
+    val bsRateValue: Double? = null,
     @ServerTimestamp val soldAt: Timestamp? = null
 ) {
     @get:Exclude

@@ -23,7 +23,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,7 +60,6 @@ import com.example.ui.viewmodel.PendingShipmentOrder
 private val OrderCardShape = RoundedCornerShape(14.dp)
 private val OrderThumbShape = RoundedCornerShape(10.dp)
 private val PillShape = RoundedCornerShape(999.dp)
-private val NoteBoxShape = RoundedCornerShape(10.dp)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -219,12 +218,9 @@ internal fun CompletedSaleOrderCard(
             }
 
             if (!order.extraNote.isNullOrBlank()) {
-                Text(
-                    text = "Nota: ${order.extraNote}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                ParsedShippingNoteBlock(
+                    extraNote = order.extraNote,
+                    shippingCarrier = order.shippingCarrier
                 )
             }
 
@@ -294,12 +290,12 @@ internal fun CompletedSaleOrderCard(
                 }
                 OrderQuickActionChip(
                     label = "Recibo",
-                    icon = Icons.Outlined.ReceiptLong,
+                    icon = Icons.Outlined.Receipt,
                     onClick = onShareReceiptClick,
                     modifier = Modifier.align(Alignment.CenterVertically)
                 )
                 OrderQuickActionChip(
-                    label = "Nota PDF",
+                    label = "Nota de entrega",
                     icon = Icons.Outlined.Description,
                     onClick = onCreateDeliveryNoteClick,
                     modifier = Modifier.align(Alignment.CenterVertically)
@@ -547,18 +543,10 @@ internal fun ShippedOrderCard(
             }
 
             if (!order.extraNote.isNullOrBlank()) {
-                Surface(
-                    shape = NoteBoxShape,
-                    color = ext.surfaceInput,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Nota: ${order.extraNote}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                    )
-                }
+                ParsedShippingNoteBlock(
+                    extraNote = order.extraNote,
+                    shippingCarrier = order.shippingCarrier
+                )
             }
 
             FlowRow(
@@ -575,12 +563,12 @@ internal fun ShippedOrderCard(
                 }
                 OrderQuickActionChip(
                     label = "Recibo",
-                    icon = Icons.Outlined.ReceiptLong,
+                    icon = Icons.Outlined.Receipt,
                     onClick = onShareReceiptClick,
                     modifier = Modifier.align(Alignment.CenterVertically)
                 )
                 OrderQuickActionChip(
-                    label = "Nota PDF",
+                    label = "Nota de entrega",
                     icon = Icons.Outlined.Description,
                     onClick = onCreateDeliveryNoteClick,
                     modifier = Modifier.align(Alignment.CenterVertically)

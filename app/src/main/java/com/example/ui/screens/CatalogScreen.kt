@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.rounded.AutoGraph
@@ -65,6 +67,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -171,6 +174,7 @@ fun CatalogScreen(
     onOpenImportMl: () -> Unit,
     onOpenAddManual: () -> Unit,
     onOpenSalesTab: () -> Unit,
+    onExportInventoryCsv: (() -> Unit)? = null,
     onSwitchToOwnCatalog: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -344,9 +348,122 @@ fun CatalogScreen(
                         }
                     }
                 }
+                if (onExportInventoryCsv != null && allProducts.isNotEmpty()) {
+                    IconButton(
+                        onClick = onExportInventoryCsv,
+                        modifier = Modifier.testTag("catalog_export_csv_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FileDownload,
+                            contentDescription = "Exportar inventario CSV",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            val lowStockCount = remember(allProducts) {
+                allProducts.count { it.stock > 0L && it.stock <= it.lowStockThreshold }
+            }
+            val outOfStockCount = remember(allProducts) {
+                allProducts.count { it.stock <= 0L }
+            }
+
+            if (filterState.activeCount > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (filterState.availability != CatalogFilter.ALL) {
+                        FilterChip(
+                            selected = true,
+                            onClick = { onFilterStateChange(filterState.copy(availability = CatalogFilter.ALL)) },
+                            label = { Text(filterState.availability.label) },
+                            trailingIcon = {
+                                Icon(Icons.Rounded.Close, contentDescription = "Quitar filtro", modifier = Modifier.size(16.dp))
+                            }
+                        )
+                    }
+                    if (filterState.type != CatalogTypeFilter.ALL) {
+                        FilterChip(
+                            selected = true,
+                            onClick = { onFilterStateChange(filterState.copy(type = CatalogTypeFilter.ALL)) },
+                            label = { Text(filterState.type.label) },
+                            trailingIcon = {
+                                Icon(Icons.Rounded.Close, contentDescription = "Quitar filtro", modifier = Modifier.size(16.dp))
+                            }
+                        )
+                    }
+                    if (filterState.quantity != CatalogQuantityFilter.ANY) {
+                        FilterChip(
+                            selected = true,
+                            onClick = { onFilterStateChange(filterState.copy(quantity = CatalogQuantityFilter.ANY)) },
+                            label = { Text(filterState.quantity.label) },
+                            trailingIcon = {
+                                Icon(Icons.Rounded.Close, contentDescription = "Quitar filtro", modifier = Modifier.size(16.dp))
+                            }
+                        )
+                    }
+                    if (filterState.sortOrder != CatalogSortOrder.RECENT) {
+                        FilterChip(
+                            selected = true,
+                            onClick = { onFilterStateChange(filterState.copy(sortOrder = CatalogSortOrder.RECENT)) },
+                            label = { Text(filterState.sortOrder.label) },
+                            trailingIcon = {
+                                Icon(Icons.Rounded.Close, contentDescription = "Quitar filtro", modifier = Modifier.size(16.dp))
+                            }
+                        )
+                    }
+                    TextButton(
+                        onClick = onResetFilters,
+                        modifier = Modifier.testTag("catalog_clear_active_filters_button")
+                    ) {
+                        Text("Limpiar")
+                    }
+                }
+            } else if (lowStockCount > 0 || outOfStockCount > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (lowStockCount > 0) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { onFilterStateChange(filterState.copy(availability = CatalogFilter.LOW_STOCK)) },
+                            label = {
+                                Text(
+                                    text = "Stock bajo ($lowStockCount)",
+                                    color = ext.warning
+                                )
+                            },
+                            modifier = Modifier.testTag("catalog_quick_low_stock_chip")
+                        )
+                    }
+                    if (outOfStockCount > 0) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { onFilterStateChange(filterState.copy(availability = CatalogFilter.OUT_OF_STOCK)) },
+                            label = {
+                                Text(
+                                    text = "Agotados ($outOfStockCount)",
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            modifier = Modifier.testTag("catalog_quick_out_of_stock_chip")
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             when (productsState) {
                 is UiState.Loading -> {
@@ -417,10 +534,9 @@ fun CatalogScreen(
                                         iconTint = MaterialTheme.colorScheme.primary,
                                         onClick = { onFilterChange(CatalogFilter.ALL) },
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .fillMaxWidth()
                                             .testTag("kpi_publications_card")
                                     )
-                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
 
@@ -438,7 +554,11 @@ fun CatalogScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "Publicaciones de inventario",
+                                        text = if (filterState.activeCount > 0 || searchQuery.isNotBlank()) {
+                                            "Resultados (${filteredProducts.size})"
+                                        } else {
+                                            "Tu catálogo"
+                                        },
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,

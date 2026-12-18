@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,7 +129,15 @@ fun PendingShipmentOrder.toReceiptInput(profile: BusinessProfile = BusinessProfi
         trackingNumber = trackingNumber,
         isShipped = !isPendingShipment && wasShipped,
         paymentMethod = paymentMethod,
-        paidAmountUsd = if (isPartiallyPaid) paidAmountUsd else null
+        paidAmountUsd = if (isPartiallyPaid) paidAmountUsd else null,
+        bsRateLabel = bsRateType?.let { code ->
+            when (code.uppercase(Locale.ROOT)) {
+                "EUR" -> BsExchangeRateType.EURO_OFICIAL.label
+                "USDT" -> BsExchangeRateType.USDT_P2P.label
+                else -> null
+            }
+        },
+        bsRateValue = bsRateValue?.takeIf { !it.isNaN() && it > 0.0 }
     )
 
 fun PendingShipmentOrder.toDeliveryNoteDraft(profile: BusinessProfile = BusinessProfile.DEFAULT): BusinessDocumentDraft =
@@ -157,11 +168,27 @@ fun PendingShipmentOrder.buildWhatsAppQuickMessage(
     val cleanName = customerName?.trim().orEmpty()
     val greeting = if (cleanName.isNotEmpty()) "¡Hola $cleanName!" else "¡Hola!"
     val totalStr = ShareListingHelper.formatUsd(totalRevenueUsd)
+    val rateLabel = bsRateType?.let { code ->
+        when (code.uppercase(Locale.ROOT)) {
+            "EUR" -> BsExchangeRateType.EURO_OFICIAL.label
+            "USDT" -> BsExchangeRateType.USDT_P2P.label
+            else -> null
+        }
+    }
+    val validRate = bsRateValue?.takeIf { !it.isNaN() && it > 0.0 }
+    val bsSuffix = if (validRate != null && rateLabel != null) {
+        val bsAmount = VenezuelaExchangeRateService.formatBs(
+            (if (!isPaid && isPartiallyPaid) pendingAmountUsd else totalRevenueUsd).coerceAtLeast(0.0) * validRate
+        )
+        " ($bsAmount · $rateLabel)"
+    } else {
+        ""
+    }
     val base = when {
         !isPaid && isPartiallyPaid ->
-            "$greeting Te escribimos sobre tu pedido (total $totalStr). Queda un saldo pendiente de ${ShareListingHelper.formatUsd(pendingAmountUsd)}."
+            "$greeting Te escribimos sobre tu pedido (total $totalStr). Queda un saldo pendiente de ${ShareListingHelper.formatUsd(pendingAmountUsd)}$bsSuffix."
         !isPaid ->
-            "$greeting Te escribimos sobre tu pedido por $totalStr. Avísanos cuando realices el pago para coordinar."
+            "$greeting Te escribimos sobre tu pedido por $totalStr$bsSuffix. Avísanos cuando realices el pago para coordinar."
         isPendingShipment ->
             "$greeting Tu pedido por $totalStr está en preparación para envío."
         !trackingNumber.isNullOrBlank() ->
@@ -242,6 +269,58 @@ object ShippingNoteCodec {
     }
 }
 
+@Composable
+internal fun ParsedShippingNoteBlock(
+    extraNote: String?,
+    shippingCarrier: String? = null,
+    modifier: Modifier = Modifier
+) {
+    val parsed = remember(extraNote) { ShippingNoteCodec.parse(extraNote) }
+    val hasId = parsed.customerIdNumber.isNotBlank()
+    val hasDest = parsed.destinationAgency.isNotBlank()
+    val hasNote = parsed.plainNote.isNotBlank()
+    if (!hasId && !hasDest && !hasNote) return
+
+    val ext = LocalOneStockColors.current
+    val destLabel = if (shippingCarrier.equals("Entrega personal", ignoreCase = true)) {
+        "Dirección"
+    } else {
+        "Agencia"
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = ext.surfaceInput,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (hasId) {
+                Text(
+                    text = "C.I./RIF: ${parsed.customerIdNumber}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (hasDest) {
+                Text(
+                    text = "$destLabel: ${parsed.destinationAgency}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (hasNote) {
+                Text(
+                    text = "Nota: ${parsed.plainNote}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
 data class SaleCompletedShareData(
     val items: List<ShareListingHelper.ReceiptLineItem>,
     val channel: com.example.data.model.SaleChannel,
@@ -275,12 +354,19 @@ internal fun BolivaresRateSelectorPanel(
     fallbackRateValue: Double? = null
 ) {
     val ext = LocalOneStockColors.current
-    val euroQuote = ratesSnapshot?.euroRate
-    val usdtQuote = ratesSnapshot?.usdtRate
-    val selectedQuote = ratesSnapshot?.quoteFor(selectedRateType)
+    val scope = rememberCoroutineScope()
+    val liveRates by VenezuelaExchangeRateService.ratesFlow.collectAsState()
+    val activeSnapshot = liveRates ?: ratesSnapshot
+    val euroQuote = activeSnapshot?.euroRate
+    val usdtQuote = activeSnapshot?.usdtRate
+    val selectedQuote = activeSnapshot?.quoteFor(selectedRateType)
     val effectiveRate = selectedQuote?.rateBsPerUnit
         ?: fallbackRateValue?.takeIf { !it.isNaN() && it > 0.0 }
     val amountBs = effectiveRate?.let { amountUsdToPay.coerceAtLeast(0.0) * it }
+
+    var showManualRateDialog by remember { mutableStateOf(false) }
+    var manualRateInput by remember { mutableStateOf("") }
+    var manualRateError by remember { mutableStateOf<String?>(null) }
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -305,36 +391,75 @@ internal fun BolivaresRateSelectorPanel(
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    val sourceText = selectedQuote?.sourceLabel?.takeIf { it.isNotBlank() }
-                        ?: if (fallbackRateValue != null && fallbackRateValue > 0.0) {
-                            "Tasa guardada en la venta"
-                        } else if (isLoading) {
-                            "Consultando tasa en vivo..."
-                        } else {
-                            "Elige Euro oficial o USDT P2P"
+                    val savedAtLabel = VenezuelaExchangeRateService.formatSavedTimestamp(
+                        selectedQuote?.savedAtMillis?.takeIf { it > 0L }
+                            ?: activeSnapshot?.fetchedAtMillis
+                            ?: 0L
+                    )
+                    val sourceText = when {
+                        selectedQuote?.isManual == true -> buildString {
+                            append("Tasa manual")
+                            if (savedAtLabel.isNotEmpty()) append(" · $savedAtLabel")
                         }
+                        selectedQuote?.sourceLabel?.isNotBlank() == true -> buildString {
+                            append(selectedQuote.sourceLabel)
+                            if (activeSnapshot?.isFromOfflineCache == true) {
+                                append(" (guardada")
+                                if (savedAtLabel.isNotEmpty()) append(" $savedAtLabel")
+                                append(")")
+                            } else if (savedAtLabel.isNotEmpty()) {
+                                append(" · $savedAtLabel")
+                            }
+                        }
+                        fallbackRateValue != null && fallbackRateValue > 0.0 -> "Tasa guardada en la venta"
+                        isLoading -> "Consultando tasa en vivo..."
+                        else -> "Elige Euro oficial o USDT P2P"
+                    }
                     Text(
                         text = sourceText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (selectedQuote?.isManual == true || activeSnapshot?.isFromOfflineCache == true) {
+                            ext.warning
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
                 }
-                IconButton(
-                    onClick = onRefresh,
-                    enabled = !isLoading,
-                    modifier = Modifier.testTag("${testTagPrefix}_refresh_rate_button")
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            manualRateInput = effectiveRate?.let {
+                                String.format(Locale.US, "%.2f", it)
+                            }.orEmpty()
+                            manualRateError = null
+                            showManualRateDialog = true
+                        },
+                        modifier = Modifier.testTag("${testTagPrefix}_manual_rate_button")
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Actualizar tasas en Bolívares",
-                            tint = MaterialTheme.colorScheme.primary
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Ingresar tasa manual",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
                         )
+                    }
+                    IconButton(
+                        onClick = onRefresh,
+                        enabled = !isLoading,
+                        modifier = Modifier.testTag("${testTagPrefix}_refresh_rate_button")
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Actualizar tasas en Bolívares",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }
@@ -349,7 +474,10 @@ internal fun BolivaresRateSelectorPanel(
                         BsExchangeRateType.USDT_P2P -> usdtQuote
                     }
                     val rateSuffix = when {
-                        quote != null -> VenezuelaExchangeRateService.formatRate(quote.rateBsPerUnit)
+                        quote != null -> {
+                            val prefix = if (quote.isManual) "Manual " else ""
+                            "$prefix${VenezuelaExchangeRateService.formatRate(quote.rateBsPerUnit)}"
+                        }
                         isLoading -> "..."
                         else -> "Sin tasa"
                     }
@@ -369,17 +497,38 @@ internal fun BolivaresRateSelectorPanel(
                 }
             }
 
-            if (!isLoading && effectiveRate == null && ratesSnapshot?.errorMessage != null) {
-                Text(
-                    text = ratesSnapshot.errorMessage,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error
-                )
+            if (!isLoading && activeSnapshot?.errorMessage != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = activeSnapshot.errorMessage,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (effectiveRate == null) MaterialTheme.colorScheme.error else ext.warning,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (effectiveRate == null) {
+                        TextButton(
+                            onClick = {
+                                manualRateInput = ""
+                                manualRateError = null
+                                showManualRateDialog = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("${testTagPrefix}_set_manual_rate_inline")
+                        ) {
+                            Text("Fijar manual", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
             }
 
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -407,6 +556,73 @@ internal fun BolivaresRateSelectorPanel(
                 }
             }
         }
+    }
+
+    if (showManualRateDialog) {
+        AlertDialog(
+            onDismissRequest = { showManualRateDialog = false },
+            title = { Text("Tasa manual · ${selectedRateType.label}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Úsala si estás sin conexión o necesitas cobrar con una tasa personalizada en bolívares.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = manualRateInput,
+                        onValueChange = {
+                            manualRateInput = it
+                            manualRateError = null
+                        },
+                        label = { Text("Bolívares por 1 ${selectedRateType.shortLabel}") },
+                        placeholder = { Text("Ej: 95,50") },
+                        singleLine = true,
+                        isError = manualRateError != null,
+                        supportingText = manualRateError?.let { msg -> { Text(msg) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = studioOutlinedFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("${testTagPrefix}_manual_rate_input")
+                    )
+                    if (selectedQuote?.isManual == true) {
+                        TextButton(
+                            onClick = {
+                                showManualRateDialog = false
+                                scope.launch {
+                                    VenezuelaExchangeRateService.clearManualRateAndRefresh(selectedRateType)
+                                }
+                            },
+                            modifier = Modifier.testTag("${testTagPrefix}_reset_auto_rate_button")
+                        ) {
+                            Text("Volver a tasa automática")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = VenezuelaExchangeRateService.parseRateInput(manualRateInput)
+                        if (parsed == null) {
+                            manualRateError = "Ingresa un número mayor a 0."
+                        } else {
+                            VenezuelaExchangeRateService.setManualRate(selectedRateType, parsed)
+                            showManualRateDialog = false
+                        }
+                    },
+                    modifier = Modifier.testTag("${testTagPrefix}_save_manual_rate_button")
+                ) {
+                    Text("Guardar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualRateDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
     }
 }
 
@@ -671,6 +887,7 @@ fun DispatchProofViewerDialog(
 fun SaleCompletedShareDialog(
     data: SaleCompletedShareData,
     businessProfile: BusinessProfile,
+    onOpenBusinessProfile: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -785,11 +1002,20 @@ fun SaleCompletedShareDialog(
                     text = if (businessProfile.hasAnyPaymentInfo) {
                         "¿Deseas enviar el recibo y tus datos de pago al cliente?"
                     } else {
-                        "¿Deseas enviar el recibo al cliente? (Agrega tus datos de pago en Ajustes → Datos de la empresa.)"
+                        "¿Deseas enviar el recibo al cliente? Aún no has guardado tus datos de pago en Datos de la empresa."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (!businessProfile.hasAnyPaymentInfo && onOpenBusinessProfile != null) {
+                    TextButton(
+                        onClick = onOpenBusinessProfile,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("sale_completed_configure_payments_button")
+                    ) {
+                        Text("Configurar datos de pago")
+                    }
+                }
 
                 if ((businessProfile.hasAnyPaymentInfo && !data.paymentMethod.isNullOrBlank()) || (!isBolivaresMethod && sendAllAccounts)) {
                     FlowRow(

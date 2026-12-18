@@ -822,7 +822,9 @@ class RepuestoRepository(
         trackingNumber: String?,
         paymentMethod: String?,
         paidAmountUsd: Double?,
-        commissionRate: Double?
+        commissionRate: Double?,
+        bsRateType: String?,
+        bsRateValue: Double?
     ): Result<Unit> {
         val salePath = "users/$workspaceOwnerId/sales"
         return try {
@@ -856,6 +858,10 @@ class RepuestoRepository(
             val cleanTracking = trackingNumber?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
             val cleanMethod = paymentMethod?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
             val cleanPaidAmount = if (isPaid) null else paidAmountUsd?.coerceIn(0.0, totalRevenue)
+            val cleanRateType = bsRateType?.trim()?.uppercase()?.takeIf { it == "EUR" || it == "USDT" }
+            val cleanRateValue = bsRateValue?.takeIf { it.isFinite() && it > 0.0 && it <= 10_000_000.0 }
+            val storedRateType = if (cleanRateValue != null) cleanRateType else null
+            val storedRateValue = if (cleanRateType != null) cleanRateValue else null
 
             val salePayload = mapOf(
                 "userId" to uid,
@@ -881,6 +887,8 @@ class RepuestoRepository(
                 "paymentMethod" to cleanMethod,
                 "paidAmountUsd" to cleanPaidAmount,
                 "commissionRate" to effectiveRate,
+                "bsRateType" to storedRateType,
+                "bsRateValue" to storedRateValue,
                 "soldAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
 
@@ -1038,7 +1046,9 @@ class RepuestoRepository(
         trackingNumber: String?,
         paymentMethod: String?,
         totalPaidAmountUsd: Double?,
-        commissionRate: Double?
+        commissionRate: Double?,
+        bsRateType: String?,
+        bsRateValue: Double?
     ): Result<Unit> {
         val effectiveWasShipped = if (isPendingShipment) false else wasShipped
         val path = "users/$workspaceOwnerId/sales"
@@ -1049,14 +1059,14 @@ class RepuestoRepository(
 
             val cleanName = customerName?.trim()?.takeIf { it.isNotEmpty() }?.take(120)
             val cleanPhone = customerPhone?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
-            val cleanExtra = extraNote?.trim()?.takeIf { it.isNotEmpty() }
-            val combinedNote = listOfNotNull(cleanName, cleanPhone, cleanExtra)
-                .joinToString(" · ")
-                .take(300)
-                .takeIf { it.isNotEmpty() }
+            val combinedNote = extraNote?.trim()?.takeIf { it.isNotEmpty() }?.take(300)
             val cleanCarrier = shippingCarrier?.trim()?.takeIf { it.isNotEmpty() }?.take(60)
             val cleanTracking = trackingNumber?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
             val cleanMethod = paymentMethod?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+            val cleanRateType = bsRateType?.trim()?.uppercase()?.takeIf { it == "EUR" || it == "USDT" }
+            val cleanRateValue = bsRateValue?.takeIf { it.isFinite() && it > 0.0 && it <= 10_000_000.0 }
+            val storedRateType = if (cleanRateValue != null) cleanRateType else null
+            val storedRateValue = if (cleanRateType != null) cleanRateValue else null
             val existingProof = originalSales.firstNotNullOfOrNull { it.dispatchProofBase64?.takeIf(String::isNotBlank) }
             val effectiveRate = if (channel == SaleChannel.ML) {
                 (commissionRate ?: SaleChannel.ML_COMMISSION_RATE).coerceIn(0.0, 1.0)
@@ -1072,6 +1082,8 @@ class RepuestoRepository(
             val orderDayKey = originalSales.firstNotNullOfOrNull {
                 it.dayKey.takeIf { k -> k.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) }
             } ?: currentVenezuelaDayKey()
+            val orderSoldAt = originalSales.mapNotNull { it.soldAt }.minByOrNull { it.seconds }
+                ?: FieldValue.serverTimestamp()
 
             val oldQtyByProduct = mutableMapOf<String, Long>()
             val titlesByProduct = mutableMapOf<String, String>()
@@ -1182,6 +1194,8 @@ class RepuestoRepository(
                             "paymentMethod" to (cleanMethod ?: FieldValue.delete()),
                             "paidAmountUsd" to (paidForLine ?: FieldValue.delete()),
                             "commissionRate" to (effectiveRate ?: FieldValue.delete()),
+                            "bsRateType" to (storedRateType ?: FieldValue.delete()),
+                            "bsRateValue" to (storedRateValue ?: FieldValue.delete()),
                             "dispatchProofBase64" to (proofForLine ?: FieldValue.delete())
                         )
                         transaction.update(salesCol.document(existing.id), updateMap)
@@ -1220,7 +1234,9 @@ class RepuestoRepository(
                             "paymentMethod" to cleanMethod,
                             "paidAmountUsd" to paidForLine,
                             "commissionRate" to effectiveRate,
-                            "soldAt" to FieldValue.serverTimestamp()
+                            "bsRateType" to storedRateType,
+                            "bsRateValue" to storedRateValue,
+                            "soldAt" to orderSoldAt
                         ).filterValues { it != null }
                         transaction.set(newSaleRef, createMap)
                     }

@@ -42,13 +42,15 @@ data class ShipmentReceiptInput(
     val trackingNumber: String? = null,
     val isShipped: Boolean = true,
     val paymentMethod: String? = null,
-    val paidAmountUsd: Double? = null
+    val paidAmountUsd: Double? = null,
+    val bsRateLabel: String? = null,
+    val bsRateValue: Double? = null
 )
 
 object ShipmentReceiptGenerator {
 
-    private const val COMPANY_NAME = "Marauno Parts C.A"
-    private const val COMPANY_RIF = "J-29766904-3"
+    private const val COMPANY_NAME = "Mi Negocio"
+    private const val COMPANY_RIF = ""
     private const val DOCUMENT_TITLE = "Recibo de envío"
     private const val PURCHASE_TITLE = "Recibo de compra"
     private const val DISPATCH_GREETING =
@@ -100,13 +102,22 @@ object ShipmentReceiptGenerator {
         hasProof: Boolean = true,
         profile: BusinessProfile = BusinessProfile.DEFAULT,
         paymentMethod: String? = null,
-        includePaymentInfo: Boolean = !isShipped
+        includePaymentInfo: Boolean = !isShipped,
+        bsRateLabel: String? = null,
+        bsRateValue: Double? = null
     ): String {
         val cleanName = customerName?.trim().orEmpty()
         val greeting = if (cleanName.isNotEmpty()) "¡Hola $cleanName!" else "¡Hola!"
         val count = itemCount.coerceAtLeast(1)
         val itemsLabel = if (count == 1) "1 unidad" else "$count unidades"
         val totalStr = BusinessDocumentPdfGenerator.formatDocumentAmount(totalUsd)
+        val validRate = bsRateValue?.takeIf { !it.isNaN() && it > 0.0 }
+        val bsLine = validRate?.let { rate ->
+            val label = bsRateLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "Bolívares"
+            val amountBs = com.example.data.currency.VenezuelaExchangeRateService.formatBs(totalUsd.coerceAtLeast(0.0) * rate)
+            val rateStr = com.example.data.currency.VenezuelaExchangeRateService.formatRate(rate)
+            "Monto en Bs. ($label · $rateStr): *$amountBs*\n"
+        }
         val companyName = profile.displayCompanyName
         val cleanCarrier = shippingCarrier?.trim().orEmpty()
         val cleanTracking = trackingNumber?.trim().orEmpty()
@@ -115,6 +126,7 @@ object ShipmentReceiptGenerator {
             if (isShipped) {
                 append("Tu pedido de *").append(companyName).append("* (")
                 append(itemsLabel).append(" · *Total: ").append(totalStr).append("*) ya fue enviado.\n")
+                if (bsLine != null) append(bsLine)
                 if (cleanCarrier.isNotEmpty()) {
                     append("Agencia: *").append(cleanCarrier).append("*\n")
                 }
@@ -129,6 +141,7 @@ object ShipmentReceiptGenerator {
             } else {
                 append("Te compartimos el recibo de tu pedido en *").append(companyName).append("* (")
                 append(itemsLabel).append(" · *Total: ").append(totalStr).append("*).\n")
+                if (bsLine != null) append(bsLine)
                 if (cleanCarrier.isNotEmpty()) {
                     append("Agencia: *").append(cleanCarrier).append("*\n")
                 }
@@ -432,7 +445,7 @@ object ShipmentReceiptGenerator {
             .trim('_')
             .take(32)
         val suffix = if (normalized.isNotEmpty()) "_$normalized" else ""
-        return "Recibo_Envio_Marauno_Parts${suffix}_${System.currentTimeMillis()}.jpg"
+        return "Recibo_Envio${suffix}_${System.currentTimeMillis()}.jpg"
     }
 
     private class MeasuredRow(

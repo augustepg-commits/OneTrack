@@ -113,6 +113,8 @@ service cloud.firestore {
              (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod.size() <= 40)) &&
              (!('paidAmountUsd' in data) || (data.paidAmountUsd is number && data.paidAmountUsd >= 0.0 && data.paidAmountUsd <= 100000000.0)) &&
              (!('commissionRate' in data) || (data.commissionRate is number && data.commissionRate >= 0.0 && data.commissionRate <= 1.0)) &&
+             (!('bsRateType' in data) || (data.bsRateType is string && data.bsRateType in ['EUR', 'USDT'])) &&
+             (!('bsRateValue' in data) || (data.bsRateValue is number && data.bsRateValue > 0.0 && data.bsRateValue <= 10000000.0)) &&
              data.soldAt is timestamp && data.soldAt <= request.time;
     }
 
@@ -151,7 +153,7 @@ service cloud.firestore {
              data.phone is string && data.phone.size() <= 40 &&
              data.email is string && data.email.size() <= 120 &&
              data.socialHandle is string && data.socialHandle.size() <= 60 &&
-             data.city is string && data.city.size() >= 1 && data.city.size() <= 60 &&
+             data.city is string && data.city.size() <= 60 &&
              data.defaultQuotationNote is string && data.defaultQuotationNote.size() <= 500 &&
              data.defaultDeliveryNote is string && data.defaultDeliveryNote.size() <= 500 &&
              (!('logoBase64' in data) || (data.logoBase64 is string && data.logoBase64.size() <= 280000)) &&
@@ -312,7 +314,8 @@ service cloud.firestore {
                          'customerNote', 'customerName', 'customerPhone',
                          'orderGroupId', 'isPendingShipment', 'wasShipped', 'isPaid',
                          'shippingCarrier', 'trackingNumber', 'dispatchProofBase64',
-                         'paymentMethod', 'paidAmountUsd', 'commissionRate', 'soldAt'
+                         'paymentMethod', 'paidAmountUsd', 'commissionRate',
+                         'bsRateType', 'bsRateValue', 'soldAt'
                        ]) &&
                        isValidSaleRecord(incoming(), userId);
 
@@ -328,14 +331,15 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'isPendingShipment', 'wasShipped', 'isPaid',
                            'shippingCarrier', 'trackingNumber', 'dispatchProofBase64',
-                           'paymentMethod', 'paidAmountUsd'
+                           'paymentMethod', 'paidAmountUsd', 'bsRateType', 'bsRateValue'
                          ]) ||
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'quantity', 'unitSalePriceUsd', 'totalRevenueUsd', 'totalProfitUsd',
                            'channel', 'customerNote', 'customerName', 'customerPhone',
                            'orderGroupId', 'isPendingShipment', 'wasShipped', 'isPaid',
                            'shippingCarrier', 'trackingNumber', 'dispatchProofBase64',
-                           'paymentMethod', 'paidAmountUsd', 'commissionRate'
+                           'paymentMethod', 'paidAmountUsd', 'commissionRate',
+                           'bsRateType', 'bsRateValue'
                          ])
                        );
 

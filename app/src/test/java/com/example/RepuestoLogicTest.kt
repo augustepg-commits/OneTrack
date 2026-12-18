@@ -271,7 +271,7 @@ class RepuestoLogicTest {
             set(2026, java.util.Calendar.DECEMBER, 17, 0, 0, 0)
         }
         assertEquals(
-            "San Diego, 17 de Diciembre 2026",
+            "Caracas, 17 de Diciembre 2026",
             gen.formatDateFromUtcMillis(utcCal.timeInMillis, "")
         )
         assertEquals(
@@ -295,7 +295,7 @@ class RepuestoLogicTest {
         assertEquals(70.0, draft.subtotalUsd, 0.001)
         assertEquals(60.0, draft.totalUsd, 0.001)
         assertEquals(
-            "Cotizacion_Marauno_Parts_CONSORCIO_JA_NA_C_A_12345.pdf",
+            "Cotizacion_CONSORCIO_JA_NA_C_A_12345.pdf",
             gen.buildSafeFileName(draft, timestamp = 12345L)
         )
 
@@ -383,10 +383,23 @@ class RepuestoLogicTest {
             itemCount = 3
         )
         assertEquals(true, msgNamed.contains("Carlos"))
-        assertEquals(true, msgNamed.contains("Marauno Parts C.A"))
+        assertEquals(true, msgNamed.contains("Mi Negocio"))
         assertEquals(true, msgNamed.contains("105$"))
         assertEquals(true, msgNamed.contains("3 unidades"))
         assertEquals(false, msgNamed.contains("BCV", ignoreCase = true))
+
+        val msgWithBs = com.example.data.share.ShipmentReceiptGenerator.buildWhatsAppDispatchMessage(
+            customerName = "Carlos",
+            totalUsd = 20.0,
+            itemCount = 1,
+            isShipped = false,
+            profile = com.example.data.model.BusinessProfile(companyName = "Mi Tienda"),
+            bsRateLabel = "Euro oficial",
+            bsRateValue = 1000.0
+        )
+        assertEquals(true, msgWithBs.contains("Mi Tienda"))
+        assertEquals(true, msgWithBs.contains("Bs. 20.000,00"))
+        assertEquals(true, msgWithBs.contains("Euro oficial"))
 
         val msgAnon = com.example.data.share.ShipmentReceiptGenerator.buildWhatsAppDispatchMessage(
             customerName = null,
@@ -834,7 +847,14 @@ class RepuestoLogicTest {
         assertEquals(true, allAccounts.contains("Cuenta Bancaria"))
         assertEquals(true, allAccounts.contains("Binance"))
         assertEquals("", profile.formatPaymentInfoForMessage("Efectivo"))
+        assertEquals("", profile.formatPaymentInfoForMessage("Zelle"))
         assertEquals(false, com.example.data.model.BusinessProfile.DEFAULT.hasAnyPaymentInfo)
+        assertEquals("Mi Negocio", com.example.data.model.BusinessProfile.DEFAULT.companyName)
+        assertEquals("", com.example.data.model.BusinessProfile.DEFAULT.taxId)
+        assertEquals("", com.example.data.model.BusinessProfile.DEFAULT.phone)
+        assertEquals("", com.example.data.model.BusinessProfile.DEFAULT.email)
+        assertEquals("", com.example.data.model.BusinessProfile.DEFAULT.socialHandle)
+        assertEquals("", com.example.data.model.BusinessProfile.DEFAULT.city)
 
         // ShippingNoteCodec roundtrip for agency delivery
         val composed = com.example.ui.screens.ShippingNoteCodec.compose(
@@ -905,6 +925,8 @@ class RepuestoLogicTest {
         assertEquals("Binance P2P · USDT/VES", usdt.sourceLabel)
         val askOnly = svc.parseCriptoYaUsdtJson("""{"ask":1080.25,"bid":0}""")
         assertEquals(1080.25, askOnly!!.rateBsPerUnit, 0.001)
+        val zeroTotalFallback = svc.parseCriptoYaUsdtJson("""{"totalAsk":0,"ask":1090.0,"totalBid":0,"bid":1086.0}""")
+        assertEquals(1088.0, zeroTotalFallback!!.rateBsPerUnit, 0.001)
         assertNull(svc.parseCriptoYaUsdtJson("""{"ask":0,"bid":0}"""))
 
         val paraleloJson = """{"moneda":"USD","fuente":"paralelo","nombre":"Paralelo","compra":null,"venta":null,"promedio":1076.036033,"fechaActualizacion":"2026-12-18T16:06:30.520Z"}"""
@@ -915,6 +937,21 @@ class RepuestoLogicTest {
         assertEquals("Bs. 1.006,78", svc.formatBs(1006.78425896))
         assertEquals("Bs. 25.169,61", svc.formatBs(25.0 * 1006.78425896))
         assertEquals("Bs. 0,00", svc.formatBs(0.0))
+
+        // Manual rate input parsing
+        assertEquals(95.5, svc.parseRateInput("95,50")!!, 0.0001)
+        assertEquals(1080.5, svc.parseRateInput("1.080,50")!!, 0.0001)
+        assertEquals(1080.5, svc.parseRateInput("1,080.50")!!, 0.0001)
+        assertEquals(100.0, svc.parseRateInput("100")!!, 0.0001)
+        assertNull(svc.parseRateInput("0"))
+        assertNull(svc.parseRateInput("-15"))
+        assertNull(svc.parseRateInput("abc"))
+
+        // Nested metadata must not confuse the top-level parser
+        val nestedEuro = svc.parseEuroJson("""{"meta":{"promedio":9999.0},"promedio":1012.25,"fechaActualizacion":"2026-12-18T12:00:00Z"}""")
+        assertEquals(1012.25, nestedEuro!!.rateBsPerUnit, 0.0001)
+        assertEquals("2026-12-18T12:00:00Z", nestedEuro.updatedAtIso)
+        assertNull(svc.parseEuroJson("""{"promedio":1012.25} trailing"""))
 
         assertEquals(true, svc.isBolivaresPaymentMethod("Pago Móvil"))
         assertEquals(true, svc.isBolivaresPaymentMethod("pago movil"))

@@ -30,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -187,7 +188,8 @@ fun SalesProfitScreen(
                     } else {
                         period.label
                     }
-                    Surface(
+                    FilterChip(
+                        selected = selected,
                         onClick = {
                             if (period == SalesPeriod.CUSTOM) {
                                 showDateRangePicker = true
@@ -195,39 +197,11 @@ fun SalesProfitScreen(
                                 onPeriodChange(period)
                             }
                         },
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            ext.cardSurface
-                        },
-                        border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(34.dp)
-                            .testTag("period_${period.name.lowercase()}")
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = chipText,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                ),
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                    }
+                        label = { Text(chipText) },
+                        modifier = Modifier.testTag("period_${period.name.lowercase()}")
+                    )
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
 
             // Channel filter chips (Todos / Mercado Libre / Facebook / WhatsApp)
             Row(
@@ -237,60 +211,23 @@ fun SalesProfitScreen(
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val allSelected = selectedChannel == null
-                Surface(
+                FilterChip(
+                    selected = selectedChannel == null,
                     onClick = { onChannelChange(null) },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (allSelected) MaterialTheme.colorScheme.primaryContainer else ext.cardSurface,
-                    border = if (allSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .height(32.dp)
-                        .testTag("stats_channel_all")
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Todos",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (allSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                    label = { Text("Todos") },
+                    modifier = Modifier.testTag("stats_channel_all")
+                )
                 SaleChannel.entries.forEach { ch ->
                     val selected = selectedChannel == ch
-                    Surface(
+                    FilterChip(
+                        selected = selected,
                         onClick = { onChannelChange(if (selected) null else ch) },
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else ext.cardSurface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(32.dp)
-                            .testTag("stats_channel_${ch.name.lowercase()}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
+                        leadingIcon = {
                             ChannelBrandBadgeIcon(channel = ch, modifier = Modifier.size(14.dp))
-                            Text(
-                                text = ch.label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                        },
+                        label = { Text(ch.label) },
+                        modifier = Modifier.testTag("stats_channel_${ch.name.lowercase()}")
+                    )
                 }
             }
 
@@ -463,7 +400,7 @@ private fun HeroProfitCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Ganancia Neta · $periodLabel",
+                            text = "Tu ganancia neta · $periodLabel",
                             style = MaterialTheme.typography.labelLarge,
                             color = ext.onSuccessContainer
                         )

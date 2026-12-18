@@ -40,11 +40,12 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -101,6 +102,7 @@ import com.example.data.share.ShipmentReceiptGenerator
 import com.example.data.share.ShipmentReceiptInput
 import com.example.ui.components.ProductThumbnailImage
 import com.example.ui.components.studioOutlinedFieldColors
+import com.example.ui.theme.BrandWhatsAppGreen as DispatchWhatsAppGreen
 import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.theme.OneStockMonoMedium
@@ -111,8 +113,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-
-private val DispatchWhatsAppGreen = Color(0xFF25D366)
 
 @Composable
 fun PendingShipmentsDialog(
@@ -140,6 +140,7 @@ fun PendingShipmentsDialog(
     ) -> Unit,
     onCancelOrder: (PendingShipmentOrder, () -> Unit) -> Unit,
     onMarkOrderShipped: (List<String>, String?, String?, String?) -> Unit,
+    onOpenBusinessProfile: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -150,10 +151,23 @@ fun PendingShipmentsDialog(
     var editingOrder by remember { mutableStateOf<PendingShipmentOrder?>(null) }
     var payingOrder by remember { mutableStateOf<PendingShipmentOrder?>(null) }
     var onlyUnpaid by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val unpaidCount = remember(orders) { orders.count { !it.isPaid } }
-    val visibleOrders = remember(orders, onlyUnpaid) {
-        if (onlyUnpaid) orders.filter { !it.isPaid } else orders
+    val visibleOrders = remember(orders, onlyUnpaid, searchQuery) {
+        val q = searchQuery.trim()
+        orders.filter { order ->
+            val matchesPaid = !onlyUnpaid || !order.isPaid
+            val matchesQuery = q.isEmpty() ||
+                order.customerName?.contains(q, ignoreCase = true) == true ||
+                order.customerPhone?.contains(q, ignoreCase = true) == true ||
+                order.shippingCarrier?.contains(q, ignoreCase = true) == true ||
+                order.trackingNumber?.contains(q, ignoreCase = true) == true ||
+                order.paymentMethod?.contains(q, ignoreCase = true) == true ||
+                order.extraNote?.contains(q, ignoreCase = true) == true ||
+                order.sales.any { it.productTitle.contains(q, ignoreCase = true) }
+            matchesPaid && matchesQuery
+        }
     }
 
     Dialog(
@@ -259,7 +273,7 @@ fun PendingShipmentsDialog(
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = "No tienes pedidos pendientes por enviar. Cuando registres una venta, activa el botón \"Para enviar\" y aparecerá aquí.",
+                                text = "No tienes pedidos pendientes por enviar. Cuando registres una venta, activa el botón \"Por enviar\" y aparecerá aquí.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -267,6 +281,36 @@ fun PendingShipmentsDialog(
                         }
                     }
                 } else {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Buscar cliente, agencia, guía o repuesto...") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Limpiar búsqueda"
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = studioOutlinedFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 10.dp)
+                            .testTag("pending_shipments_search_input")
+                    )
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -300,11 +344,15 @@ fun PendingShipmentsDialog(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "No hay pedidos por pagar",
+                                    text = if (searchQuery.isNotBlank()) "Sin resultados para \"$searchQuery\"" else "No hay pedidos por pagar",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
                                 )
-                                TextButton(onClick = { onlyUnpaid = false }) {
+                                TextButton(onClick = {
+                                    onlyUnpaid = false
+                                    searchQuery = ""
+                                }) {
                                     Text("Ver todos (${orders.size})")
                                 }
                             }
@@ -405,6 +453,8 @@ fun PendingShipmentsDialog(
             isSaving = isUpdatingOrder,
             customers = customers,
             defaultMlCommissionPercent = businessProfile.mlCommissionPercent,
+            businessProfile = businessProfile,
+            onOpenBusinessProfile = onOpenBusinessProfile,
             onSave = { items, channel, name, phone, note, isPaid, isPendingShipment, extras ->
                 onSaveEditedOrder(activeEdit, items, channel, name, phone, note, isPaid, isPendingShipment, extras) {
                     editingOrder = null
@@ -582,18 +632,10 @@ private fun PendingOrderCard(
             }
 
             if (!order.extraNote.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = ext.surfaceInput,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Nota: ${order.extraNote}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                    )
-                }
+                ParsedShippingNoteBlock(
+                    extraNote = order.extraNote,
+                    shippingCarrier = order.shippingCarrier
+                )
             }
 
             FlowRow(
@@ -613,14 +655,14 @@ private fun PendingOrderCard(
                 }
                 OrderQuickActionChip(
                     label = "Recibo",
-                    icon = Icons.Outlined.ReceiptLong,
+                    icon = Icons.Outlined.Receipt,
                     onClick = onShareReceiptClick,
                     modifier = Modifier
                         .align(Alignment.CenterVertically)
                         .testTag("pending_order_receipt_${order.orderId}")
                 )
                 OrderQuickActionChip(
-                    label = "Nota PDF",
+                    label = "Nota de entrega",
                     icon = Icons.Outlined.Description,
                     onClick = onCreateDeliveryNoteClick,
                     modifier = Modifier

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,12 +44,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -57,6 +60,7 @@ import com.example.data.model.BusinessDocumentRecord
 import com.example.data.model.CustomerSummary
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.studioOutlinedFieldColors
+import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.theme.OneStockMonoMedium
 import com.example.ui.theme.OneStockMonoSmall
@@ -149,20 +153,29 @@ fun CustomersDialog(
     customers: List<CustomerSummary>,
     allOrders: List<PendingShipmentOrder>,
     documents: List<BusinessDocumentRecord>,
+    onOpenOrder: ((PendingShipmentOrder) -> Unit)? = null,
+    onOpenDocument: ((BusinessDocumentRecord) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val ext = LocalOneStockColors.current
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var onlyWithBalance by rememberSaveable { mutableStateOf(false) }
     var selectedCustomer by remember { mutableStateOf<CustomerSummary?>(null) }
 
-    val filtered = remember(customers, query) {
+    val debtorsCount = remember(customers) {
+        customers.count { it.pendingBalanceUsd > 0.01 }
+    }
+
+    val filtered = remember(customers, query, onlyWithBalance) {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) customers
-        else customers.filter {
-            it.name.lowercase().contains(q) ||
-                it.phone.orEmpty().lowercase().contains(q) ||
-                it.taxId.orEmpty().lowercase().contains(q)
+        customers.filter { customer ->
+            val matchesDebt = !onlyWithBalance || customer.pendingBalanceUsd > 0.01
+            val matchesQuery = q.isEmpty() ||
+                customer.name.lowercase().contains(q) ||
+                customer.phone.orEmpty().lowercase().contains(q) ||
+                customer.taxId.orEmpty().lowercase().contains(q)
+            matchesDebt && matchesQuery
         }
     }
 
@@ -206,7 +219,7 @@ fun CustomersDialog(
                         }
                     } else {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer,
                             modifier = Modifier
                                 .padding(start = 4.dp)
@@ -225,7 +238,7 @@ fun CustomersDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = active?.name ?: "Clientes",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -257,14 +270,42 @@ fun CustomersDialog(
                         onValueChange = { query = it },
                         placeholder = { Text("Buscar cliente por nombre o teléfono...") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Buscar") },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Limpiar búsqueda")
+                                }
+                            }
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(999.dp),
                         colors = studioOutlinedFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
                             .testTag("customers_search_input")
                     )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = !onlyWithBalance,
+                            onClick = { onlyWithBalance = false },
+                            label = { Text("Todos (${customers.size})") },
+                            modifier = Modifier.testTag("customers_filter_all")
+                        )
+                        FilterChip(
+                            selected = onlyWithBalance,
+                            onClick = { onlyWithBalance = !onlyWithBalance },
+                            label = { Text("Por cobrar ($debtorsCount)") },
+                            modifier = Modifier.testTag("customers_filter_debtors")
+                        )
+                    }
 
                     if (filtered.isEmpty()) {
                         Box(
@@ -274,15 +315,45 @@ fun CustomersDialog(
                                 .padding(32.dp),
                             contentAlignment = Alignment.Center
                         ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                modifier = Modifier.size(64.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Group,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                            }
                             Text(
-                                text = if (customers.isEmpty()) {
-                                    "Los clientes se agregan automáticamente al registrar ventas o cotizaciones."
-                                } else {
-                                    "No se encontraron clientes."
+                                text = when {
+                                    customers.isEmpty() -> "Aún no tienes clientes"
+                                    onlyWithBalance && query.isBlank() -> "Todo cobrado"
+                                    else -> "Sin resultados"
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
                             )
+                            Text(
+                                text = when {
+                                    customers.isEmpty() -> "Se agregan automáticamente cuando registras ventas o cotizaciones."
+                                    onlyWithBalance && query.isBlank() -> "Ningún cliente tiene saldo pendiente por cobrar."
+                                    else -> "Prueba con otro nombre, cédula o teléfono."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                         }
                     } else {
                         LazyColumn(
@@ -355,7 +426,11 @@ fun CustomersDialog(
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
                                                 text = ShareListingHelper.formatUsd(customer.totalSpentUsd),
-                                                style = OneStockMonoMedium.copy(fontWeight = FontWeight.Bold),
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontFamily = InstrumentSansFontFamily,
+                                                    fontFeatureSettings = "tnum",
+                                                    fontWeight = FontWeight.Bold
+                                                ),
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             if (customer.pendingBalanceUsd > 0.005) {
@@ -477,7 +552,16 @@ fun CustomersDialog(
                                     shape = RoundedCornerShape(12.dp),
                                     color = ext.cardSurface,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (onOpenOrder != null) {
+                                                Modifier.clickable { onOpenOrder(order) }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .testTag("customer_order_card_${order.orderId}")
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -546,7 +630,16 @@ fun CustomersDialog(
                                     shape = RoundedCornerShape(12.dp),
                                     color = ext.cardSurface,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (onOpenDocument != null) {
+                                                Modifier.clickable { onOpenDocument(doc) }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .testTag("customer_doc_card_${doc.id}")
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -595,7 +688,11 @@ private fun CustomerStatCol(
         )
         Text(
             text = value,
-            style = OneStockMonoMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = InstrumentSansFontFamily,
+                fontFeatureSettings = "tnum",
+                fontWeight = FontWeight.Bold
+            ),
             color = if (highlightError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
         )
     }

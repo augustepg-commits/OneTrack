@@ -100,6 +100,8 @@ data class LocalSaleEntity(
     val paymentMethod: String? = null,
     val paidAmountUsd: Double? = null,
     val commissionRate: Double? = null,
+    val bsRateType: String? = null,
+    val bsRateValue: Double? = null,
     val soldAtMillis: Long
 ) {
     fun toDomain(): SaleRecord = SaleRecord(
@@ -128,6 +130,8 @@ data class LocalSaleEntity(
         paymentMethod = paymentMethod,
         paidAmountUsd = paidAmountUsd,
         commissionRate = commissionRate,
+        bsRateType = bsRateType,
+        bsRateValue = bsRateValue,
         soldAt = Timestamp(Date(soldAtMillis))
     )
 }

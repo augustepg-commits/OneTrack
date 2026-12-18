@@ -449,7 +449,7 @@ fun BatchPublicationsDialog(
                     OutlinedTextField(
                         value = pasteUrlsInput,
                         onValueChange = { pasteUrlsInput = it },
-                        label = { Text("Enlaces MLV / meli.la") },
+                        label = { Text("Enlaces de Mercado Libre") },
                         placeholder = { Text("https://articulo.mercadolibre.com.ve/MLV-...\nhttps://meli.la/...") },
                         trailingIcon = {
                             IconButton(

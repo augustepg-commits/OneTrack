@@ -1282,6 +1282,8 @@ class InventoryViewModel(
         paymentMethod: String? = null,
         paidAmountUsd: Double? = null,
         commissionRate: Double? = null,
+        bsRateType: String? = null,
+        bsRateValue: Double? = null,
         onSold: () -> Unit
     ) {
         if (!isOwnerWorkspace) {
@@ -1311,7 +1313,9 @@ class InventoryViewModel(
                     trackingNumber = trackingNumber,
                     paymentMethod = paymentMethod,
                     paidAmountUsd = paidAmountUsd,
-                    commissionRate = commissionRate
+                    commissionRate = commissionRate,
+                    bsRateType = bsRateType,
+                    bsRateValue = bsRateValue
                 ).fold(
                     onSuccess = {
                         val profit = channel.calculateNetProfitUsd(
@@ -1355,6 +1359,8 @@ class InventoryViewModel(
         paymentMethod: String? = null,
         totalPaidAmountUsd: Double? = null,
         commissionRate: Double? = null,
+        bsRateType: String? = null,
+        bsRateValue: Double? = null,
         onSold: () -> Unit
     ) {
         if (!isOwnerWorkspace) {
@@ -1393,7 +1399,9 @@ class InventoryViewModel(
                         trackingNumber = trackingNumber,
                         paymentMethod = paymentMethod,
                         paidAmountUsd = allocatedPaid.getOrNull(idx),
-                        commissionRate = commissionRate
+                        commissionRate = commissionRate,
+                        bsRateType = bsRateType,
+                        bsRateValue = bsRateValue
                     )
                     res.fold(
                         onSuccess = {

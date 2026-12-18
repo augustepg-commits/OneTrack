@@ -109,7 +109,9 @@ object MlWebViewExtractor {
                   }
                 }
                 if (ldProduct) break;
-              } catch (e) {}
+              } catch (e) {
+                /* Skip malformed JSON-LD blocks and continue scanning remaining scripts. */
+              }
             }
 
             var pdpH1El = document.querySelector('h1.ui-pdp-title');

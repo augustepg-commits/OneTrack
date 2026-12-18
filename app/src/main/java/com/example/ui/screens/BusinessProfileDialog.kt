@@ -26,13 +26,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Business
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
@@ -45,9 +46,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,14 +63,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.R
 import com.example.data.model.BusinessProfile
 import com.example.data.share.ShipmentReceiptGenerator
 import com.example.ui.components.studioOutlinedFieldColors
@@ -111,6 +113,8 @@ fun BusinessProfileDialog(
     var isProcessingLogo by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("Empresa", "Pagos", "Notas y ML")
 
     val customLogoBitmap = remember(logoBase64) {
         val raw = logoBase64?.trim()
@@ -172,7 +176,7 @@ fun BusinessProfileDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.size(40.dp)
                     ) {
@@ -188,11 +192,11 @@ fun BusinessProfileDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Datos de la empresa",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Se usan en PDFs, recibos JPG y comisión ML",
+                            text = "Se usan en cotizaciones, notas, recibos y ventas por ML",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -207,6 +211,27 @@ fun BusinessProfileDialog(
                         )
                     }
                 }
+                TabRow(
+                    selectedTabIndex = selectedTab,
+                    containerColor = ext.topBarSurface,
+                    contentColor = MaterialTheme.colorScheme.primary
+                ) {
+                    tabs.forEachIndexed { index, title ->
+                        Tab(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            text = {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                )
+                            },
+                            modifier = Modifier.testTag("business_profile_tab_$index")
+                        )
+                    }
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Column(
@@ -217,6 +242,7 @@ fun BusinessProfileDialog(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    if (selectedTab == 0) {
                     // Logo section
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -260,15 +286,22 @@ fun BusinessProfileDialog(
                                                     .padding(4.dp)
                                             )
                                         } else {
-                                            Image(
-                                                painter = painterResource(id = R.drawable.img_marauno_parts_logo),
-                                                contentDescription = "Logo predeterminado",
-                                                contentScale = ContentScale.Fit,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .padding(4.dp)
-                                            )
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Business,
+                                                    contentDescription = "Sin logo configurado",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                                Text(
+                                                    text = "Sin logo",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -310,12 +343,12 @@ fun BusinessProfileDialog(
                                                 .testTag("business_profile_reset_logo_button")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Outlined.RestartAlt,
+                                                imageVector = Icons.Outlined.DeleteOutline,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Usar logo original")
+                                            Text("Quitar logo")
                                         }
                                     }
                                 }
@@ -358,7 +391,7 @@ fun BusinessProfileDialog(
                                 OutlinedTextField(
                                     value = taxId,
                                     onValueChange = { taxId = it },
-                                    label = { Text("RIF / ID") },
+                                    label = { Text("Cédula / RIF") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                                     shape = RoundedCornerShape(12.dp),
@@ -422,7 +455,9 @@ fun BusinessProfileDialog(
                             )
                         }
                     }
+                    }
 
+                    if (selectedTab == 2) {
                     // Defaults & ML commission
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -487,7 +522,9 @@ fun BusinessProfileDialog(
                             )
                         }
                     }
+                    }
 
+                    if (selectedTab == 1) {
                     // Payment details
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -512,8 +549,8 @@ fun BusinessProfileDialog(
                             OutlinedTextField(
                                 value = pagoMovilInfo,
                                 onValueChange = { if (it.length <= 300) pagoMovilInfo = it },
-                                label = { Text("Pago Móvil (Banco, Teléfono, CI/RIF)") },
-                                placeholder = { Text("Ej: 0102 Banco de Venezuela\nTel: 0412-4431998\nRIF: J-29766904-3") },
+                                label = { Text("Pago Móvil (Banco, Teléfono, Cédula / RIF)") },
+                                placeholder = { Text("Ej: 0102 Banco de Venezuela\nTel: 0414-1234567\nC.I./RIF: J-12345678-9") },
                                 minLines = 2,
                                 maxLines = 4,
                                 shape = RoundedCornerShape(12.dp),
@@ -526,7 +563,7 @@ fun BusinessProfileDialog(
                                 value = bankAccountInfo,
                                 onValueChange = { if (it.length <= 300) bankAccountInfo = it },
                                 label = { Text("Cuenta Bancaria Nacional") },
-                                placeholder = { Text("Ej: Banco Provincial\nCta: 0108-...\nTitular / RIF: ...") },
+                                placeholder = { Text("Ej: Banco Provincial\nCta: 0108-...\nTitular / Cédula o RIF: ...") },
                                 minLines = 2,
                                 maxLines = 4,
                                 shape = RoundedCornerShape(12.dp),
@@ -549,6 +586,7 @@ fun BusinessProfileDialog(
                                     .testTag("business_profile_binance_input")
                             )
                         }
+                    }
                     }
 
                     if (errorMessage != null) {

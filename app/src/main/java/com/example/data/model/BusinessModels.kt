@@ -93,7 +93,7 @@ data class BusinessProfile(
             else -> emptyList()
         }
         if (matched.isNotEmpty()) return matched.joinToString("\n")
-        if (methodKey == "efectivo") return ""
+        if (methodKey == "efectivo" || methodKey == "zelle") return ""
 
         return buildList {
             if (pm.isNotEmpty()) add("• Pago Móvil:\n$pm")
@@ -104,12 +104,12 @@ data class BusinessProfile(
 
     companion object {
         const val DOC_ID = "business_profile"
-        const val DEFAULT_COMPANY_NAME = "Marauno Parts C.A"
-        const val DEFAULT_TAX_ID = "J-29766904-3"
-        const val DEFAULT_PHONE = "0412-4431998"
-        const val DEFAULT_EMAIL = "Maraunopartsca@gmail.com"
-        const val DEFAULT_SOCIAL_HANDLE = "@maraunopartsca"
-        const val DEFAULT_CITY = "San Diego"
+        const val DEFAULT_COMPANY_NAME = "Mi Negocio"
+        const val DEFAULT_TAX_ID = ""
+        const val DEFAULT_PHONE = ""
+        const val DEFAULT_EMAIL = ""
+        const val DEFAULT_SOCIAL_HANDLE = ""
+        const val DEFAULT_CITY = ""
         const val DEFAULT_QUOTATION_NOTE = "La cotización es válida por 7 días."
         const val DEFAULT_DELIVERY_NOTE = ""
         const val DEFAULT_ML_COMMISSION_PERCENT = 16.0

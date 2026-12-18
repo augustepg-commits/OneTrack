@@ -24,11 +24,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PointOfSale
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -77,6 +77,7 @@ import com.example.auth.authStateFlow
 import com.example.auth.configureAppCheck
 import com.example.auth.signOutUser
 import com.example.data.RepuestoDataSource
+import com.example.data.currency.VenezuelaExchangeRateService
 import com.example.data.firebase.RepuestoRepository
 import com.example.data.importer.MercadoLibreImporter
 import com.example.data.local.LocalProductEntity
@@ -185,6 +186,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val appCtx = applicationContext
         ensureCoilInitialized(appCtx)
+        VenezuelaExchangeRateService.init(appCtx)
         configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
@@ -525,6 +527,8 @@ private fun AuthenticatedRepuestoApp(
                 paymentMethod = extras.paymentMethod,
                 totalPaidAmountUsd = extras.paidAmountUsd,
                 commissionRate = extras.commissionRate,
+                bsRateType = extras.bsRateType?.code,
+                bsRateValue = extras.bsRateValue,
                 onSuccess = onDone
             )
         }
@@ -642,7 +646,7 @@ private fun AuthenticatedRepuestoApp(
                     if (!useNavigationRail) {
                         OneStockBottomBar(
                             isCatalogSelected = currentTab == MainTab.CATALOG,
-                            isSalesSelected = currentTab == MainTab.SALES,
+                            isSalesSelected = false,
                             showSalesAction = !isCollaboratorMode,
                             onSelectCatalog = remember { { currentTab = MainTab.CATALOG } },
                             onAddClick = remember { { showAddMenuSheet = true } },
@@ -693,7 +697,7 @@ private fun AuthenticatedRepuestoApp(
                                             imageVector = when (tab) {
                                                 MainTab.CATALOG -> if (selected) Icons.Rounded.Inventory2 else Icons.Outlined.Inventory2
                                                 MainTab.SALES -> if (selected) Icons.Rounded.AutoGraph else Icons.Outlined.AutoGraph
-                                                MainTab.SALES_HISTORY -> if (selected) Icons.Rounded.ReceiptLong else Icons.Outlined.ReceiptLong
+                                                MainTab.SALES_HISTORY -> if (selected) Icons.Rounded.Receipt else Icons.Outlined.Receipt
                                             },
                                             contentDescription = tab.label
                                         )
@@ -726,7 +730,7 @@ private fun AuthenticatedRepuestoApp(
                                     icon = {
                                         Icon(
                                             imageVector = Icons.Outlined.PointOfSale,
-                                            contentDescription = "Crear venta"
+                                            contentDescription = "Vender"
                                         )
                                     },
                                     label = { Text("Vender") },
@@ -795,17 +799,10 @@ private fun AuthenticatedRepuestoApp(
                                             paymentMethod = extras.paymentMethod,
                                             totalPaidAmountUsd = extras.paidAmountUsd,
                                             commissionRate = extras.commissionRate,
+                                            bsRateType = extras.bsRateType?.code,
+                                            bsRateValue = extras.bsRateValue,
                                             onSold = {
-                                                val parsed = ShippingNoteCodec.parse(
-                                                    note?.split(" · ")
-                                                        ?.map { it.trim() }
-                                                        ?.filterNot {
-                                                            it.isEmpty() ||
-                                                                (!customerName.isNullOrBlank() && it.equals(customerName, ignoreCase = true)) ||
-                                                                (!customerPhone.isNullOrBlank() && it.equals(customerPhone, ignoreCase = true))
-                                                        }
-                                                        ?.joinToString(" · ")
-                                                )
+                                                val parsed = ShippingNoteCodec.parse(note)
                                                 completedSaleShareData = SaleCompletedShareData(
                                                     items = items.map {
                                                         ShareListingHelper.ReceiptLineItem(
@@ -837,6 +834,19 @@ private fun AuthenticatedRepuestoApp(
                                 onOpenImportMl = openImportMlAction,
                                 onOpenAddManual = openManualAction,
                                 onOpenSalesTab = remember { { currentTab = MainTab.SALES } },
+                                onExportInventoryCsv = if (!isCollaboratorMode) {
+                                    {
+                                        scope.launch {
+                                            CsvExportHelper.exportInventoryCsv(context, allProducts).onFailure { err ->
+                                                Toast.makeText(
+                                                    context,
+                                                    err.message ?: "No se pudo exportar el inventario.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                } else null,
                                 onSwitchToOwnCatalog = remember(collaboratorsViewModel) {
                                     { collaboratorsViewModel?.switchToOwnWorkspace() ?: Unit }
                                 }
@@ -902,6 +912,7 @@ private fun AuthenticatedRepuestoApp(
                                     },
                                     onSaveEditedOrder = saveEditedOrderAction,
                                     onVoidOrder = salesViewModel::cancelPendingOrder,
+                                    onOpenBusinessProfile = { showBusinessProfileDialog = true },
                                     onCreateSaleClick = remember {
                                         {
                                             quickSaleStartMulti = false
@@ -930,7 +941,6 @@ private fun AuthenticatedRepuestoApp(
                 onOpenPortableCatalog = { showPortableCatalogDialog = true },
                 onOpenCollaborators = { showCollaboratorsDialog = true },
                 onSwitchToOwnCatalog = { collaboratorsViewModel?.switchToOwnWorkspace() },
-                onOpenAddMenu = { showAddMenuSheet = true },
                 onCreateQuotation = {
                     editingDocumentRecord = null
                     prefilledDocumentDraft = null
@@ -944,17 +954,6 @@ private fun AuthenticatedRepuestoApp(
                 onOpenDocumentsHistory = { showDocumentsHistoryDialog = true },
                 onOpenPendingShipments = { showPendingShipmentsDialog = true },
                 onOpenCustomers = { showCustomersDialog = true },
-                onExportInventoryCsv = {
-                    scope.launch {
-                        CsvExportHelper.exportInventoryCsv(context, allProducts).onFailure { err ->
-                            Toast.makeText(
-                                context,
-                                err.message ?: "No se pudo exportar el inventario.",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                },
                 onOpenSettings = { showSettingsSheet = true },
                 onConnectGoogleClick = onConnectGoogle,
                 onSignOutClick = {
@@ -1049,7 +1048,12 @@ private fun AuthenticatedRepuestoApp(
                     convertingQuoteId = doc.id
                     sellingInitialCustomerName = doc.customerName
                     sellingInitialCustomerPhone = doc.customerPhone
-                    sellingInitialNote = doc.note
+                    sellingInitialNote = ShippingNoteCodec.compose(
+                        customerIdNumber = doc.customerTaxId,
+                        destinationAgency = doc.customerAddress,
+                        shippingCarrier = null,
+                        plainNote = doc.note
+                    ).orEmpty()
                     sellingItems = matched
                 }
             },
@@ -1067,6 +1071,24 @@ private fun AuthenticatedRepuestoApp(
             customers = customers,
             allOrders = allSaleOrders,
             documents = documents,
+            onOpenOrder = { order ->
+                showCustomersDialog = false
+                if (order.isPendingShipment) {
+                    showPendingShipmentsDialog = true
+                } else {
+                    currentTab = MainTab.SALES_HISTORY
+                }
+            },
+            onOpenDocument = { doc ->
+                showCustomersDialog = false
+                editingDocumentRecord = doc
+                prefilledDocumentDraft = null
+                activeDocumentType = if (doc.type == BusinessDocumentRecord.TYPE_DELIVERY_NOTE) {
+                    BusinessDocumentType.DELIVERY_NOTE
+                } else {
+                    BusinessDocumentType.QUOTATION
+                }
+            },
             onDismiss = { showCustomersDialog = false }
         )
     }
@@ -1147,6 +1169,7 @@ private fun AuthenticatedRepuestoApp(
                     dispatchProofBase64 = proofBase64
                 )
             },
+            onOpenBusinessProfile = { showBusinessProfileDialog = true },
             onDismiss = { showPendingShipmentsDialog = false }
         )
     }
@@ -1366,18 +1389,12 @@ private fun AuthenticatedRepuestoApp(
             initialCustomerName = sellingInitialCustomerName,
             initialCustomerPhone = sellingInitialCustomerPhone,
             initialNote = sellingInitialNote,
+            onOpenBusinessProfile = if (!isCollaboratorMode) {
+                { showBusinessProfileDialog = true }
+            } else null,
             onConfirmSale = { items, channel, note, customerName, customerPhone, isPendingShipment, isPaid, extras ->
                 val clearSaleState: () -> Unit = {
-                    val parsedNote = ShippingNoteCodec.parse(
-                        note?.split(" · ")
-                            ?.map { it.trim() }
-                            ?.filterNot {
-                                it.isEmpty() ||
-                                    (!customerName.isNullOrBlank() && it.equals(customerName, ignoreCase = true)) ||
-                                    (!customerPhone.isNullOrBlank() && it.equals(customerPhone, ignoreCase = true))
-                            }
-                            ?.joinToString(" · ")
-                    )
+                    val parsedNote = ShippingNoteCodec.parse(note)
                     completedSaleShareData = SaleCompletedShareData(
                         items = items.map {
                             ShareListingHelper.ReceiptLineItem(
@@ -1428,6 +1445,8 @@ private fun AuthenticatedRepuestoApp(
                         paymentMethod = extras.paymentMethod,
                         paidAmountUsd = extras.paidAmountUsd,
                         commissionRate = extras.commissionRate,
+                        bsRateType = extras.bsRateType?.code,
+                        bsRateValue = extras.bsRateValue,
                         onSold = clearSaleState
                     )
                 } else {
@@ -1444,6 +1463,8 @@ private fun AuthenticatedRepuestoApp(
                         paymentMethod = extras.paymentMethod,
                         totalPaidAmountUsd = extras.paidAmountUsd,
                         commissionRate = extras.commissionRate,
+                        bsRateType = extras.bsRateType?.code,
+                        bsRateValue = extras.bsRateValue,
                         onSold = clearSaleState
                     )
                 }
@@ -1463,6 +1484,12 @@ private fun AuthenticatedRepuestoApp(
         SaleCompletedShareDialog(
             data = pendingShareAfterSale,
             businessProfile = businessProfile,
+            onOpenBusinessProfile = if (!isCollaboratorMode) {
+                {
+                    completedSaleShareData = null
+                    showBusinessProfileDialog = true
+                }
+            } else null,
             onDismiss = { completedSaleShareData = null }
         )
     }
@@ -1492,7 +1519,7 @@ private fun AuthenticatedRepuestoApp(
         val defaultStoreTitle = if (isCollaboratorMode) {
             activeWorkspace.ownerLabel
         } else {
-            "Catálogo de Repuestos"
+            businessProfile.displayCompanyName.takeIf { it != "Mi Negocio" } ?: "Catálogo de Repuestos"
         }
         SharePortableCatalogDialog(
             availableCount = availableProducts.size,

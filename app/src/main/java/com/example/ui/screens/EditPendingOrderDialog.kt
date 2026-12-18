@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,10 +61,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.currency.BsExchangeRateType
+import com.example.data.currency.VenezuelaExchangeRateService
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -183,6 +193,8 @@ internal fun EditPendingOrderDialog(
     isSaving: Boolean,
     customers: List<CustomerSummary> = emptyList(),
     defaultMlCommissionPercent: Double = BusinessProfile.DEFAULT_ML_COMMISSION_PERCENT,
+    businessProfile: BusinessProfile = BusinessProfile.DEFAULT,
+    onOpenBusinessProfile: (() -> Unit)? = null,
     onSave: (
         updatedItems: List<OrderLineEditInput>,
         channel: SaleChannel,
@@ -196,6 +208,8 @@ internal fun EditPendingOrderDialog(
     onCancelOrder: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val ext = LocalOneStockColors.current
     val productsById = remember(allProducts) { allProducts.associateBy { it.id } }
     val originalQtyByProductId = remember(order) {
@@ -248,6 +262,34 @@ internal fun EditPendingOrderDialog(
     var trackingNumber by remember(order.orderId) { mutableStateOf(order.trackingNumber.orEmpty()) }
     var showAddProductPicker by remember { mutableStateOf(false) }
     var showCancelConfirm by remember { mutableStateOf(false) }
+    val initialBsRateType = remember(order.orderId, order.bsRateType) {
+        when (order.bsRateType?.trim()?.uppercase(Locale.ROOT)) {
+            "USDT" -> BsExchangeRateType.USDT_P2P
+            else -> BsExchangeRateType.EURO_OFICIAL
+        }
+    }
+    var selectedBsRateType by remember(order.orderId) { mutableStateOf(initialBsRateType) }
+    val liveRates by VenezuelaExchangeRateService.ratesFlow.collectAsState()
+    var exchangeRates by remember { mutableStateOf(VenezuelaExchangeRateService.getCached()) }
+    val effectiveRates = liveRates ?: exchangeRates
+    var isLoadingRates by remember { mutableStateOf(false) }
+    val isBolivaresPayment = VenezuelaExchangeRateService.isBolivaresPaymentMethod(paymentMethod)
+    val fallbackRateForSelected = remember(selectedBsRateType, initialBsRateType, order.bsRateValue) {
+        if (selectedBsRateType == initialBsRateType) {
+            order.bsRateValue?.takeIf { !it.isNaN() && it > 0.0 }
+        } else {
+            null
+        }
+    }
+    val activeBsRate = effectiveRates?.quoteFor(selectedBsRateType)?.rateBsPerUnit ?: fallbackRateForSelected
+
+    LaunchedEffect(isBolivaresPayment) {
+        if (isBolivaresPayment && (effectiveRates == null || !effectiveRates.hasAnyRate || effectiveRates.isFromOfflineCache)) {
+            isLoadingRates = true
+            exchangeRates = VenezuelaExchangeRateService.fetchRates()
+            isLoadingRates = false
+        }
+    }
 
     val mlCommissionPercent = remember(mlCommissionText, initialMlPct) {
         mlCommissionText.replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: initialMlPct
@@ -372,171 +414,73 @@ internal fun EditPendingOrderDialog(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Payment status + method + optional partial amount
-                    val enteredPartial = partialPaidText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-                    val isPartialNow = !isPaid && enteredPartial > 0.005 && enteredPartial < totalRevenue - 0.005
-                    val remainingUsd = (totalRevenue - enteredPartial).coerceAtLeast(0.0)
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = ext.cardSurface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Estado de pago",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = when {
-                                            isPaid && order.isPendingShipment -> "Este pedido ya fue pagado"
-                                            isPaid -> "Esta venta ya fue pagada"
-                                            isPartialNow -> "Resta por pagar: ${ShareListingHelper.formatUsd(remainingUsd)}"
-                                            else -> "Aún pendiente de pago"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                PaidStatusTogglePill(
-                                    isPaid = isPaid,
-                                    isPartiallyPaid = isPartialNow,
-                                    paidAmountUsd = enteredPartial,
-                                    enabled = !isSaving,
-                                    onToggle = {
-                                        isPaid = !isPaid
-                                        if (isPaid) partialPaidText = ""
-                                    },
-                                    modifier = Modifier.testTag("edit_order_paid_toggle")
-                                )
-                            }
-                            if (!isPaid) {
-                                OutlinedTextField(
-                                    value = partialPaidText,
-                                    onValueChange = { raw ->
-                                        val clean = raw.replace(',', '.')
-                                        if (clean.isEmpty() || clean.matches(Regex("^\\d{0,7}(\\.\\d{0,2})?$"))) {
-                                            partialPaidText = raw
-                                        }
-                                    },
-                                    enabled = !isSaving,
-                                    label = { Text("Monto abonado (USD, opcional)") },
-                                    prefix = { Text("$") },
-                                    supportingText = {
-                                        if (enteredPartial > 0.005) {
-                                            Text("Resta: ${ShareListingHelper.formatUsd(remainingUsd)}")
-                                        }
-                                    },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = studioOutlinedFieldColors(),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("edit_order_partial_paid_input")
-                                )
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                PAYMENT_METHODS.forEach { method ->
-                                    FilterChip(
-                                        selected = paymentMethod == method,
-                                        onClick = {
-                                            if (!isSaving) {
-                                                paymentMethod = if (paymentMethod == method) null else method
-                                            }
-                                        },
-                                        label = { Text(method, style = MaterialTheme.typography.labelSmall) },
-                                        modifier = Modifier.align(Alignment.CenterVertically)
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    // Line items
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Artículos (${lines.size})",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        lines.forEach { line ->
+                            val currentProd = productsById[line.productId]
+                            val origQty = originalQtyByProductId[line.productId] ?: 0L
+                            val otherLinesQty = lines
+                                .filter { it.productId == line.productId && it.localKey != line.localKey }
+                                .sumOf { it.quantity }
+                            val pool = (currentProd?.stock ?: 0L) + origQty
+                            val maxQty = (pool - otherLinesQty).toInt().coerceAtLeast(line.quantity.coerceAtLeast(1))
+                            val localThumb = localPhotosByProduct[line.productId]?.firstOrNull()?.imageBase64
+                            val parsedPrice = parseUsdInput(line.unitPriceText)
+                            val subtotal = (parsedPrice ?: 0.0).coerceAtLeast(0.0) * line.quantity
 
-                    // Pending shipment status toggle (allows returning shipped sales to Pedidos por enviar)
-                    Surface(
-                        onClick = { if (!isSaving) isPendingShipment = !isPendingShipment },
-                        enabled = !isSaving,
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isPendingShipment) ext.warningContainer else ext.cardSurface,
-                        border = BorderStroke(
-                            width = if (isPendingShipment) 1.5.dp else 1.dp,
-                            color = if (isPendingShipment) ext.warning else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .semantics { role = Role.Switch }
-                            .testTag("edit_order_pending_shipment_toggle")
-                    ) {
-                        Row(
+                            EditableOrderLineCard(
+                                line = line,
+                                localThumbBase64 = localThumb,
+                                maxQty = maxQty,
+                                subtotalUsd = subtotal,
+                                isPriceInvalid = parsedPrice == null || parsedPrice < 0.0,
+                                canRemove = lines.size > 1,
+                                enabled = !isSaving,
+                                onDecrement = {
+                                    if (line.quantity > 1) {
+                                        lines = lines.map {
+                                            if (it.localKey == line.localKey) it.copy(quantity = it.quantity - 1) else it
+                                        }
+                                    }
+                                },
+                                onIncrement = {
+                                    if (line.quantity < maxQty) {
+                                        lines = lines.map {
+                                            if (it.localKey == line.localKey) it.copy(quantity = it.quantity + 1) else it
+                                        }
+                                    }
+                                },
+                                onPriceChange = { next ->
+                                    val filtered = next.filter { it.isDigit() || it == '.' || it == ',' }
+                                    lines = lines.map {
+                                        if (it.localKey == line.localKey) it.copy(unitPriceText = filtered) else it
+                                    }
+                                },
+                                onRemove = {
+                                    if (lines.size > 1) {
+                                        lines = lines.filterNot { it.localKey == line.localKey }
+                                    }
+                                }
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { showAddProductPicker = true },
+                            enabled = !isSaving,
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("edit_order_add_product_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.LocalShipping,
-                                contentDescription = null,
-                                tint = if (isPendingShipment) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(1.dp)
-                            ) {
-                                Text(
-                                    text = "Por enviar",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (isPendingShipment) ext.onWarningContainer else MaterialTheme.colorScheme.onSurface
-                                )
-                                val shipmentHint = when {
-                                    isPendingShipment && !order.isPendingShipment ->
-                                        "Se devolverá a Pedidos por enviar al guardar"
-                                    isPendingShipment ->
-                                        "Activo en Pedidos por enviar"
-                                    order.isPendingShipment ->
-                                        "Se moverá a Ventas concretadas al guardar"
-                                    order.wasShipped ->
-                                        "Pedido enviado · activa para devolverlo a por enviar"
-                                    else ->
-                                        "Venta concretada · activa para pasarlo a por enviar"
-                                }
-                                Text(
-                                    text = shipmentHint,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isPendingShipment) {
-                                        ext.onWarningContainer.copy(alpha = 0.85f)
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                            Switch(
-                                checked = isPendingShipment,
-                                onCheckedChange = null,
-                                enabled = !isSaving,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = ext.onWarning,
-                                    checkedTrackColor = ext.warning
-                                )
-                            )
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Agregar otro artículo")
                         }
                     }
 
@@ -655,10 +599,82 @@ internal fun EditPendingOrderDialog(
                         )
                     }
 
+                    // Pending shipment status toggle (allows returning shipped sales to Pedidos por enviar)
+                    Surface(
+                        onClick = { if (!isSaving) isPendingShipment = !isPendingShipment },
+                        enabled = !isSaving,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isPendingShipment) ext.warningContainer else ext.cardSurface,
+                        border = BorderStroke(
+                            width = if (isPendingShipment) 1.5.dp else 1.dp,
+                            color = if (isPendingShipment) ext.warning else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .semantics { role = Role.Switch }
+                            .testTag("edit_order_pending_shipment_toggle")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.LocalShipping,
+                                contentDescription = null,
+                                tint = if (isPendingShipment) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = "Por enviar",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isPendingShipment) ext.onWarningContainer else MaterialTheme.colorScheme.onSurface
+                                )
+                                val shipmentHint = when {
+                                    isPendingShipment && !order.isPendingShipment ->
+                                        "Se devolverá a Pedidos por enviar al guardar"
+                                    isPendingShipment ->
+                                        "Activo en Pedidos por enviar"
+                                    order.isPendingShipment ->
+                                        "Se moverá a Ventas concretadas al guardar"
+                                    order.wasShipped ->
+                                        "Pedido enviado · activa para devolverlo a por enviar"
+                                    else ->
+                                        "Venta concretada · activa para pasarlo a por enviar"
+                                }
+                                Text(
+                                    text = shipmentHint,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isPendingShipment) {
+                                        ext.onWarningContainer.copy(alpha = 0.85f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            Switch(
+                                checked = isPendingShipment,
+                                onCheckedChange = null,
+                                enabled = !isSaving,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = ext.onWarning,
+                                    checkedTrackColor = ext.warning
+                                )
+                            )
+                        }
+                    }
+
                     // Shipping carrier & tracking
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Envío y guía (opcional)",
+                            text = "Agencia y datos de envío (opcional)",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -738,73 +754,216 @@ internal fun EditPendingOrderDialog(
                         )
                     }
 
-                    // Line items
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Artículos (${lines.size})",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        lines.forEach { line ->
-                            val currentProd = productsById[line.productId]
-                            val origQty = originalQtyByProductId[line.productId] ?: 0L
-                            val otherLinesQty = lines
-                                .filter { it.productId == line.productId && it.localKey != line.localKey }
-                                .sumOf { it.quantity }
-                            val pool = (currentProd?.stock ?: 0L) + origQty
-                            val maxQty = (pool - otherLinesQty).toInt().coerceAtLeast(line.quantity.coerceAtLeast(1))
-                            val localThumb = localPhotosByProduct[line.productId]?.firstOrNull()?.imageBase64
-                            val parsedPrice = parseUsdInput(line.unitPriceText)
-                            val subtotal = (parsedPrice ?: 0.0).coerceAtLeast(0.0) * line.quantity
-
-                            EditableOrderLineCard(
-                                line = line,
-                                localThumbBase64 = localThumb,
-                                maxQty = maxQty,
-                                subtotalUsd = subtotal,
-                                isPriceInvalid = parsedPrice == null || parsedPrice < 0.0,
-                                canRemove = lines.size > 1,
-                                enabled = !isSaving,
-                                onDecrement = {
-                                    if (line.quantity > 1) {
-                                        lines = lines.map {
-                                            if (it.localKey == line.localKey) it.copy(quantity = it.quantity - 1) else it
-                                        }
-                                    }
-                                },
-                                onIncrement = {
-                                    if (line.quantity < maxQty) {
-                                        lines = lines.map {
-                                            if (it.localKey == line.localKey) it.copy(quantity = it.quantity + 1) else it
-                                        }
-                                    }
-                                },
-                                onPriceChange = { next ->
-                                    val filtered = next.filter { it.isDigit() || it == '.' || it == ',' }
-                                    lines = lines.map {
-                                        if (it.localKey == line.localKey) it.copy(unitPriceText = filtered) else it
-                                    }
-                                },
-                                onRemove = {
-                                    if (lines.size > 1) {
-                                        lines = lines.filterNot { it.localKey == line.localKey }
-                                    }
-                                }
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { showAddProductPicker = true },
-                            enabled = !isSaving,
-                            shape = RoundedCornerShape(12.dp),
+                    // Payment status + method + optional partial amount
+                    val enteredPartial = partialPaidText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                    val isPartialNow = !isPaid && enteredPartial > 0.005 && enteredPartial < totalRevenue - 0.005
+                    val remainingUsd = (totalRevenue - enteredPartial).coerceAtLeast(0.0)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ext.cardSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("edit_order_add_product_button")
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Agregar otro artículo")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Estado de pago",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = when {
+                                            isPaid && order.isPendingShipment -> "Este pedido ya fue pagado"
+                                            isPaid -> "Esta venta ya fue pagada"
+                                            isPartialNow -> "Resta por pagar: ${ShareListingHelper.formatUsd(remainingUsd)}"
+                                            else -> "Aún pendiente de pago"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                PaidStatusTogglePill(
+                                    isPaid = isPaid,
+                                    isPartiallyPaid = isPartialNow,
+                                    paidAmountUsd = enteredPartial,
+                                    enabled = !isSaving,
+                                    onToggle = {
+                                        isPaid = !isPaid
+                                        if (isPaid) partialPaidText = ""
+                                    },
+                                    modifier = Modifier.testTag("edit_order_paid_toggle")
+                                )
+                            }
+                            if (!isPaid) {
+                                OutlinedTextField(
+                                    value = partialPaidText,
+                                    onValueChange = { raw ->
+                                        val clean = raw.replace(',', '.')
+                                        if (clean.isEmpty() || clean.matches(Regex("^\\d{0,7}(\\.\\d{0,2})?$"))) {
+                                            partialPaidText = raw
+                                        }
+                                    },
+                                    enabled = !isSaving,
+                                    label = { Text("Monto abonado (USD, opcional)") },
+                                    prefix = { Text("$") },
+                                    supportingText = {
+                                        if (enteredPartial > 0.005) {
+                                            Text("Resta: ${ShareListingHelper.formatUsd(remainingUsd)}")
+                                        }
+                                    },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = studioOutlinedFieldColors(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("edit_order_partial_paid_input")
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                PAYMENT_METHODS.forEach { method ->
+                                    FilterChip(
+                                        selected = paymentMethod == method,
+                                        onClick = {
+                                            if (!isSaving) {
+                                                paymentMethod = if (paymentMethod == method) null else method
+                                            }
+                                        },
+                                        label = { Text(method, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.align(Alignment.CenterVertically)
+                                    )
+                                }
+                            }
+                            val requiresPaymentAccount = paymentMethod?.let { m ->
+                                val key = m.lowercase(Locale.ROOT)
+                                key.contains("móvil") || key.contains("movil") ||
+                                    key.contains("transferencia") || key.contains("binance")
+                            } == true
+                            AnimatedVisibility(
+                                visible = requiresPaymentAccount &&
+                                    businessProfile.formatPaymentInfoForMessage(paymentMethod).isEmpty()
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = ext.warningContainer,
+                                    border = BorderStroke(1.dp, ext.warning.copy(alpha = 0.4f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "No tienes datos guardados para $paymentMethod en Datos de la empresa.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.onWarningContainer,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (onOpenBusinessProfile != null) {
+                                            TextButton(
+                                                onClick = onOpenBusinessProfile,
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.testTag("edit_order_configure_payment_button")
+                                            ) {
+                                                Text(
+                                                    text = "Configurar",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = ext.warning
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            AnimatedVisibility(visible = isBolivaresPayment) {
+                                BolivaresRateSelectorPanel(
+                                    amountUsdToPay = if (isPartialNow) remainingUsd else totalRevenue,
+                                    selectedRateType = selectedBsRateType,
+                                    ratesSnapshot = exchangeRates,
+                                    isLoading = isLoadingRates,
+                                    onSelectRateType = { selectedBsRateType = it },
+                                    onRefresh = {
+                                        scope.launch {
+                                            isLoadingRates = true
+                                            exchangeRates = VenezuelaExchangeRateService.fetchRates(forceRefresh = true)
+                                            isLoadingRates = false
+                                        }
+                                    },
+                                    testTagPrefix = "edit_order",
+                                    amountLabel = if (isPartialNow) "Resta por pagar (Bs.)" else "Total a pagar (Bs.)",
+                                    fallbackRateValue = fallbackRateForSelected
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val receiptItems = lines.map { line ->
+                                        ShareListingHelper.ReceiptLineItem(
+                                            title = line.title,
+                                            quantity = line.quantity,
+                                            unitPriceUsd = parseUsdInput(line.unitPriceText)?.coerceAtLeast(0.0) ?: 0.0
+                                        )
+                                    }
+                                    val receipt = ShareListingHelper.buildWhatsAppReceiptText(
+                                        items = receiptItems,
+                                        channel = channel,
+                                        customerName = customerName,
+                                        customerPhone = customerPhone,
+                                        note = extraNote,
+                                        paymentMethod = paymentMethod,
+                                        paymentInfoText = businessProfile.formatPaymentInfoForMessage(paymentMethod).takeIf { it.isNotBlank() },
+                                        shippingCarrier = shippingCarrier,
+                                        shippingDestination = destinationAgency,
+                                        customerIdNumber = customerIdNumber,
+                                        trackingNumber = trackingNumber,
+                                        isPendingShipment = isPendingShipment,
+                                        companyName = businessProfile.displayCompanyName,
+                                        paidAmountUsd = enteredPartial.takeIf { isPartialNow },
+                                        bsRateLabel = if (isBolivaresPayment && activeBsRate != null) selectedBsRateType.label else null,
+                                        bsRateValue = if (isBolivaresPayment) activeBsRate else null
+                                    )
+                                    ShareListingHelper.shareReceiptViaWhatsApp(
+                                        context = context,
+                                        rawPhone = customerPhone,
+                                        receiptText = receipt
+                                    ).onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            "No se encontró una app para enviar el recibo.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                enabled = !isSaving && lines.isNotEmpty(),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("edit_order_share_receipt_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Enviar recibo por WhatsApp")
+                            }
                         }
                     }
 
@@ -931,7 +1090,9 @@ internal fun EditPendingOrderDialog(
                                         paidAmountUsd = effectivePartial,
                                         commissionRate = mlCommissionRateOverride,
                                         shippingCarrier = shippingCarrier,
-                                        trackingNumber = trackingNumber.trim().takeIf { it.isNotEmpty() }
+                                        trackingNumber = trackingNumber.trim().takeIf { it.isNotEmpty() },
+                                        bsRateType = if (isBolivaresPayment && activeBsRate != null) selectedBsRateType else null,
+                                        bsRateValue = if (isBolivaresPayment) activeBsRate else null
                                     )
                                 )
                             }

@@ -45,16 +45,16 @@ enum class BusinessDocumentType(
     QUOTATION(
         title = "Cotización",
         menuLabel = "Crear cotización",
-        idLabel = "RIF",
+        idLabel = "Cédula / RIF",
         defaultNote = "La cotización es válida por 7 días.",
-        filePrefix = "Cotizacion_Marauno_Parts"
+        filePrefix = "Cotizacion"
     ),
     DELIVERY_NOTE(
         title = "Nota de entrega",
         menuLabel = "Crear nota de entrega",
-        idLabel = "RIF/Cédula",
+        idLabel = "Cédula / RIF",
         defaultNote = "",
-        filePrefix = "Nota_de_entrega_Marauno_Parts"
+        filePrefix = "Nota_de_entrega"
     )
 }
 
@@ -91,14 +91,14 @@ data class BusinessDocumentDraft(
 
 object BusinessDocumentPdfGenerator {
 
-    const val DEFAULT_CITY = "San Diego"
-    private const val COMPANY_NAME = "Marauno Parts C.A"
-    private const val COMPANY_RIF = "J-29766904-3"
+    const val DEFAULT_CITY = "Caracas"
+    private const val COMPANY_NAME = "Mi Negocio"
+    private const val COMPANY_RIF = ""
     private const val QUOTATION_GREETING =
         "Estimado cliente, nos es grato dirigirnos a usted para presentarle nuestros productos y/o servicios:"
-    private const val FOOTER_PHONE = "0412-4431998"
-    private const val FOOTER_EMAIL = "Maraunopartsca@gmail.com"
-    private const val FOOTER_HANDLE = "@maraunopartsca"
+    private const val FOOTER_PHONE = ""
+    private const val FOOTER_EMAIL = ""
+    private const val FOOTER_HANDLE = ""
 
     private const val PAGE_WIDTH = 595
     private const val PAGE_HEIGHT = 842
@@ -312,10 +312,7 @@ object BusinessDocumentPdfGenerator {
             }.getOrNull()
             if (decoded != null) return decoded
         }
-        return runCatching {
-            val opts = BitmapFactory.Options().apply { inScaled = false }
-            BitmapFactory.decodeResource(context.resources, R.drawable.img_marauno_parts_logo, opts)
-        }.getOrNull()
+        return null
     }
 
     private class MeasuredRow(

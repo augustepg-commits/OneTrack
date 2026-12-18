@@ -606,7 +606,11 @@ internal fun OperatingExpensesCard(
                         )
                         Text(
                             text = "-${ShareListingHelper.formatUsd(totalExpensesUsd)}",
-                            style = OneStockMonoMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = InstrumentSansFontFamily,
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.Bold
+                            ),
                             color = MaterialTheme.colorScheme.error
                         )
                     }
@@ -618,11 +622,17 @@ internal fun OperatingExpensesCard(
                         )
                         Text(
                             text = ShareListingHelper.formatSignedUsd(realNetProfitUsd),
-                            style = OneStockMonoMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = InstrumentSansFontFamily,
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.Bold
+                            ),
                             color = if (realNetProfitUsd >= 0.0) ext.success else MaterialTheme.colorScheme.error
                         )
                     }
                 }
+
+                var pendingDeleteExpense by remember { mutableStateOf<ExpenseRecord?>(null) }
 
                 expenses.forEachIndexed { idx, expense ->
                     if (idx > 0) {
@@ -654,7 +664,10 @@ internal fun OperatingExpensesCard(
                             style = OneStockMonoSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.error
                         )
-                        IconButton(onClick = { onDeleteExpense(expense) }) {
+                        IconButton(
+                            onClick = { pendingDeleteExpense = expense },
+                            modifier = Modifier.testTag("delete_expense_button_${expense.id}")
+                        ) {
                             Icon(
                                 imageVector = Icons.Outlined.DeleteOutline,
                                 contentDescription = "Eliminar gasto",
@@ -663,6 +676,35 @@ internal fun OperatingExpensesCard(
                             )
                         }
                     }
+                }
+
+                val targetExpense = pendingDeleteExpense
+                if (targetExpense != null) {
+                    AlertDialog(
+                        onDismissRequest = { pendingDeleteExpense = null },
+                        title = { Text("Eliminar gasto") },
+                        text = {
+                            Text(
+                                "¿Seguro que deseas eliminar \"${targetExpense.title}\" por ${ShareListingHelper.formatUsd(targetExpense.amountUsd)}? Esta acción actualizará tu ganancia real."
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    pendingDeleteExpense = null
+                                    onDeleteExpense(targetExpense)
+                                },
+                                modifier = Modifier.testTag("confirm_delete_expense_button")
+                            ) {
+                                Text("Eliminar")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pendingDeleteExpense = null }) {
+                                Text("Cancelar")
+                            }
+                        }
+                    )
                 }
             }
         }

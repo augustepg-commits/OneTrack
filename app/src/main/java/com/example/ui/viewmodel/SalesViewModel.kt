@@ -103,7 +103,9 @@ data class PendingShipmentOrder(
     val shippingCarrier: String? = null,
     val trackingNumber: String? = null,
     val dispatchProofBase64: String? = null,
-    val commissionRate: Double? = null
+    val commissionRate: Double? = null,
+    val bsRateType: String? = null,
+    val bsRateValue: Double? = null
 )
 
 class SalesViewModel(
@@ -553,6 +555,8 @@ class SalesViewModel(
         paymentMethod: String? = order.paymentMethod,
         totalPaidAmountUsd: Double? = if (isPaid) null else order.paidAmountUsd.takeIf { it > 0.005 },
         commissionRate: Double? = order.commissionRate,
+        bsRateType: String? = order.bsRateType,
+        bsRateValue: Double? = order.bsRateValue,
         onSuccess: () -> Unit
     ) {
         if (_isUpdatingOrder.value) return
@@ -575,7 +579,9 @@ class SalesViewModel(
                     trackingNumber = trackingNumber,
                     paymentMethod = paymentMethod,
                     totalPaidAmountUsd = totalPaidAmountUsd,
-                    commissionRate = commissionRate
+                    commissionRate = commissionRate,
+                    bsRateType = bsRateType,
+                    bsRateValue = bsRateValue
                 ).fold(
                     onSuccess = {
                         val message = when {
@@ -897,7 +903,9 @@ class SalesViewModel(
                         shippingCarrier = group.firstNotNullOfOrNull { it.shippingCarrier?.trim()?.takeIf(String::isNotEmpty) },
                         trackingNumber = group.firstNotNullOfOrNull { it.trackingNumber?.trim()?.takeIf(String::isNotEmpty) },
                         dispatchProofBase64 = group.firstNotNullOfOrNull { it.dispatchProofBase64?.trim()?.takeIf(String::isNotEmpty) },
-                        commissionRate = group.firstNotNullOfOrNull { it.commissionRate }
+                        commissionRate = group.firstNotNullOfOrNull { it.commissionRate },
+                        bsRateType = group.firstNotNullOfOrNull { it.bsRateType?.trim()?.takeIf(String::isNotEmpty) },
+                        bsRateValue = group.firstNotNullOfOrNull { it.bsRateValue?.takeIf { v -> v.isFinite() && v > 0.0 } }
                     )
                     Triple(soldAtMillis, latestDayKey, order)
                 }

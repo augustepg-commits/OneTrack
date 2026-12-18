@@ -477,6 +477,7 @@ fun StockBadge(
         modifier = modifier,
         color = palette.bg,
         contentColor = palette.fg,
+        border = BorderStroke(1.dp, palette.fg.copy(alpha = 0.22f)),
         shape = RoundedCornerShape(999.dp)
     ) {
         Text(
