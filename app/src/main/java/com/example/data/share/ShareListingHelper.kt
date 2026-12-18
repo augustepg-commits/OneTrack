@@ -184,6 +184,59 @@ object ShareListingHelper {
         Result.failure(e)
     }
 
+    fun openWhatsAppChat(
+        context: Context,
+        rawPhone: String,
+        message: String = ""
+    ): Result<Unit> = try {
+        val digits = normalizeWhatsAppPhone(rawPhone)
+        if (digits.isEmpty()) {
+            Result.failure(IllegalArgumentException("Número de teléfono inválido."))
+        } else {
+            val trimmedMsg = message.trim()
+            val url = if (trimmedMsg.isNotEmpty()) {
+                "https://wa.me/$digits?text=${Uri.encode(trimmedMsg)}"
+            } else {
+                "https://wa.me/$digits"
+            }
+            val uri = Uri.parse(url)
+            fun buildIntent(pkg: String?): Intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (pkg != null) setPackage(pkg)
+            }
+            try {
+                context.startActivity(buildIntent("com.whatsapp"))
+                Result.success(Unit)
+            } catch (_: Exception) {
+                try {
+                    context.startActivity(buildIntent("com.whatsapp.w4b"))
+                    Result.success(Unit)
+                } catch (_: Exception) {
+                    try {
+                        context.startActivity(buildIntent(null))
+                        Result.success(Unit)
+                    } catch (e: Exception) {
+                        if (trimmedMsg.isNotEmpty()) {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, trimmedMsg)
+                            }
+                            context.startActivity(
+                                Intent.createChooser(shareIntent, "Enviar mensaje")
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                            Result.success(Unit)
+                        } else {
+                            Result.failure(e)
+                        }
+                    }
+                }
+            }
+        }
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     fun createCameraCaptureUri(context: Context): Uri {
         val captureDir = File(context.cacheDir, "camera_captures").apply {
             if (!exists()) mkdirs()

@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.RepuestoDataSource
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -55,6 +57,7 @@ enum class CatalogFilter(val label: String) {
     ALL("Todos"),
     IN_STOCK("Disponibles"),
     LOW_STOCK("Stock bajo"),
+    LAST_UNIT("Última unidad"),
     OUT_OF_STOCK("Agotados")
 }
 
@@ -83,6 +86,8 @@ enum class CatalogSortOrder(val label: String) {
     STOCK_ASC("Menor cantidad"),
     PRICE_DESC("Mayor precio"),
     PRICE_ASC("Menor precio"),
+    SOLD_DESC("Más unidades vendidas"),
+    SOLD_ASC("Menos unidades vendidas"),
     TITLE_ASC("Nombre A-Z")
 }
 
@@ -226,25 +231,30 @@ class InventoryViewModel(
     private val _filterState = MutableStateFlow(CatalogFilterState())
     val filterState: StateFlow<CatalogFilterState> = _filterState.asStateFlow()
 
+    private val _soldUnitsByProduct = MutableStateFlow<Map<String, Long>>(emptyMap())
+
     val filteredProducts: StateFlow<List<Product>> = combine(
         productsState,
         _searchQuery,
-        _filterState
-    ) { state, query, filter ->
-        val items = (state as? UiState.Success)?.data ?: emptyList()
-        val q = query.trim().lowercase()
+        _filterState,
+        _soldUnitsByProduct
+    ) { state, query, filter, soldUnits ->
+        val items = (state as? UiState.Success)?.data ?: return@combine emptyList()
+        val q = query.trim()
+        if (q.isEmpty() && filter.activeCount == 0) return@combine items
         val filtered = items.filter { product ->
             val matchesQuery = q.isEmpty() ||
-                product.title.lowercase().contains(q) ||
-                product.sku.lowercase().contains(q) ||
-                product.warehouseLocation.lowercase().contains(q) ||
-                product.vehicleCompatibility.lowercase().contains(q) ||
-                product.description.lowercase().contains(q)
+                product.title.contains(q, ignoreCase = true) ||
+                product.sku.contains(q, ignoreCase = true) ||
+                product.warehouseLocation.contains(q, ignoreCase = true) ||
+                product.vehicleCompatibility.contains(q, ignoreCase = true) ||
+                product.description.contains(q, ignoreCase = true)
 
             val matchesAvailability = when (filter.availability) {
                 CatalogFilter.ALL -> true
                 CatalogFilter.IN_STOCK -> product.stock > 0L
                 CatalogFilter.LOW_STOCK -> product.isLowStock
+                CatalogFilter.LAST_UNIT -> product.stock == 1L
                 CatalogFilter.OUT_OF_STOCK -> product.isOutOfStock
             }
 
@@ -276,13 +286,17 @@ class InventoryViewModel(
             CatalogSortOrder.STOCK_ASC -> filtered.sortedBy { it.stock }
             CatalogSortOrder.PRICE_DESC -> filtered.sortedByDescending { it.salePriceUsd }
             CatalogSortOrder.PRICE_ASC -> filtered.sortedBy { it.salePriceUsd }
+            CatalogSortOrder.SOLD_DESC -> filtered.sortedByDescending { soldUnits[it.id] ?: 0L }
+            CatalogSortOrder.SOLD_ASC -> filtered.sortedBy { soldUnits[it.id] ?: 0L }
             CatalogSortOrder.TITLE_ASC -> filtered.sortedBy { it.title.lowercase() }
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = emptyList()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
 
     val catalogSummary: StateFlow<CatalogSummary> = productsState.map { state ->
         val items = (state as? UiState.Success)?.data ?: emptyList()
@@ -294,17 +308,27 @@ class InventoryViewModel(
             lowStockCount = items.count { it.isLowStock },
             outOfStockCount = items.count { it.isOutOfStock }
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = CatalogSummary()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = CatalogSummary()
+        )
 
-    // Cache of local Base64 photos keyed by productId for grid thumbnails and detail screens
+    // Cache of full local Base64 photos keyed by productId for detail, edit, and export screens
     private val _localPhotosByProduct = MutableStateFlow<Map<String, List<ProductPhoto>>>(emptyMap())
     val localPhotosByProduct: StateFlow<Map<String, List<ProductPhoto>>> = _localPhotosByProduct.asStateFlow()
 
+    // Per-key Compose snapshot map of ONLY the first thumbnail Base64 so loading one card's
+    // thumbnail invalidates only that card's thumbnail slot instead of recomposing the whole screen.
+    private val _localThumbnails = mutableStateMapOf<String, String>()
+    val localThumbnails: Map<String, String> get() = _localThumbnails
+
     private val fetchingPhotoIds = mutableSetOf<String>()
+    private val fetchingThumbnailIds = mutableSetOf<String>()
+    private val missingThumbnailIds = mutableSetOf<String>()
+    private val thumbnailFetchSemaphore = Semaphore(4)
 
     private val _importState = MutableStateFlow<MlImportState>(MlImportState.Idle)
     val importState: StateFlow<MlImportState> = _importState.asStateFlow()
@@ -392,6 +416,44 @@ class InventoryViewModel(
         _filterState.value = CatalogFilterState()
     }
 
+    fun updateSoldUnitsByProduct(counts: Map<String, Long>) {
+        if (!isOwnerWorkspace) return
+        _soldUnitsByProduct.value = counts
+    }
+
+    fun ensureLocalThumbnailLoaded(product: Product) {
+        val productId = product.id
+        if (productId.isBlank() || product.localPhotoIds.isEmpty()) return
+        if (_localThumbnails.containsKey(productId)) return
+        val cachedFirst = _localPhotosByProduct.value[productId]?.firstOrNull()?.imageBase64
+        if (!cachedFirst.isNullOrBlank()) {
+            _localThumbnails[productId] = cachedFirst
+            return
+        }
+        val firstPhotoId = product.localPhotoIds.firstOrNull()
+        val missingKey = "${productId}_${firstPhotoId.orEmpty()}"
+        if (missingKey in missingThumbnailIds) return
+        if (!fetchingThumbnailIds.add(productId)) return
+
+        viewModelScope.launch {
+            try {
+                val res = thumbnailFetchSemaphore.withPermit {
+                    repository.getProductThumbnailOnce(workspaceOwnerId, productId, firstPhotoId)
+                }
+                res.onSuccess { photo ->
+                    val b64 = photo?.imageBase64?.takeIf { it.isNotBlank() }
+                    if (b64 != null) {
+                        _localThumbnails[productId] = b64
+                    } else {
+                        missingThumbnailIds.add(missingKey)
+                    }
+                }
+            } finally {
+                fetchingThumbnailIds.remove(productId)
+            }
+        }
+    }
+
     fun ensureLocalPhotosLoaded(product: Product) {
         if (product.id.isBlank() || product.localPhotoIds.isEmpty()) return
         val cached = _localPhotosByProduct.value[product.id]
@@ -405,6 +467,10 @@ class InventoryViewModel(
                 res.onSuccess { photos ->
                     _localPhotosByProduct.update { map ->
                         map + (product.id to photos)
+                    }
+                    val firstB64 = photos.firstOrNull()?.imageBase64?.takeIf { it.isNotBlank() }
+                    if (firstB64 != null) {
+                        _localThumbnails[product.id] = firstB64
                     }
                 }
             } finally {
@@ -711,6 +777,8 @@ class InventoryViewModel(
                     onSuccess = { savedId ->
                         // Force refresh cached photos for this product
                         _localPhotosByProduct.update { it - savedId }
+                        _localThumbnails.remove(savedId)
+                        missingThumbnailIds.removeAll { it.startsWith("${savedId}_") }
                         _snackbarEvents.tryEmit(
                             if (existingProduct == null) "Repuesto guardado en el catálogo."
                             else "Repuesto actualizado."
@@ -1184,6 +1252,8 @@ class InventoryViewModel(
                 repository.deleteProduct(workspaceOwnerId, product.id, product.localPhotoIds).fold(
                     onSuccess = {
                         _localPhotosByProduct.update { it - product.id }
+                        _localThumbnails.remove(product.id)
+                        missingThumbnailIds.removeAll { it.startsWith("${product.id}_") }
                         _snackbarEvents.tryEmit("Repuesto eliminado.")
                         onDeleted()
                     },
@@ -1206,6 +1276,12 @@ class InventoryViewModel(
         customerName: String? = null,
         customerPhone: String? = null,
         isPendingShipment: Boolean = false,
+        isPaid: Boolean = false,
+        shippingCarrier: String? = null,
+        trackingNumber: String? = null,
+        paymentMethod: String? = null,
+        paidAmountUsd: Double? = null,
+        commissionRate: Double? = null,
         onSold: () -> Unit
     ) {
         if (!isOwnerWorkspace) {
@@ -1215,7 +1291,7 @@ class InventoryViewModel(
         if (_isSaving.value) return
         val cleanName = customerName?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
         val cleanPhone = customerPhone?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
-        val orderGroupId = if (isPendingShipment) java.util.UUID.randomUUID().toString() else null
+        val orderGroupId = UUID.randomUUID().toString()
         viewModelScope.launch {
             _isSaving.value = true
             try {
@@ -1229,13 +1305,20 @@ class InventoryViewModel(
                     customerName = cleanName,
                     customerPhone = cleanPhone,
                     isPendingShipment = isPendingShipment,
-                    orderGroupId = orderGroupId
+                    orderGroupId = orderGroupId,
+                    isPaid = isPaid,
+                    shippingCarrier = shippingCarrier,
+                    trackingNumber = trackingNumber,
+                    paymentMethod = paymentMethod,
+                    paidAmountUsd = paidAmountUsd,
+                    commissionRate = commissionRate
                 ).fold(
                     onSuccess = {
                         val profit = channel.calculateNetProfitUsd(
                             unitCostUsd = product.costUsd,
                             unitSalePriceUsd = finalUnitPriceUsd,
-                            quantity = quantity
+                            quantity = quantity,
+                            commissionRateOverride = commissionRate
                         )
                         val suffix = if (isPendingShipment) " (Para enviar)" else ""
                         _snackbarEvents.tryEmit(
@@ -1266,6 +1349,12 @@ class InventoryViewModel(
         customerName: String? = null,
         customerPhone: String? = null,
         isPendingShipment: Boolean = false,
+        isPaid: Boolean = false,
+        shippingCarrier: String? = null,
+        trackingNumber: String? = null,
+        paymentMethod: String? = null,
+        totalPaidAmountUsd: Double? = null,
+        commissionRate: Double? = null,
         onSold: () -> Unit
     ) {
         if (!isOwnerWorkspace) {
@@ -1275,18 +1364,19 @@ class InventoryViewModel(
         if (items.isEmpty() || _isSaving.value) return
         val cleanName = customerName?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
         val cleanPhone = customerPhone?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
-        val orderGroupId = if (items.size > 1 || isPendingShipment) {
-            java.util.UUID.randomUUID().toString()
-        } else {
-            null
-        }
+        val orderGroupId = UUID.randomUUID().toString()
+        val allocatedPaid = com.example.data.firebase.RepuestoRepository.allocatePaidAmounts(
+            lineRevenues = items.map { it.finalUnitPriceUsd * it.quantity },
+            isPaid = isPaid,
+            totalPaidAmountUsd = totalPaidAmountUsd
+        )
         viewModelScope.launch {
             _isSaving.value = true
             try {
                 var successCount = 0
                 var totalProfit = 0.0
                 var firstError: String? = null
-                for (entry in items) {
+                items.forEachIndexed { idx, entry ->
                     val res = repository.recordSale(
                         workspaceOwnerId = workspaceOwnerId,
                         product = entry.product,
@@ -1297,7 +1387,13 @@ class InventoryViewModel(
                         customerName = cleanName,
                         customerPhone = cleanPhone,
                         isPendingShipment = isPendingShipment,
-                        orderGroupId = orderGroupId
+                        orderGroupId = orderGroupId,
+                        isPaid = isPaid,
+                        shippingCarrier = shippingCarrier,
+                        trackingNumber = trackingNumber,
+                        paymentMethod = paymentMethod,
+                        paidAmountUsd = allocatedPaid.getOrNull(idx),
+                        commissionRate = commissionRate
                     )
                     res.fold(
                         onSuccess = {
@@ -1305,7 +1401,8 @@ class InventoryViewModel(
                             totalProfit += channel.calculateNetProfitUsd(
                                 unitCostUsd = entry.product.costUsd,
                                 unitSalePriceUsd = entry.finalUnitPriceUsd,
-                                quantity = entry.quantity
+                                quantity = entry.quantity,
+                                commissionRateOverride = commissionRate
                             )
                         },
                         onFailure = { err ->
@@ -1443,7 +1540,28 @@ class InventoryViewModel(
         _snackbarEvents.tryEmit("Ficha copiada al portapapeles.")
     }
 
-    private companion object {
-        const val TAG = "InventoryVM"
+    companion object {
+        private const val TAG = "InventoryVM"
+
+        fun mergePhotosWithThumbnails(
+            full: Map<String, List<ProductPhoto>>,
+            thumbnails: Map<String, String>
+        ): Map<String, List<ProductPhoto>> {
+            if (thumbnails.isEmpty()) return full
+            var merged: MutableMap<String, List<ProductPhoto>>? = null
+            for ((productId, base64) in thumbnails) {
+                if (full[productId].isNullOrEmpty() && base64.isNotBlank()) {
+                    val target = merged ?: full.toMutableMap().also { merged = it }
+                    target[productId] = listOf(
+                        ProductPhoto(
+                            id = "thumb_$productId",
+                            productId = productId,
+                            imageBase64 = base64
+                        )
+                    )
+                }
+            }
+            return merged ?: full
+        }
     }
 }

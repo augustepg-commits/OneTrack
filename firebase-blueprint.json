@@ -218,6 +218,38 @@
           "type": "boolean",
           "description": "True while the sale is waiting to be shipped and dispatched."
         },
+        "wasShipped": {
+          "type": "boolean",
+          "description": "True when a pending-shipment order has been marked as dispatched/shipped."
+        },
+        "isPaid": {
+          "type": "boolean",
+          "description": "True when the customer has paid for the sale/order."
+        },
+        "shippingCarrier": {
+          "type": "string",
+          "description": "Optional shipping carrier (e.g. MRW, Zoom, Tealca, Domesa)."
+        },
+        "trackingNumber": {
+          "type": "string",
+          "description": "Optional shipment tracking / waybill number."
+        },
+        "dispatchProofBase64": {
+          "type": "string",
+          "description": "Optional compressed JPEG dispatch proof photo stored as Base64 on the primary line."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Optional payment method (Pago Móvil, Zelle, Efectivo, Transferencia)."
+        },
+        "paidAmountUsd": {
+          "type": "number",
+          "description": "Optional partial payment amount collected in USD for this line."
+        },
+        "commissionRate": {
+          "type": "number",
+          "description": "Optional Mercado Libre commission rate (0.0 to 1.0) applied at sale time."
+        },
         "soldAt": {
           "type": "string",
           "format": "date-time",
@@ -350,6 +382,72 @@
         "inviteCode",
         "joinedAt"
       ]
+    },
+    "BusinessDocumentRecord": {
+      "title": "BusinessDocumentRecord",
+      "description": "Saved quotation or delivery note with sequential document number.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["QUOTATION", "DELIVERY_NOTE"] },
+        "sequenceNumber": { "type": "integer" },
+        "docNumber": { "type": "string" },
+        "dateText": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerAddress": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "customerTaxId": { "type": "string" },
+        "itemsEncoded": { "type": "string" },
+        "discountUsd": { "type": "number" },
+        "totalUsd": { "type": "number" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "CONVERTED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "type", "sequenceNumber", "docNumber", "dateText",
+        "customerName", "customerAddress", "customerPhone", "customerTaxId",
+        "itemsEncoded", "discountUsd", "totalUsd", "note", "status", "createdAt"
+      ]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "Owner-only operating expense in USD.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "amountUsd": { "type": "number" },
+        "dayKey": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "category", "amountUsd", "dayKey", "createdAt"]
+    },
+    "BusinessProfile": {
+      "title": "BusinessProfile",
+      "description": "Editable company branding and default Mercado Libre commission percentage.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "companyName": { "type": "string" },
+        "taxId": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "socialHandle": { "type": "string" },
+        "city": { "type": "string" },
+        "defaultQuotationNote": { "type": "string" },
+        "defaultDeliveryNote": { "type": "string" },
+        "logoBase64": { "type": "string" },
+        "mlCommissionPercent": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "companyName", "taxId", "phone", "email",
+        "socialHandle", "city", "defaultQuotationNote",
+        "defaultDeliveryNote", "mlCommissionPercent", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -388,6 +486,18 @@
         "$ref": "#/entities/WorkspaceInvite"
       },
       "description": "Verified collaborator invitations keyed by invite code."
+    },
+    "/users/{userId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/BusinessDocumentRecord" },
+      "description": "Owner-only saved quotations and delivery notes."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Owner-only operating expenses in USD."
+    },
+    "/users/{userId}/settings/business_profile": {
+      "schema": { "$ref": "#/entities/BusinessProfile" },
+      "description": "Owner-only editable company profile and default ML commission."
     }
   }
 }

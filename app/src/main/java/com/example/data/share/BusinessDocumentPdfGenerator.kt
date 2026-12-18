@@ -20,8 +20,10 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.StyleSpan
+import android.util.Base64
 import androidx.core.content.FileProvider
 import com.example.R
+import com.example.data.model.BusinessProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -74,7 +76,8 @@ data class BusinessDocumentDraft(
     val customerTaxId: String,
     val items: List<BusinessDocumentLineItem>,
     val discountUsd: Double = 0.0,
-    val note: String = type.defaultNote
+    val note: String = type.defaultNote,
+    val docNumber: String = ""
 ) {
     val subtotalUsd: Double
         get() = items.sumOf { it.lineTotalUsd }
@@ -176,18 +179,24 @@ object BusinessDocumentPdfGenerator {
             .replace(Regex("[^A-Za-z0-9]+"), "_")
             .trim('_')
             .take(36)
+        val docCode = draft.docNumber.trim()
+            .replace(Regex("[^A-Za-z0-9-]+"), "_")
+            .trim('_')
+            .take(18)
+        val docPart = if (docCode.isNotEmpty()) "_$docCode" else ""
         val suffix = if (normalized.isNotEmpty()) "_$normalized" else ""
-        return "${draft.type.filePrefix}${suffix}_$timestamp.pdf"
+        return "${draft.type.filePrefix}${docPart}${suffix}_$timestamp.pdf"
     }
 
     suspend fun generatePdfUri(
         context: Context,
-        draft: BusinessDocumentDraft
+        draft: BusinessDocumentDraft,
+        profile: BusinessProfile = BusinessProfile.DEFAULT
     ): Result<Uri> = withContext(Dispatchers.IO) {
         val pdfDocument = PdfDocument()
-        val logoBitmap = decodeLogoBitmap(context)
+        val logoBitmap = decodeLogoBitmap(context, profile)
         try {
-            renderDraftToDocument(pdfDocument, draft, logoBitmap)
+            renderDraftToDocument(pdfDocument, draft, logoBitmap, profile)
             val outDir = File(context.cacheDir, "shared_listings").apply {
                 if (!exists()) mkdirs()
             }
@@ -211,19 +220,27 @@ object BusinessDocumentPdfGenerator {
         }
     }
 
-    suspend fun sharePdf(context: Context, draft: BusinessDocumentDraft): Result<Unit> {
-        val uriResult = generatePdfUri(context, draft)
+    suspend fun sharePdf(
+        context: Context,
+        draft: BusinessDocumentDraft,
+        profile: BusinessProfile = BusinessProfile.DEFAULT
+    ): Result<Unit> {
+        val uriResult = generatePdfUri(context, draft, profile)
         val uri = uriResult.getOrElse { return Result.failure(it) }
         return try {
-            launchShareChooser(context, draft, uri)
+            launchShareChooser(context, draft, uri, profile)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    suspend fun previewPdf(context: Context, draft: BusinessDocumentDraft): Result<Unit> {
-        val uriResult = generatePdfUri(context, draft)
+    suspend fun previewPdf(
+        context: Context,
+        draft: BusinessDocumentDraft,
+        profile: BusinessProfile = BusinessProfile.DEFAULT
+    ): Result<Unit> {
+        val uriResult = generatePdfUri(context, draft, profile)
         val uri = uriResult.getOrElse { return Result.failure(it) }
         return try {
             val viewIntent = Intent(Intent.ACTION_VIEW).apply {
@@ -235,7 +252,7 @@ object BusinessDocumentPdfGenerator {
                 context.startActivity(viewIntent)
                 Result.success(Unit)
             } catch (_: Exception) {
-                launchShareChooser(context, draft, uri)
+                launchShareChooser(context, draft, uri, profile)
                 Result.success(Unit)
             }
         } catch (e: Exception) {
@@ -243,16 +260,30 @@ object BusinessDocumentPdfGenerator {
         }
     }
 
-    private fun launchShareChooser(context: Context, draft: BusinessDocumentDraft, uri: Uri) {
+    private fun launchShareChooser(
+        context: Context,
+        draft: BusinessDocumentDraft,
+        uri: Uri,
+        profile: BusinessProfile
+    ) {
+        val companyName = profile.displayCompanyName
         val subject = buildString {
             append(draft.type.title)
+            if (draft.docNumber.isNotBlank()) {
+                append(' ').append(draft.docNumber.trim())
+            }
             append(" - ")
-            append(COMPANY_NAME)
+            append(companyName)
             if (draft.customerName.isNotBlank()) {
                 append(" (").append(draft.customerName.trim()).append(')')
             }
         }
-        val body = "${draft.type.title} de $COMPANY_NAME · Total: ${formatDocumentAmount(draft.totalUsd)}"
+        val docPrefix = if (draft.docNumber.isNotBlank()) {
+            "${draft.type.title} ${draft.docNumber.trim()}"
+        } else {
+            draft.type.title
+        }
+        val body = "$docPrefix de $companyName · Total: ${formatDocumentAmount(draft.totalUsd)}"
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -268,10 +299,24 @@ object BusinessDocumentPdfGenerator {
         context.startActivity(chooser)
     }
 
-    private fun decodeLogoBitmap(context: Context): Bitmap? = runCatching {
-        val opts = BitmapFactory.Options().apply { inScaled = false }
-        BitmapFactory.decodeResource(context.resources, R.drawable.img_marauno_parts_logo, opts)
-    }.getOrNull()
+    fun decodeLogoBitmap(
+        context: Context,
+        profile: BusinessProfile = BusinessProfile.DEFAULT
+    ): Bitmap? {
+        val customBase64 = profile.logoBase64?.trim()
+        if (!customBase64.isNullOrEmpty()) {
+            val decoded = runCatching {
+                val bytes = Base64.decode(customBase64, Base64.DEFAULT)
+                if (bytes.isEmpty()) null
+                else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        return runCatching {
+            val opts = BitmapFactory.Options().apply { inScaled = false }
+            BitmapFactory.decodeResource(context.resources, R.drawable.img_marauno_parts_logo, opts)
+        }.getOrNull()
+    }
 
     private class MeasuredRow(
         val item: BusinessDocumentLineItem?,
@@ -289,7 +334,8 @@ object BusinessDocumentPdfGenerator {
     private fun renderDraftToDocument(
         pdfDocument: PdfDocument,
         draft: BusinessDocumentDraft,
-        logoBitmap: Bitmap?
+        logoBitmap: Bitmap?,
+        profile: BusinessProfile
     ) {
         val regularTypeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val boldTypeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
@@ -409,12 +455,17 @@ object BusinessDocumentPdfGenerator {
 
             drawTopWaves(canvas)
             drawLogo(canvas, logoBitmap)
-            drawDate(canvas, draft.dateText.trim().ifBlank { defaultDateText() }, regularTypeface)
+            drawDate(
+                canvas,
+                draft.dateText.trim().ifBlank { defaultDateText(city = profile.displayCity) },
+                regularTypeface
+            )
 
             if (plan.isFirstPage) {
                 drawFirstPageHeader(
                     canvas = canvas,
                     draft = draft,
+                    profile = profile,
                     clientLayouts = clientLayouts,
                     greetingLayout = greetingLayout,
                     regularTypeface = regularTypeface,
@@ -424,6 +475,7 @@ object BusinessDocumentPdfGenerator {
                 drawContinuationHeader(
                     canvas = canvas,
                     draft = draft,
+                    profile = profile,
                     boldTypeface = boldTypeface
                 )
             }
@@ -452,7 +504,7 @@ object BusinessDocumentPdfGenerator {
             }
 
             drawBottomWaves(canvas)
-            drawFooterContacts(canvas, regularTypeface)
+            drawFooterContacts(canvas, regularTypeface, profile)
 
             if (totalPages > 1) {
                 val pagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -598,6 +650,7 @@ object BusinessDocumentPdfGenerator {
     private fun drawFirstPageHeader(
         canvas: Canvas,
         draft: BusinessDocumentDraft,
+        profile: BusinessProfile,
         clientLayouts: List<StaticLayout>,
         greetingLayout: StaticLayout?,
         regularTypeface: Typeface,
@@ -609,14 +662,17 @@ object BusinessDocumentPdfGenerator {
             typeface = boldTypeface
             isFakeBoldText = true
         }
-        canvas.drawText(COMPANY_NAME, CONTENT_LEFT + 3f, 154f, companyPaint)
+        canvas.drawText(profile.displayCompanyName, CONTENT_LEFT + 3f, 154f, companyPaint)
 
-        val rifPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_INK
-            textSize = 11.5f
-            typeface = regularTypeface
+        val taxIdText = profile.taxId.trim()
+        if (taxIdText.isNotEmpty()) {
+            val rifPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_INK
+                textSize = 11.5f
+                typeface = regularTypeface
+            }
+            canvas.drawText(taxIdText, CONTENT_LEFT + 3f, 177f, rifPaint)
         }
-        canvas.drawText(COMPANY_RIF, CONTENT_LEFT + 3f, 177f, rifPaint)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
@@ -625,6 +681,17 @@ object BusinessDocumentPdfGenerator {
             isFakeBoldText = true
         }
         canvas.drawText(draft.type.title, CONTENT_LEFT + 1f, 204f, titlePaint)
+
+        val cleanDocNumber = draft.docNumber.trim()
+        if (cleanDocNumber.isNotEmpty()) {
+            val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_SLATE
+                textSize = 12f
+                typeface = boldTypeface
+                textAlign = Paint.Align.RIGHT
+            }
+            canvas.drawText("N.º $cleanDocNumber", CONTENT_RIGHT, 204f, numPaint)
+        }
 
         var y = 224f
         for (layout in clientLayouts) {
@@ -647,6 +714,7 @@ object BusinessDocumentPdfGenerator {
     private fun drawContinuationHeader(
         canvas: Canvas,
         draft: BusinessDocumentDraft,
+        profile: BusinessProfile,
         boldTypeface: Typeface
     ) {
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -655,7 +723,8 @@ object BusinessDocumentPdfGenerator {
             typeface = boldTypeface
             isFakeBoldText = true
         }
-        canvas.drawText("$COMPANY_NAME · ${draft.type.title}", CONTENT_LEFT, 158f, titlePaint)
+        val numSuffix = draft.docNumber.trim().takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
+        canvas.drawText("${profile.displayCompanyName} · ${draft.type.title}$numSuffix", CONTENT_LEFT, 158f, titlePaint)
     }
 
     private fun drawItemsTable(
@@ -874,7 +943,11 @@ object BusinessDocumentPdfGenerator {
         canvas.drawPath(orangeWave, paint)
     }
 
-    private fun drawFooterContacts(canvas: Canvas, regularTypeface: Typeface) {
+    private fun drawFooterContacts(
+        canvas: Canvas,
+        regularTypeface: Typeface,
+        profile: BusinessProfile
+    ) {
         val centerY = 791f
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -898,54 +971,61 @@ object BusinessDocumentPdfGenerator {
             style = Paint.Style.FILL
         }
 
-        // Phone icon + text
-        val phoneCx = 42f
-        canvas.drawCircle(phoneCx, centerY, 11f, circlePaint)
-        val handset = Path().apply {
-            moveTo(phoneCx - 4.2f, centerY - 3.6f)
-            lineTo(phoneCx - 2.0f, centerY - 4.8f)
-            lineTo(phoneCx - 0.8f, centerY - 2.4f)
-            lineTo(phoneCx - 2.2f, centerY - 1.2f)
-            cubicTo(
-                phoneCx - 1.5f, centerY + 0.5f,
-                phoneCx - 0.3f, centerY + 1.7f,
-                phoneCx + 1.4f, centerY + 2.3f
-            )
-            lineTo(phoneCx + 2.6f, centerY + 0.9f)
-            lineTo(phoneCx + 4.9f, centerY + 2.2f)
-            lineTo(phoneCx + 3.6f, centerY + 4.5f)
-            cubicTo(
-                phoneCx + 0.8f, centerY + 5.1f,
-                phoneCx - 4.9f, centerY - 0.6f,
-                phoneCx - 4.2f, centerY - 3.6f
-            )
-            close()
-        }
-        canvas.drawPath(handset, iconFillOrange)
-        canvas.drawText(FOOTER_PHONE, phoneCx + 17f, textBaseline, textPaint)
+        val phoneText = profile.phone.trim()
+        val emailText = profile.email.trim()
+        val handleText = profile.socialHandle.trim()
 
-        // Email icon + text
-        val mailCx = 178f
-        canvas.drawCircle(mailCx, centerY, 11f, circlePaint)
-        val envRect = RectF(mailCx - 5.6f, centerY - 3.8f, mailCx + 5.6f, centerY + 3.8f)
-        canvas.drawRect(envRect, iconStrokeOrange)
-        canvas.drawLine(envRect.left, envRect.top, mailCx, centerY + 0.8f, iconStrokeOrange)
-        canvas.drawLine(envRect.right, envRect.top, mailCx, centerY + 0.8f, iconStrokeOrange)
-        canvas.drawText(FOOTER_EMAIL, mailCx + 17f, textBaseline, textPaint)
-
-        // Social / globe icon + handle
-        val globeCx = 420f
-        val globePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = 1.2f
+        if (phoneText.isNotEmpty()) {
+            val phoneCx = 42f
+            canvas.drawCircle(phoneCx, centerY, 11f, circlePaint)
+            val handset = Path().apply {
+                moveTo(phoneCx - 4.2f, centerY - 3.6f)
+                lineTo(phoneCx - 2.0f, centerY - 4.8f)
+                lineTo(phoneCx - 0.8f, centerY - 2.4f)
+                lineTo(phoneCx - 2.2f, centerY - 1.2f)
+                cubicTo(
+                    phoneCx - 1.5f, centerY + 0.5f,
+                    phoneCx - 0.3f, centerY + 1.7f,
+                    phoneCx + 1.4f, centerY + 2.3f
+                )
+                lineTo(phoneCx + 2.6f, centerY + 0.9f)
+                lineTo(phoneCx + 4.9f, centerY + 2.2f)
+                lineTo(phoneCx + 3.6f, centerY + 4.5f)
+                cubicTo(
+                    phoneCx + 0.8f, centerY + 5.1f,
+                    phoneCx - 4.9f, centerY - 0.6f,
+                    phoneCx - 4.2f, centerY - 3.6f
+                )
+                close()
+            }
+            canvas.drawPath(handset, iconFillOrange)
+            canvas.drawText(phoneText, phoneCx + 17f, textBaseline, textPaint)
         }
-        val r = 9.2f
-        canvas.drawCircle(globeCx, centerY, r, globePaint)
-        canvas.drawOval(RectF(globeCx - r * 0.48f, centerY - r, globeCx + r * 0.48f, centerY + r), globePaint)
-        canvas.drawLine(globeCx - r, centerY, globeCx + r, centerY, globePaint)
-        canvas.drawLine(globeCx - r * 0.84f, centerY - r * 0.48f, globeCx + r * 0.84f, centerY - r * 0.48f, globePaint)
-        canvas.drawLine(globeCx - r * 0.84f, centerY + r * 0.48f, globeCx + r * 0.84f, centerY + r * 0.48f, globePaint)
-        canvas.drawText(FOOTER_HANDLE, globeCx + 16f, textBaseline, textPaint)
+
+        if (emailText.isNotEmpty()) {
+            val mailCx = 178f
+            canvas.drawCircle(mailCx, centerY, 11f, circlePaint)
+            val envRect = RectF(mailCx - 5.6f, centerY - 3.8f, mailCx + 5.6f, centerY + 3.8f)
+            canvas.drawRect(envRect, iconStrokeOrange)
+            canvas.drawLine(envRect.left, envRect.top, mailCx, centerY + 0.8f, iconStrokeOrange)
+            canvas.drawLine(envRect.right, envRect.top, mailCx, centerY + 0.8f, iconStrokeOrange)
+            canvas.drawText(emailText, mailCx + 17f, textBaseline, textPaint)
+        }
+
+        if (handleText.isNotEmpty()) {
+            val globeCx = 420f
+            val globePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.STROKE
+                strokeWidth = 1.2f
+            }
+            val r = 9.2f
+            canvas.drawCircle(globeCx, centerY, r, globePaint)
+            canvas.drawOval(RectF(globeCx - r * 0.48f, centerY - r, globeCx + r * 0.48f, centerY + r), globePaint)
+            canvas.drawLine(globeCx - r, centerY, globeCx + r, centerY, globePaint)
+            canvas.drawLine(globeCx - r * 0.84f, centerY - r * 0.48f, globeCx + r * 0.84f, centerY - r * 0.48f, globePaint)
+            canvas.drawLine(globeCx - r * 0.84f, centerY + r * 0.48f, globeCx + r * 0.84f, centerY + r * 0.48f, globePaint)
+            canvas.drawText(handleText, globeCx + 16f, textBaseline, textPaint)
+        }
     }
 }

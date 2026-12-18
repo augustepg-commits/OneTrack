@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +42,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -79,6 +82,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.data.model.BusinessProfile
+import com.example.data.model.CustomerSummary
+import com.example.data.model.PAYMENT_METHODS
 import com.example.data.model.Product
 import com.example.data.model.ProductPhoto
 import com.example.data.model.SaleChannel
@@ -103,13 +109,18 @@ private data class SaleEditableLine(
     val unitPriceText: String
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RegisterSaleSheet(
     initialItems: List<Pair<Product, Int>>,
     availableProducts: List<Product>,
     localPhotosByProduct: Map<String, List<ProductPhoto>>,
     isSaving: Boolean,
+    customers: List<CustomerSummary> = emptyList(),
+    defaultMlCommissionPercent: Double = BusinessProfile.DEFAULT_ML_COMMISSION_PERCENT,
+    initialCustomerName: String = "",
+    initialCustomerPhone: String = "",
+    initialNote: String = "",
     onUpdateExternalQuantity: ((productId: String, nextQty: Int) -> Unit)? = null,
     onRemoveExternalItem: ((productId: String) -> Unit)? = null,
     onConfirmSale: (
@@ -118,7 +129,9 @@ fun RegisterSaleSheet(
         customerNote: String?,
         customerName: String?,
         customerPhone: String?,
-        isPendingShipment: Boolean
+        isPendingShipment: Boolean,
+        isPaid: Boolean,
+        extras: SaleOrderExtras
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -162,21 +175,42 @@ fun RegisterSaleSheet(
     }
 
     var selectedChannel by remember { mutableStateOf(SaleChannel.DIRECT) }
-    var customerName by remember { mutableStateOf("") }
-    var customerPhone by remember { mutableStateOf("") }
-    var extraNote by remember { mutableStateOf("") }
+    var mlCommissionText by remember(defaultMlCommissionPercent) {
+        mutableStateOf(formatPercentLabel(defaultMlCommissionPercent))
+    }
+    var customerName by remember { mutableStateOf(initialCustomerName) }
+    var customerPhone by remember { mutableStateOf(initialCustomerPhone) }
+    var suppressCustomerSuggestions by remember { mutableStateOf(initialCustomerName.isNotBlank()) }
+    var extraNote by remember { mutableStateOf(initialNote) }
     var isPendingShipment by remember { mutableStateOf(false) }
+    var isPaid by remember { mutableStateOf(false) }
+    var paymentMethod by remember { mutableStateOf<String?>(null) }
+    var partialPaidText by remember { mutableStateOf("") }
     var showAddProductDialog by remember { mutableStateOf(false) }
 
-    val parsedLines = remember(lines, selectedChannel) {
+    val mlCommissionPercent = remember(mlCommissionText, defaultMlCommissionPercent) {
+        mlCommissionText.replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 100.0)
+            ?: defaultMlCommissionPercent.coerceIn(0.0, 100.0)
+    }
+    val mlCommissionRateOverride = remember(selectedChannel, mlCommissionPercent) {
+        if (selectedChannel == SaleChannel.ML) (mlCommissionPercent / 100.0).coerceIn(0.0, 1.0) else null
+    }
+    val mlPercentLabel = remember(mlCommissionPercent) { formatPercentLabel(mlCommissionPercent) }
+
+    val parsedLines = remember(lines, selectedChannel, mlCommissionRateOverride) {
         lines.map { line ->
             val unitPrice = line.unitPriceText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
             val gross = unitPrice * line.quantity
-            val commission = selectedChannel.calculateCommissionUsd(unitPrice, line.quantity)
+            val commission = selectedChannel.calculateCommissionUsd(
+                unitSalePriceUsd = unitPrice,
+                quantity = line.quantity,
+                commissionRateOverride = mlCommissionRateOverride
+            )
             val netProfit = selectedChannel.calculateNetProfitUsd(
                 unitCostUsd = line.product.costUsd,
                 unitSalePriceUsd = unitPrice,
-                quantity = line.quantity
+                quantity = line.quantity,
+                commissionRateOverride = mlCommissionRateOverride
             )
             Triple(line, unitPrice, gross to (commission to netProfit))
         }
@@ -276,7 +310,8 @@ fun RegisterSaleSheet(
                                     contentDescription = product.title,
                                     modifier = Modifier
                                         .size(44.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(10.dp)),
+                                    targetSizePx = 160
                                 )
                                 Column(
                                     modifier = Modifier.weight(1f),
@@ -493,10 +528,31 @@ fun RegisterSaleSheet(
                     )
                 }
                 if (selectedChannel == SaleChannel.ML) {
-                    Text(
-                        text = "Mercado Libre descuenta 16% de comisión en la ganancia neta.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ext.warning
+                    OutlinedTextField(
+                        value = mlCommissionText,
+                        onValueChange = { raw ->
+                            val clean = raw.replace(',', '.')
+                            if (clean.isEmpty() || clean.matches(Regex("^\\d{0,3}(\\.\\d{0,2})?$"))) {
+                                mlCommissionText = raw
+                            }
+                        },
+                        enabled = !isSaving,
+                        label = { Text("Comisión ML (%)") },
+                        suffix = { Text("%") },
+                        supportingText = {
+                            Text("Se descuenta de la ganancia neta en esta venta.")
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = InstrumentSansFontFamily,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = studioOutlinedFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sale_ml_commission_input")
                     )
                 }
             }
@@ -505,7 +561,10 @@ fun RegisterSaleSheet(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = customerName,
-                    onValueChange = { customerName = it },
+                    onValueChange = {
+                        customerName = it
+                        suppressCustomerSuggestions = false
+                    },
                     label = { Text("Nombre del cliente (opcional)") },
                     placeholder = { Text("Ej: Carlos Pérez") },
                     leadingIcon = {
@@ -522,6 +581,19 @@ fun RegisterSaleSheet(
                         .fillMaxWidth()
                         .testTag("sale_customer_name_input")
                 )
+                if (!suppressCustomerSuggestions) {
+                    CustomerAutocompleteSuggestions(
+                        query = customerName,
+                        customers = customers,
+                        onSelect = { chosen ->
+                            customerName = chosen.name
+                            if (!chosen.phone.isNullOrBlank()) {
+                                customerPhone = chosen.phone
+                            }
+                            suppressCustomerSuggestions = true
+                        }
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -676,6 +748,115 @@ fun RegisterSaleSheet(
                         )
                     }
                 }
+
+                val parsedPartial = partialPaidText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                val isPartialNow = !isPaid && parsedPartial > 0.005 && parsedPartial < grandTotalRevenue - 0.005
+                val remainingUsd = (grandTotalRevenue - parsedPartial).coerceAtLeast(0.0)
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ext.surfaceInput,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = "Estado de pago",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = when {
+                                        isPaid -> "Este pedido ya fue pagado"
+                                        isPartialNow -> "Resta por pagar: ${ShareListingHelper.formatUsd(remainingUsd)}"
+                                        else -> "Aún pendiente de pago"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            PaidStatusTogglePill(
+                                isPaid = isPaid,
+                                isPartiallyPaid = isPartialNow,
+                                paidAmountUsd = parsedPartial,
+                                enabled = !isSaving,
+                                onToggle = {
+                                    isPaid = !isPaid
+                                    if (isPaid) partialPaidText = ""
+                                },
+                                modifier = Modifier.testTag("sale_paid_status_toggle")
+                            )
+                        }
+
+                        if (!isPaid) {
+                            OutlinedTextField(
+                                value = partialPaidText,
+                                onValueChange = { raw ->
+                                    val clean = raw.replace(',', '.')
+                                    if (clean.isEmpty() || clean.matches(Regex("^\\d{0,7}(\\.\\d{0,2})?$"))) {
+                                        partialPaidText = raw
+                                    }
+                                },
+                                enabled = !isSaving,
+                                label = { Text("Monto abonado (USD, opcional)") },
+                                prefix = { Text("$") },
+                                supportingText = {
+                                    if (parsedPartial > 0.005) {
+                                        Text("Resta: ${ShareListingHelper.formatUsd(remainingUsd)}")
+                                    } else {
+                                        Text("Déjalo vacío si aún no han abonado.")
+                                    }
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = studioOutlinedFieldColors(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sale_partial_paid_input")
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Método de pago (opcional)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                PAYMENT_METHODS.forEach { method ->
+                                    FilterChip(
+                                        selected = paymentMethod == method,
+                                        onClick = {
+                                            if (!isSaving) {
+                                                paymentMethod = if (paymentMethod == method) null else method
+                                            }
+                                        },
+                                        label = { Text(method, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.align(Alignment.CenterVertically)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Financial summary card (includes 16% ML commission breakdown if ML selected)
@@ -713,7 +894,7 @@ fun RegisterSaleSheet(
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = if (selectedChannel == SaleChannel.ML) "Ganancia neta (-16%)" else "Ganancia neta",
+                                text = if (selectedChannel == SaleChannel.ML) "Ganancia neta (-${mlPercentLabel}%)" else "Ganancia neta",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.onSuccessContainer
                             )
@@ -734,7 +915,7 @@ fun RegisterSaleSheet(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Comisión Mercado Libre (16%)",
+                                text = "Comisión Mercado Libre (${mlPercentLabel}%)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.warning
                             )
@@ -765,13 +946,22 @@ fun RegisterSaleSheet(
 
                     val cleanName = customerName.trim().take(120).takeIf { it.isNotEmpty() }
                     val cleanPhone = customerPhone.trim().take(40).takeIf { it.isNotEmpty() }
+                    val enteredPartial = partialPaidText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                    val effectiveIsPaid = isPaid || (enteredPartial > 0.005 && enteredPartial >= grandTotalRevenue - 0.005)
+                    val effectivePartial = if (!effectiveIsPaid && enteredPartial > 0.005) enteredPartial else null
                     onConfirmSale(
                         inputs,
                         selectedChannel,
                         combinedNote,
                         cleanName,
                         cleanPhone,
-                        isPendingShipment
+                        isPendingShipment,
+                        effectiveIsPaid,
+                        SaleOrderExtras(
+                            paymentMethod = paymentMethod,
+                            paidAmountUsd = effectivePartial,
+                            commissionRate = mlCommissionRateOverride
+                        )
                     )
                 },
                 enabled = !isSaving && allValid,
@@ -839,7 +1029,7 @@ fun RegisterSaleSheet(
 }
 
 @Composable
-private fun SaleChannelBrandButton(
+internal fun SaleChannelBrandButton(
     channel: SaleChannel,
     selected: Boolean,
     onClick: () -> Unit,
@@ -995,7 +1185,7 @@ fun ChannelBrandBadgeIcon(
 }
 
 @Composable
-private fun AddSaleProductPickerDialog(
+internal fun AddSaleProductPickerDialog(
     availableProducts: List<Product>,
     alreadySelectedCounts: Map<String, Int>,
     localPhotosByProduct: Map<String, List<ProductPhoto>>,
@@ -1092,7 +1282,8 @@ private fun AddSaleProductPickerDialog(
                                         contentDescription = prod.title,
                                         modifier = Modifier
                                             .size(40.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(RoundedCornerShape(8.dp)),
+                                        targetSizePx = 160
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(

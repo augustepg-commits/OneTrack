@@ -47,7 +47,11 @@ import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
@@ -57,6 +61,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
@@ -124,6 +129,8 @@ fun OneStockTopBar(
     isCollaboratorMode: Boolean,
     activeWorkspaceLabel: String,
     pendingInvitesCount: Int,
+    pendingShipmentsCount: Int = 0,
+    onOpenPendingShipments: () -> Unit = {},
     onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -174,6 +181,45 @@ fun OneStockTopBar(
                         )
                     }
                 }
+            }
+
+            if (pendingShipmentsCount > 0 && !isCollaboratorMode) {
+                Surface(
+                    onClick = onOpenPendingShipments,
+                    shape = RoundedCornerShape(999.dp),
+                    color = ext.warningContainer,
+                    border = BorderStroke(1.dp, ext.warning.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(34.dp)
+                        .semantics {
+                            contentDescription = "$pendingShipmentsCount pedidos por enviar"
+                        }
+                        .testTag("topbar_pending_shipments_pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocalShipping,
+                            contentDescription = null,
+                            tint = ext.warning,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = pendingShipmentsCount.toString(),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = InstrumentSansFontFamily,
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = ext.onWarningContainer
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(4.dp))
             }
 
             BadgedBox(
@@ -408,7 +454,10 @@ fun OneStockMenuDrawerOverlay(
     onOpenAddMenu: () -> Unit,
     onCreateQuotation: () -> Unit,
     onCreateDeliveryNote: () -> Unit,
+    onOpenDocumentsHistory: () -> Unit = {},
     onOpenPendingShipments: () -> Unit = {},
+    onOpenCustomers: () -> Unit = {},
+    onExportInventoryCsv: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onConnectGoogleClick: () -> Unit,
     onSignOutClick: () -> Unit
@@ -603,107 +652,137 @@ fun OneStockMenuDrawerOverlay(
                             enter = expandVertically() + fadeIn(),
                             exit = shrinkVertically() + fadeOut()
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 2.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Surface(
-                                    onClick = {
-                                        showCreateDocOptions = false
-                                        onDismiss()
-                                        onCreateQuotation()
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 64.dp)
-                                        .testTag("menu_create_quotation_button")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column(
+                                    Surface(
+                                        onClick = {
+                                            showCreateDocOptions = false
+                                            onDismiss()
+                                            onCreateQuotation()
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                        ),
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                                            .weight(1f)
+                                            .heightIn(min = 64.dp)
+                                            .testTag("menu_create_quotation_button")
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Description,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = "Crear cotización",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Description,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Crear cotización",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            showCreateDocOptions = false
+                                            onDismiss()
+                                            onCreateDeliveryNote()
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 64.dp)
+                                            .testTag("menu_create_delivery_note_button")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.ReceiptLong,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Crear nota de entrega",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
-                                Surface(
-                                    onClick = {
-                                        showCreateDocOptions = false
-                                        onDismiss()
-                                        onCreateDeliveryNote()
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 64.dp)
-                                        .testTag("menu_create_delivery_note_button")
-                                ) {
-                                    Column(
+                                if (!isCollaboratorMode) {
+                                    Surface(
+                                        onClick = {
+                                            showCreateDocOptions = false
+                                            onDismiss()
+                                            onOpenDocumentsHistory()
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = ext.surfaceInput,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("menu_documents_history_button")
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.ReceiptLong,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = "Crear nota de entrega",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.FolderOpen,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Historial de documentos",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
 
                         if (!isCollaboratorMode) {
-                            DrawerNavItem(
-                                icon = Icons.Outlined.ReceiptLong,
-                                iconTint = ext.success,
-                                label = "Ventas",
-                                onClick = {
-                                    onDismiss()
-                                    onOpenSalesHistory()
-                                },
-                                modifier = Modifier.testTag("menu_sales_item")
-                            )
-
                             DrawerNavItem(
                                 icon = Icons.Outlined.LocalShipping,
                                 iconTint = if (pendingShipmentsCount > 0) {
@@ -720,6 +799,39 @@ fun OneStockMenuDrawerOverlay(
                                     onOpenPendingShipments()
                                 },
                                 modifier = Modifier.testTag("menu_pending_shipments_item")
+                            )
+
+                            DrawerNavItem(
+                                icon = Icons.Outlined.CheckCircleOutline,
+                                iconTint = ext.success,
+                                label = "Ventas concretadas",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenSalesHistory()
+                                },
+                                modifier = Modifier.testTag("menu_sales_item")
+                            )
+
+                            DrawerNavItem(
+                                icon = Icons.Outlined.Contacts,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                label = "Clientes",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenCustomers()
+                                },
+                                modifier = Modifier.testTag("menu_customers_item")
+                            )
+
+                            DrawerNavItem(
+                                icon = Icons.Outlined.FileDownload,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                label = "Exportar inventario CSV",
+                                onClick = {
+                                    onDismiss()
+                                    onExportInventoryCsv()
+                                },
+                                modifier = Modifier.testTag("menu_export_inventory_csv_item")
                             )
                         }
 
@@ -838,6 +950,8 @@ fun OneStockMenuDrawerOverlay(
 fun OneStockSettingsSheet(
     themeMode: OneStockThemeMode,
     maskedGeminiKey: String?,
+    businessSubtitle: String? = null,
+    onOpenBusinessProfile: (() -> Unit)? = null,
     onThemeModeChange: (OneStockThemeMode) -> Unit,
     onOpenGeminiKeySetup: () -> Unit,
     onDismiss: () -> Unit
@@ -939,6 +1053,50 @@ fun OneStockSettingsSheet(
                                     modifier = Modifier.padding(vertical = 10.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            if (onOpenBusinessProfile != null) {
+                Surface(
+                    onClick = {
+                        onDismiss()
+                        onOpenBusinessProfile()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = ext.surfaceInput,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("business_profile_menu_item")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Storefront,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Datos de la empresa",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = businessSubtitle ?: "Nombre, RIF, logo y comisión ML",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -1495,7 +1653,8 @@ fun QuickSalePickerSheet(
                                     contentDescription = product.title,
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(8.dp)),
+                                    targetSizePx = 160
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(

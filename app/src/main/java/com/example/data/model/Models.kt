@@ -16,16 +16,23 @@ enum class SaleChannel(val code: String, val label: String, val shortLabel: Stri
 
     fun commissionRate(): Double = if (this == ML) ML_COMMISSION_RATE else 0.0
 
-    fun calculateCommissionUsd(unitSalePriceUsd: Double, quantity: Int): Double =
-        (unitSalePriceUsd * quantity) * commissionRate()
+    fun effectiveCommissionRate(overrideRate: Double? = null): Double =
+        if (this == ML) (overrideRate ?: ML_COMMISSION_RATE).coerceIn(0.0, 1.0) else 0.0
+
+    fun calculateCommissionUsd(
+        unitSalePriceUsd: Double,
+        quantity: Int,
+        commissionRateOverride: Double? = null
+    ): Double = (unitSalePriceUsd * quantity) * effectiveCommissionRate(commissionRateOverride)
 
     fun calculateNetProfitUsd(
         unitCostUsd: Double,
         unitSalePriceUsd: Double,
-        quantity: Int
+        quantity: Int,
+        commissionRateOverride: Double? = null
     ): Double {
         val grossRevenue = unitSalePriceUsd * quantity
-        val commission = grossRevenue * commissionRate()
+        val commission = grossRevenue * effectiveCommissionRate(commissionRateOverride)
         val totalCost = unitCostUsd * quantity
         return grossRevenue - commission - totalCost
     }
@@ -136,6 +143,16 @@ data class SaleRecord(
     @get:PropertyName("isPendingShipment")
     @field:PropertyName("isPendingShipment")
     val isPendingShipment: Boolean = false,
+    val wasShipped: Boolean = false,
+    @get:PropertyName("isPaid")
+    @field:PropertyName("isPaid")
+    val isPaid: Boolean = false,
+    val shippingCarrier: String? = null,
+    val trackingNumber: String? = null,
+    val dispatchProofBase64: String? = null,
+    val paymentMethod: String? = null,
+    val paidAmountUsd: Double? = null,
+    val commissionRate: Double? = null,
     @ServerTimestamp val soldAt: Timestamp? = null
 ) {
     @get:Exclude
@@ -149,7 +166,28 @@ data class SaleRecord(
             val diff = totalRevenueUsd - (unitCostUsd * quantity) - totalProfitUsd
             return diff.coerceAtLeast(0.0)
         }
+
+    @get:Exclude
+    val effectivePaidAmountUsd: Double
+        get() = when {
+            isPaid -> totalRevenueUsd.coerceAtLeast(0.0)
+            paidAmountUsd != null -> paidAmountUsd.coerceIn(0.0, totalRevenueUsd.coerceAtLeast(0.0))
+            else -> 0.0
+        }
+
+    @get:Exclude
+    val isPartiallyPaid: Boolean
+        get() = !isPaid &&
+            effectivePaidAmountUsd > 0.005 &&
+            effectivePaidAmountUsd < totalRevenueUsd - 0.005
 }
+
+data class OrderLineEditInput(
+    val existingSale: SaleRecord?,
+    val product: Product?,
+    val quantity: Int,
+    val unitSalePriceUsd: Double
+)
 
 @Immutable
 @Keep

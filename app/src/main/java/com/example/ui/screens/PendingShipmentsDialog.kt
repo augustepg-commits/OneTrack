@@ -10,9 +10,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,7 +36,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Phone
@@ -42,6 +49,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,19 +74,32 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.example.data.model.BusinessProfile
+import com.example.data.model.CustomerSummary
+import com.example.data.model.OrderLineEditInput
+import com.example.data.model.Product
+import com.example.data.model.ProductPhoto
+import com.example.data.model.SHIPPING_CARRIERS
+import com.example.data.model.SaleChannel
+import com.example.data.model.SaleRecord
+import com.example.data.share.BusinessDocumentDraft
 import com.example.data.share.BusinessDocumentLineItem
 import com.example.data.share.BusinessDocumentPdfGenerator
 import com.example.data.share.ShareListingHelper
 import com.example.data.share.ShipmentReceiptGenerator
 import com.example.data.share.ShipmentReceiptInput
+import com.example.ui.components.ProductThumbnailImage
 import com.example.ui.components.studioOutlinedFieldColors
 import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
@@ -95,11 +117,44 @@ private val DispatchWhatsAppGreen = Color(0xFF25D366)
 @Composable
 fun PendingShipmentsDialog(
     orders: List<PendingShipmentOrder>,
-    onMarkOrderShipped: (List<String>) -> Unit,
+    allProducts: List<Product>,
+    localPhotosByProduct: Map<String, List<ProductPhoto>>,
+    isUpdatingOrder: Boolean,
+    businessProfile: BusinessProfile = BusinessProfile.DEFAULT,
+    customers: List<CustomerSummary> = emptyList(),
+    onEnsurePhotosLoaded: (Product) -> Unit,
+    onToggleOrderPaid: (List<String>, Boolean) -> Unit,
+    onRecordOrderPayment: (PendingShipmentOrder, Boolean, Double?, String?) -> Unit = { _, _, _, _ -> },
+    onCreateDeliveryNote: (BusinessDocumentDraft) -> Unit = {},
+    onSaveEditedOrder: (
+        PendingShipmentOrder,
+        List<OrderLineEditInput>,
+        SaleChannel,
+        String?,
+        String?,
+        String?,
+        Boolean,
+        Boolean,
+        SaleOrderExtras,
+        () -> Unit
+    ) -> Unit,
+    onCancelOrder: (PendingShipmentOrder, () -> Unit) -> Unit,
+    onMarkOrderShipped: (List<String>, String?, String?, String?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val ext = LocalOneStockColors.current
+    val productsById = remember(allProducts) { allProducts.associateBy { it.id } }
     var dispatchingOrder by remember { mutableStateOf<PendingShipmentOrder?>(null) }
+    var editingOrder by remember { mutableStateOf<PendingShipmentOrder?>(null) }
+    var payingOrder by remember { mutableStateOf<PendingShipmentOrder?>(null) }
+    var onlyUnpaid by rememberSaveable { mutableStateOf(false) }
+
+    val unpaidCount = remember(orders) { orders.count { !it.isPaid } }
+    val visibleOrders = remember(orders, onlyUnpaid) {
+        if (onlyUnpaid) orders.filter { !it.isPaid } else orders
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -212,18 +267,105 @@ fun PendingShipmentsDialog(
                         }
                     }
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        items(items = orders, key = { it.orderId }) { order ->
-                            PendingOrderCard(
-                                order = order,
-                                onDispatchClick = { dispatchingOrder = order }
-                            )
+                        FilterChip(
+                            selected = !onlyUnpaid,
+                            onClick = { onlyUnpaid = false },
+                            label = { Text("Todos (${orders.size})") },
+                            modifier = Modifier.testTag("pending_filter_all")
+                        )
+                        FilterChip(
+                            selected = onlyUnpaid,
+                            onClick = { onlyUnpaid = !onlyUnpaid },
+                            label = { Text("Por pagar ($unpaidCount)") },
+                            modifier = Modifier.testTag("pending_filter_unpaid")
+                        )
+                    }
+
+                    if (visibleOrders.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "No hay pedidos por pagar",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                TextButton(onClick = { onlyUnpaid = false }) {
+                                    Text("Ver todos (${orders.size})")
+                                }
+                            }
                         }
-                        item { Spacer(modifier = Modifier.height(12.dp)) }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(items = visibleOrders, key = { it.orderId }) { order ->
+                                PendingOrderCard(
+                                    order = order,
+                                    productsById = productsById,
+                                    localPhotosByProduct = localPhotosByProduct,
+                                    onEnsurePhotosLoaded = onEnsurePhotosLoaded,
+                                    onTogglePaid = {
+                                        onToggleOrderPaid(order.sales.map { it.id }, !order.isPaid)
+                                    },
+                                    onRecordPaymentClick = { payingOrder = order },
+                                    onShareReceiptClick = {
+                                        scope.launch {
+                                            ShipmentReceiptGenerator.shareReceiptAndOptionalProofBase64(
+                                                context = context,
+                                                input = order.toReceiptInput(businessProfile),
+                                                proofBase64 = order.dispatchProofBase64,
+                                                rawPhone = order.customerPhone,
+                                                profile = businessProfile
+                                            ).onFailure { err ->
+                                                Toast.makeText(
+                                                    context,
+                                                    err.message ?: "No se pudo compartir el recibo.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    },
+                                    onCreateDeliveryNoteClick = {
+                                        onDismiss()
+                                        onCreateDeliveryNote(order.toDeliveryNoteDraft(businessProfile))
+                                    },
+                                    onWhatsAppClick = {
+                                        val phone = order.customerPhone ?: return@PendingOrderCard
+                                        ShareListingHelper.openWhatsAppChat(
+                                            context = context,
+                                            rawPhone = phone,
+                                            message = order.buildWhatsAppQuickMessage()
+                                        ).onFailure { err ->
+                                            Toast.makeText(
+                                                context,
+                                                err.message ?: "No se pudo abrir WhatsApp.",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
+                                    onEditClick = { editingOrder = order },
+                                    onDispatchClick = { dispatchingOrder = order }
+                                )
+                            }
+                            item { Spacer(modifier = Modifier.height(12.dp)) }
+                        }
                     }
                 }
             }
@@ -234,23 +376,78 @@ fun PendingShipmentsDialog(
     if (activeOrder != null) {
         DispatchOrderPhotoDialog(
             order = activeOrder,
-            onMarkOrderShipped = { saleIds ->
-                onMarkOrderShipped(saleIds)
+            businessProfile = businessProfile,
+            onMarkOrderShipped = { saleIds, carrier, tracking, proofBase64 ->
+                onMarkOrderShipped(saleIds, carrier, tracking, proofBase64)
                 dispatchingOrder = null
             },
             onDismiss = { dispatchingOrder = null }
         )
     }
+
+    val activePayment = payingOrder
+    if (activePayment != null) {
+        RecordPartialPaymentDialog(
+            order = activePayment,
+            onSavePayment = { isPaid, totalPaid, method ->
+                onRecordOrderPayment(activePayment, isPaid, totalPaid, method)
+            },
+            onDismiss = { payingOrder = null }
+        )
+    }
+
+    val activeEdit = editingOrder
+    if (activeEdit != null) {
+        EditPendingOrderDialog(
+            order = activeEdit,
+            allProducts = allProducts,
+            localPhotosByProduct = localPhotosByProduct,
+            isSaving = isUpdatingOrder,
+            customers = customers,
+            defaultMlCommissionPercent = businessProfile.mlCommissionPercent,
+            onSave = { items, channel, name, phone, note, isPaid, isPendingShipment, extras ->
+                onSaveEditedOrder(activeEdit, items, channel, name, phone, note, isPaid, isPendingShipment, extras) {
+                    editingOrder = null
+                }
+            },
+            onCancelOrder = {
+                onCancelOrder(activeEdit) {
+                    editingOrder = null
+                }
+            },
+            onDismiss = { editingOrder = null }
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PendingOrderCard(
     order: PendingShipmentOrder,
+    productsById: Map<String, Product>,
+    localPhotosByProduct: Map<String, List<ProductPhoto>>,
+    onEnsurePhotosLoaded: (Product) -> Unit,
+    onTogglePaid: () -> Unit,
+    onRecordPaymentClick: () -> Unit,
+    onShareReceiptClick: () -> Unit,
+    onCreateDeliveryNoteClick: () -> Unit,
+    onWhatsAppClick: () -> Unit,
+    onEditClick: () -> Unit,
     onDispatchClick: () -> Unit
 ) {
     val ext = LocalOneStockColors.current
     val dateLabel = remember(order.soldAtMillis, order.sales.firstOrNull()?.dayKey) {
         formatOrderDateTime(order.soldAtMillis, order.sales.firstOrNull()?.dayKey.orEmpty())
+    }
+
+    LaunchedEffect(order.sales, productsById, localPhotosByProduct) {
+        for (sale in order.sales) {
+            if (!sale.productThumbUrl.isNullOrBlank()) continue
+            val product = productsById[sale.productId] ?: continue
+            if (product.localPhotoIds.isNotEmpty() && localPhotosByProduct[product.id].isNullOrEmpty()) {
+                onEnsurePhotosLoaded(product)
+            }
+        }
     }
 
     Surface(
@@ -268,7 +465,7 @@ private fun PendingOrderCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
@@ -295,7 +492,48 @@ private fun PendingOrderCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                if (!order.customerPhone.isNullOrBlank()) {
+                    IconButton(
+                        onClick = onWhatsAppClick,
+                        modifier = Modifier
+                            .semantics { contentDescription = "Escribir por WhatsApp" }
+                            .testTag("pending_order_whatsapp_${order.orderId}")
+                    ) {
+                        ChannelBrandBadgeIcon(
+                            channel = SaleChannel.DIRECT,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onEditClick,
+                    modifier = Modifier.testTag("edit_pending_order_${order.orderId}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = "Modificar pedido",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PaidStatusTogglePill(
+                    isPaid = order.isPaid,
+                    isPartiallyPaid = order.isPartiallyPaid,
+                    paidAmountUsd = order.paidAmountUsd,
+                    onToggle = onTogglePaid,
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .testTag("toggle_order_paid_${order.orderId}")
+                )
                 Surface(
+                    modifier = Modifier.align(Alignment.CenterVertically),
                     shape = RoundedCornerShape(999.dp),
                     color = ext.surfaceInput,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -313,36 +551,33 @@ private fun PendingOrderCard(
                         )
                     }
                 }
+                if (!order.paymentMethod.isNullOrBlank()) {
+                    OrderMetaChip(
+                        text = order.paymentMethod,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                }
+                val trackingLabel = listOfNotNull(
+                    order.shippingCarrier,
+                    order.trackingNumber?.let { "Guía $it" }
+                ).joinToString(" · ")
+                if (trackingLabel.isNotEmpty()) {
+                    OrderMetaChip(
+                        text = trackingLabel,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 order.sales.forEach { sale ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "${sale.quantity}x",
-                            style = OneStockMonoSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = sale.productTitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = ShareListingHelper.formatUsd(sale.totalRevenueUsd),
-                            style = OneStockMonoSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    OrderLineItemRow(
+                        sale = sale,
+                        product = productsById[sale.productId],
+                        localThumb = localPhotosByProduct[sale.productId]?.firstOrNull()?.imageBase64
+                    )
                 }
             }
 
@@ -359,6 +594,39 @@ private fun PendingOrderCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                     )
                 }
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (!order.isPaid) {
+                    OrderQuickActionChip(
+                        label = if (order.isPartiallyPaid) "Abonar más" else "Abono",
+                        icon = Icons.Outlined.Payments,
+                        onClick = onRecordPaymentClick,
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .testTag("pending_order_payment_${order.orderId}")
+                    )
+                }
+                OrderQuickActionChip(
+                    label = "Recibo",
+                    icon = Icons.Outlined.ReceiptLong,
+                    onClick = onShareReceiptClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .testTag("pending_order_receipt_${order.orderId}")
+                )
+                OrderQuickActionChip(
+                    label = "Nota PDF",
+                    icon = Icons.Outlined.Description,
+                    onClick = onCreateDeliveryNoteClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .testTag("pending_order_note_${order.orderId}")
+                )
             }
 
             Row(
@@ -412,10 +680,12 @@ private fun PendingOrderCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DispatchOrderPhotoDialog(
     order: PendingShipmentOrder,
-    onMarkOrderShipped: (List<String>) -> Unit,
+    businessProfile: BusinessProfile,
+    onMarkOrderShipped: (List<String>, String?, String?, String?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -425,6 +695,8 @@ private fun DispatchOrderPhotoDialog(
     var pendingCameraUriStr by rememberSaveable(order.orderId) { mutableStateOf<String?>(null) }
     var selectedProofUriStr by rememberSaveable(order.orderId) { mutableStateOf<String?>(null) }
     var phoneInput by rememberSaveable(order.orderId) { mutableStateOf(order.customerPhone.orEmpty()) }
+    var selectedCarrier by rememberSaveable(order.orderId) { mutableStateOf(order.shippingCarrier) }
+    var trackingInput by rememberSaveable(order.orderId) { mutableStateOf(order.trackingNumber.orEmpty()) }
     var isSharing by remember { mutableStateOf(false) }
 
     val selectedProofUri = remember(selectedProofUriStr) {
@@ -520,6 +792,44 @@ private fun DispatchOrderPhotoDialog(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Agencia de envío (opcional)",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        SHIPPING_CARRIERS.forEach { carrier ->
+                            FilterChip(
+                                selected = selectedCarrier == carrier,
+                                onClick = {
+                                    if (!isSharing) {
+                                        selectedCarrier = if (selectedCarrier == carrier) null else carrier
+                                    }
+                                },
+                                label = { Text(carrier, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = trackingInput,
+                        onValueChange = { if (it.length <= 80) trackingInput = it },
+                        enabled = !isSharing,
+                        label = { Text("Número de guía (opcional)") },
+                        placeholder = { Text("Ej: 1234567890") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = studioOutlinedFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dispatch_tracking_input")
+                    )
                 }
 
                 if (selectedProofUri == null) {
@@ -669,7 +979,7 @@ private fun DispatchOrderPhotoDialog(
                     )
 
                     Text(
-                        text = "Se compartirán 2 imágenes: el recibo de envío JPG de Marauno Parts C.A y la foto del comprobante.",
+                        text = "Se compartirán 2 imágenes: el recibo de envío JPG de ${businessProfile.displayCompanyName} y la foto del comprobante.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -678,8 +988,9 @@ private fun DispatchOrderPhotoDialog(
                         onClick = {
                             if (isSharing) return@Button
                             isSharing = true
+                            val cleanTracking = trackingInput.trim().takeIf { it.isNotEmpty() }
                             val receiptInput = ShipmentReceiptInput(
-                                dateText = BusinessDocumentPdfGenerator.defaultDateText(),
+                                dateText = BusinessDocumentPdfGenerator.defaultDateText(city = businessProfile.displayCity),
                                 customerName = order.customerName,
                                 customerPhone = phoneInput.trim().takeIf { it.isNotEmpty() } ?: order.customerPhone,
                                 channelLabel = order.channel.label,
@@ -691,18 +1002,35 @@ private fun DispatchOrderPhotoDialog(
                                         unitPriceUsd = sale.unitSalePriceUsd
                                     )
                                 },
-                                totalUsd = order.totalRevenueUsd
+                                totalUsd = order.totalRevenueUsd,
+                                shippingCarrier = selectedCarrier,
+                                trackingNumber = cleanTracking,
+                                isShipped = true,
+                                paymentMethod = order.paymentMethod,
+                                paidAmountUsd = if (order.isPartiallyPaid) order.paidAmountUsd else null
                             )
                             scope.launch {
+                                val proofBase64 = ShipmentReceiptGenerator.compressImageUriToBase64(
+                                    context = context,
+                                    uri = selectedProofUri,
+                                    maxSide = 1080,
+                                    maxBase64Chars = 260_000
+                                )
                                 ShipmentReceiptGenerator.shareReceiptAndProofViaWhatsApp(
                                     context = context,
                                     input = receiptInput,
                                     proofPhotoUri = selectedProofUri,
-                                    rawPhone = phoneInput
+                                    rawPhone = phoneInput,
+                                    profile = businessProfile
                                 ).fold(
                                     onSuccess = {
                                         isSharing = false
-                                        onMarkOrderShipped(order.sales.map { it.id })
+                                        onMarkOrderShipped(
+                                            order.sales.map { it.id },
+                                            selectedCarrier,
+                                            cleanTracking,
+                                            proofBase64
+                                        )
                                     },
                                     onFailure = { err ->
                                         isSharing = false
@@ -750,7 +1078,36 @@ private fun DispatchOrderPhotoDialog(
                 }
 
                 TextButton(
-                    onClick = { onMarkOrderShipped(order.sales.map { it.id }) },
+                    onClick = {
+                        if (isSharing) return@TextButton
+                        val cleanTracking = trackingInput.trim().takeIf { it.isNotEmpty() }
+                        val proofUri = selectedProofUri
+                        if (proofUri != null) {
+                            isSharing = true
+                            scope.launch {
+                                val proofBase64 = ShipmentReceiptGenerator.compressImageUriToBase64(
+                                    context = context,
+                                    uri = proofUri,
+                                    maxSide = 1080,
+                                    maxBase64Chars = 260_000
+                                )
+                                isSharing = false
+                                onMarkOrderShipped(
+                                    order.sales.map { it.id },
+                                    selectedCarrier,
+                                    cleanTracking,
+                                    proofBase64
+                                )
+                            }
+                        } else {
+                            onMarkOrderShipped(
+                                order.sales.map { it.id },
+                                selectedCarrier,
+                                cleanTracking,
+                                null
+                            )
+                        }
+                    },
                     enabled = !isSharing,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
@@ -767,7 +1124,73 @@ private fun DispatchOrderPhotoDialog(
     }
 }
 
-private fun formatOrderDateTime(soldAtMillis: Long, fallbackDayKey: String): String {
+@Composable
+internal fun OrderLineItemRow(
+    sale: SaleRecord,
+    product: Product?,
+    localThumb: String?,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalOneStockColors.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(modifier = Modifier.size(width = 30.dp, height = 28.dp)) {
+            ProductThumbnailImage(
+                remoteUrl = sale.productThumbUrl ?: product?.photoUrls?.firstOrNull(),
+                localBase64 = localThumb,
+                contentDescription = sale.productTitle,
+                targetSizePx = 120,
+                modifier = Modifier
+                    .size(24.dp)
+                    .align(Alignment.TopStart)
+                    .clip(RoundedCornerShape(6.dp))
+            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                border = BorderStroke(1.dp, ext.cardSurface),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .defaultMinSize(minWidth = 15.dp, minHeight = 15.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 3.dp)
+                ) {
+                    Text(
+                        text = "${sale.quantity}",
+                        style = OneStockMonoSmall.copy(
+                            fontSize = 9.sp,
+                            lineHeight = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Text(
+            text = sale.productTitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = ShareListingHelper.formatUsd(sale.totalRevenueUsd),
+            style = OneStockMonoSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+internal fun formatOrderDateTime(soldAtMillis: Long, fallbackDayKey: String): String {
     if (soldAtMillis > 0L) {
         val fmt = SimpleDateFormat("dd/MM/yyyy · hh:mm a", Locale("es", "VE")).apply {
             timeZone = TimeZone.getTimeZone("America/Caracas")

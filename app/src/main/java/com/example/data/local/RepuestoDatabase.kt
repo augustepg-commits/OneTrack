@@ -11,9 +11,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         LocalProductEntity::class,
         LocalProductPhotoEntity::class,
-        LocalSaleEntity::class
+        LocalSaleEntity::class,
+        LocalBusinessDocumentEntity::class,
+        LocalExpenseEntity::class,
+        LocalBusinessProfileEntity::class
     ],
-    version = 4,
+    version = 7,
     exportSchema = false
 )
 abstract class RepuestoDatabase : RoomDatabase() {
@@ -117,13 +120,71 @@ abstract class RepuestoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val cols = getTableColumns(db, "local_sales")
+                if ("isPaid" !in cols) {
+                    db.execSQL("ALTER TABLE `local_sales` ADD COLUMN `isPaid` INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val cols = getTableColumns(db, "local_sales")
+                if ("wasShipped" !in cols) {
+                    db.execSQL("ALTER TABLE `local_sales` ADD COLUMN `wasShipped` INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val cols = getTableColumns(db, "local_sales")
+                if ("shippingCarrier" !in cols) {
+                    db.execSQL("ALTER TABLE `local_sales` ADD COLUMN `shippingCarrier` TEXT")
+                }
+                if ("trackingNumber" !in cols) {
+                    db.execSQL("ALTER TABLE `local_sales` ADD COLUMN `trackingNumber` TEXT")
+                }
+                if ("dispatchProofBase64" !in cols) {
+                    db.execSQL("ALTER TABLE `local_sales` ADD COLUMN `dispatchProofBase64` TEXT")
+                }
+                if ("paymentMethod" !in cols) {
+                    db.execSQL("ALTER TABLE `local_sales` ADD COLUMN `paymentMethod` TEXT")
+                }
+                if ("paidAmountUsd" !in cols) {
+                    db.execSQL("ALTER TABLE `local_sales` ADD COLUMN `paidAmountUsd` REAL")
+                }
+                if ("commissionRate" !in cols) {
+                    db.execSQL("ALTER TABLE `local_sales` ADD COLUMN `commissionRate` REAL")
+                }
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `local_documents` (`id` TEXT NOT NULL, `type` TEXT NOT NULL, `sequenceNumber` INTEGER NOT NULL, `docNumber` TEXT NOT NULL, `dateText` TEXT NOT NULL, `customerName` TEXT NOT NULL, `customerAddress` TEXT NOT NULL, `customerPhone` TEXT NOT NULL, `customerTaxId` TEXT NOT NULL, `itemsEncoded` TEXT NOT NULL, `discountUsd` REAL NOT NULL, `totalUsd` REAL NOT NULL, `note` TEXT NOT NULL, `status` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `local_expenses` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `category` TEXT NOT NULL, `amountUsd` REAL NOT NULL, `dayKey` TEXT NOT NULL, `note` TEXT, `createdAtMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `local_business_profile` (`id` TEXT NOT NULL, `companyName` TEXT NOT NULL, `taxId` TEXT NOT NULL, `phone` TEXT NOT NULL, `email` TEXT NOT NULL, `socialHandle` TEXT NOT NULL, `city` TEXT NOT NULL, `defaultQuotationNote` TEXT NOT NULL, `defaultDeliveryNote` TEXT NOT NULL, `logoBase64` TEXT, `mlCommissionPercent` REAL NOT NULL, `updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+            }
+        }
+
         fun getInstance(context: Context): RepuestoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     RepuestoDatabase::class.java,
                     "repuestotrack_local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7
+                )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

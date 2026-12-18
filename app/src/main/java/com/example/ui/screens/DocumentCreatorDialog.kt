@@ -76,6 +76,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.model.BusinessDocumentRecord
+import com.example.data.model.BusinessProfile
+import com.example.data.model.CustomerSummary
+import com.example.data.model.DocumentLineCodec
+import com.example.data.model.DocumentLineSnapshot
 import com.example.data.model.Product
 import com.example.data.model.ProductPhoto
 import com.example.data.share.BusinessDocumentDraft
@@ -117,26 +122,78 @@ fun DocumentCreatorDialog(
     documentType: BusinessDocumentType,
     allProducts: List<Product>,
     localPhotosByProduct: Map<String, List<ProductPhoto>>,
+    businessProfile: BusinessProfile = BusinessProfile.DEFAULT,
+    existingDocument: BusinessDocumentRecord? = null,
+    prefillDraft: BusinessDocumentDraft? = null,
+    suggestedSequence: Long = 1L,
+    customers: List<CustomerSummary> = emptyList(),
+    onSaveDocument: ((BusinessDocumentRecord, onDone: (Result<String>) -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ext = LocalOneStockColors.current
 
-    var dateText by remember(documentType) {
-        mutableStateOf(BusinessDocumentPdfGenerator.defaultDateText())
+    val stateKey = remember(documentType, existingDocument?.id, prefillDraft) {
+        Triple(documentType, existingDocument?.id, prefillDraft)
     }
-    var customerName by remember(documentType) { mutableStateOf("") }
-    var customerAddress by remember(documentType) { mutableStateOf("") }
-    var customerPhone by remember(documentType) { mutableStateOf("") }
-    var customerTaxId by remember(documentType) { mutableStateOf("") }
-    var discountText by remember(documentType) { mutableStateOf("") }
-    var noteText by remember(documentType) { mutableStateOf(documentType.defaultNote) }
+    val typeCode = if (documentType == BusinessDocumentType.DELIVERY_NOTE) {
+        BusinessDocumentRecord.TYPE_DELIVERY_NOTE
+    } else {
+        BusinessDocumentRecord.TYPE_QUOTATION
+    }
+    val activeSequence = existingDocument?.sequenceNumber ?: suggestedSequence
+    val activeDocNumber = remember(existingDocument, typeCode, activeSequence) {
+        existingDocument?.docNumber?.takeIf { it.isNotBlank() }
+            ?: BusinessDocumentRecord.formatDocNumber(typeCode, activeSequence)
+    }
+    var savedDocumentId by remember(stateKey) { mutableStateOf(existingDocument?.id.orEmpty()) }
 
-    var nextRowId by remember(documentType) { mutableLongStateOf(2L) }
-    var rows by remember(documentType) {
-        mutableStateOf(listOf(EditableDocumentRow(id = 1L)))
+    val initialDraft = remember(stateKey, existingDocument, prefillDraft, businessProfile) {
+        existingDocument?.toDraft() ?: prefillDraft
     }
+    val defaultNoteForType = if (documentType == BusinessDocumentType.DELIVERY_NOTE) {
+        businessProfile.defaultDeliveryNote
+    } else {
+        businessProfile.defaultQuotationNote.ifBlank { documentType.defaultNote }
+    }
+
+    var dateText by remember(stateKey) {
+        mutableStateOf(
+            initialDraft?.dateText?.takeIf { it.isNotBlank() }
+                ?: BusinessDocumentPdfGenerator.defaultDateText(city = businessProfile.displayCity)
+        )
+    }
+    var customerName by remember(stateKey) { mutableStateOf(initialDraft?.customerName.orEmpty()) }
+    var customerAddress by remember(stateKey) { mutableStateOf(initialDraft?.customerAddress.orEmpty()) }
+    var customerPhone by remember(stateKey) { mutableStateOf(initialDraft?.customerPhone.orEmpty()) }
+    var customerTaxId by remember(stateKey) { mutableStateOf(initialDraft?.customerTaxId.orEmpty()) }
+    var discountText by remember(stateKey) {
+        val d = initialDraft?.discountUsd ?: 0.0
+        mutableStateOf(if (d > 0.005) formatEditablePrice(d) else "")
+    }
+    var noteText by remember(stateKey) {
+        mutableStateOf(initialDraft?.note ?: defaultNoteForType)
+    }
+
+    val initialRows = remember(stateKey) {
+        val items = initialDraft?.items.orEmpty()
+        if (items.isEmpty()) {
+            listOf(EditableDocumentRow(id = 1L))
+        } else {
+            items.mapIndexed { idx, item ->
+                EditableDocumentRow(
+                    id = idx + 1L,
+                    description = item.description,
+                    quantityText = item.quantity.coerceAtLeast(1).toString(),
+                    unitPriceText = formatEditablePrice(item.unitPriceUsd)
+                )
+            }
+        }
+    }
+    var nextRowId by remember(stateKey) { mutableLongStateOf(initialRows.size + 1L) }
+    var rows by remember(stateKey) { mutableStateOf(initialRows) }
+    var suppressCustomerSuggestions by remember(stateKey) { mutableStateOf(false) }
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showInventoryPicker by remember { mutableStateOf(false) }
@@ -171,26 +228,58 @@ fun DocumentCreatorDialog(
         validationError = null
         return BusinessDocumentDraft(
             type = documentType,
-            dateText = dateText.trim().ifBlank { BusinessDocumentPdfGenerator.defaultDateText() },
+            dateText = dateText.trim().ifBlank {
+                BusinessDocumentPdfGenerator.defaultDateText(city = businessProfile.displayCity)
+            },
             customerName = customerName.trim(),
             customerAddress = customerAddress.trim(),
             customerPhone = customerPhone.trim(),
             customerTaxId = customerTaxId.trim(),
             items = validLineItems,
             discountUsd = discountUsd,
-            note = noteText.trim()
+            note = noteText.trim(),
+            docNumber = activeDocNumber
         )
+    }
+
+    fun persistDraftIfEnabled(draft: BusinessDocumentDraft) {
+        val saver = onSaveDocument ?: return
+        val encoded = DocumentLineCodec.encode(
+            draft.items.map { DocumentLineSnapshot(it.description, it.quantity, it.unitPriceUsd) }
+        )
+        val record = BusinessDocumentRecord(
+            id = savedDocumentId,
+            type = typeCode,
+            sequenceNumber = activeSequence,
+            docNumber = activeDocNumber,
+            dateText = draft.dateText,
+            customerName = draft.customerName,
+            customerAddress = draft.customerAddress,
+            customerPhone = draft.customerPhone,
+            customerTaxId = draft.customerTaxId,
+            itemsEncoded = encoded,
+            discountUsd = draft.effectiveDiscountUsd,
+            totalUsd = draft.totalUsd,
+            note = draft.note,
+            status = existingDocument?.status ?: BusinessDocumentRecord.STATUS_ACTIVE
+        )
+        saver(record) { res ->
+            res.onSuccess { id ->
+                if (id.isNotBlank()) savedDocumentId = id
+            }
+        }
     }
 
     fun exportPdf(previewOnly: Boolean) {
         if (busyAction != null) return
         val draft = buildDraftOrShowError() ?: return
+        persistDraftIfEnabled(draft)
         busyAction = if (previewOnly) "preview" else "share"
         scope.launch {
             val result = if (previewOnly) {
-                BusinessDocumentPdfGenerator.previewPdf(context, draft)
+                BusinessDocumentPdfGenerator.previewPdf(context, draft, businessProfile)
             } else {
-                BusinessDocumentPdfGenerator.sharePdf(context, draft)
+                BusinessDocumentPdfGenerator.sharePdf(context, draft, businessProfile)
             }
             busyAction = null
             result.onFailure { err ->
@@ -286,14 +375,23 @@ fun DocumentCreatorDialog(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = documentType.menuLabel,
+                            text = if (existingDocument != null) {
+                                "Editar ${documentType.title} · $activeDocNumber"
+                            } else {
+                                "${documentType.menuLabel} · $activeDocNumber"
+                            },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Marauno Parts C.A · J-29766904-3",
+                            text = buildString {
+                                append(businessProfile.displayCompanyName)
+                                if (businessProfile.taxId.isNotBlank()) {
+                                    append(" · ").append(businessProfile.taxId.trim())
+                                }
+                            },
                             style = OneStockMonoSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -353,7 +451,10 @@ fun DocumentCreatorDialog(
                     DocumentSectionCard(title = "Datos del cliente") {
                         OutlinedTextField(
                             value = customerName,
-                            onValueChange = { customerName = it },
+                            onValueChange = {
+                                customerName = it
+                                suppressCustomerSuggestions = false
+                            },
                             label = { Text("Nombre / Razón Social") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
@@ -363,6 +464,19 @@ fun DocumentCreatorDialog(
                                 .fillMaxWidth()
                                 .testTag("doc_customer_name_input")
                         )
+                        if (!suppressCustomerSuggestions) {
+                            CustomerAutocompleteSuggestions(
+                                query = customerName,
+                                customers = customers,
+                                onSelect = { picked ->
+                                    customerName = picked.name
+                                    if (!picked.phone.isNullOrBlank()) customerPhone = picked.phone
+                                    if (!picked.address.isNullOrBlank()) customerAddress = picked.address
+                                    if (!picked.taxId.isNullOrBlank()) customerTaxId = picked.taxId
+                                    suppressCustomerSuggestions = true
+                                }
+                            )
+                        }
                         OutlinedTextField(
                             value = customerAddress,
                             onValueChange = { customerAddress = it },

@@ -476,4 +476,333 @@ class RepuestoLogicTest {
         assertEquals(true, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-12-01", com.example.ui.viewmodel.SalesPeriod.THIS_MONTH, now))
         assertEquals(true, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2024-01-01", com.example.ui.viewmodel.SalesPeriod.ALL, now))
     }
+
+    @Test
+    fun distinctOrderCounting_and_paidStatus_behaveCorrectly() {
+        val groupedLines = listOf(
+            com.example.data.model.SaleRecord(
+                id = "s1",
+                productTitle = "Mica LH",
+                quantity = 1L,
+                orderGroupId = "grp_carlos",
+                customerName = "Carlos",
+                dayKey = "2026-12-18",
+                channel = "ML",
+                isPendingShipment = true,
+                isPaid = true
+            ),
+            com.example.data.model.SaleRecord(
+                id = "s2",
+                productTitle = "Mica RH",
+                quantity = 2L,
+                orderGroupId = "grp_carlos",
+                customerName = "Carlos",
+                dayKey = "2026-12-18",
+                channel = "ML",
+                isPendingShipment = true,
+                isPaid = false
+            )
+        )
+        // 2 line items sharing orderGroupId count as 1 sale with 3 units
+        assertEquals(1, com.example.ui.viewmodel.SalesViewModel.countDistinctOrders(groupedLines))
+        assertEquals(3L, groupedLines.sumOf { it.quantity })
+
+        // Order isPaid is true only when all lines are paid
+        val partialOrder = com.example.ui.viewmodel.SalesViewModel.groupPendingShipmentOrders(groupedLines).single()
+        assertEquals(false, partialOrder.isPaid)
+        val paidOrder = com.example.ui.viewmodel.SalesViewModel.groupPendingShipmentOrders(
+            groupedLines.map { it.copy(isPaid = true) }
+        ).single()
+        assertEquals(true, paidOrder.isPaid)
+
+        // Single line with quantity 2 counts as 1 sale
+        val singleMultiUnit = listOf(
+            com.example.data.model.SaleRecord(id = "u1", quantity = 2L, orderGroupId = "grp_u1")
+        )
+        assertEquals(1, com.example.ui.viewmodel.SalesViewModel.countDistinctOrders(singleMultiUnit))
+
+        // Legacy records without orderGroupId for same customer/day/channel collapse to 1 sale
+        val legacySameCustomer = listOf(
+            com.example.data.model.SaleRecord(
+                id = "l1",
+                quantity = 1L,
+                customerPhone = "0414-1112233",
+                dayKey = "2026-12-18",
+                channel = "DIRECT"
+            ),
+            com.example.data.model.SaleRecord(
+                id = "l2",
+                quantity = 1L,
+                customerPhone = "+58 414 1112233",
+                dayKey = "2026-12-18",
+                channel = "DIRECT"
+            )
+        )
+        assertEquals(1, com.example.ui.viewmodel.SalesViewModel.countDistinctOrders(legacySameCustomer))
+
+        // Two distinct anonymous or different-customer sales remain 2 sales
+        val distinctSales = listOf(
+            com.example.data.model.SaleRecord(id = "a1", customerName = "Ana", dayKey = "2026-12-18", channel = "FB"),
+            com.example.data.model.SaleRecord(id = "a2", customerName = "Luis", dayKey = "2026-12-18", channel = "FB"),
+            com.example.data.model.SaleRecord(id = "anon1", dayKey = "2026-12-18", channel = "FB"),
+            com.example.data.model.SaleRecord(id = "anon2", dayKey = "2026-12-18", channel = "FB")
+        )
+        assertEquals(4, com.example.ui.viewmodel.SalesViewModel.countDistinctOrders(distinctSales))
+        assertEquals(0, com.example.ui.viewmodel.SalesViewModel.countDistinctOrders(emptyList()))
+    }
+
+    @Test
+    fun groupSaleOrders_aggregatesProfitAndShippedFlags() {
+        val t1 = com.google.firebase.Timestamp(1_766_000_000L, 0)
+        val t2 = com.google.firebase.Timestamp(1_766_050_000L, 0)
+        val sales = listOf(
+            com.example.data.model.SaleRecord(
+                id = "c1",
+                productTitle = "Pastillas",
+                quantity = 2L,
+                totalRevenueUsd = 50.0,
+                totalProfitUsd = 18.0,
+                orderGroupId = "grp_shipped",
+                isPendingShipment = false,
+                wasShipped = true,
+                soldAt = t2
+            ),
+            com.example.data.model.SaleRecord(
+                id = "c2",
+                productTitle = "Disco",
+                quantity = 1L,
+                totalRevenueUsd = 40.0,
+                totalProfitUsd = 12.5,
+                orderGroupId = "grp_shipped",
+                isPendingShipment = false,
+                wasShipped = false,
+                soldAt = t2
+            ),
+            com.example.data.model.SaleRecord(
+                id = "p1",
+                productTitle = "Filtro",
+                quantity = 1L,
+                totalRevenueUsd = 15.0,
+                totalProfitUsd = 5.0,
+                orderGroupId = "grp_pending",
+                isPendingShipment = true,
+                wasShipped = true,
+                soldAt = t1
+            )
+        )
+
+        val orders = com.example.ui.viewmodel.SalesViewModel.groupSaleOrders(sales)
+        assertEquals(2, orders.size)
+
+        val shippedOrder = orders.first { it.orderId == "grp_shipped" }
+        assertEquals(30.5, shippedOrder.totalProfitUsd, 0.001)
+        assertEquals(false, shippedOrder.isPendingShipment)
+        assertEquals(true, shippedOrder.wasShipped)
+
+        val pendingOrder = orders.first { it.orderId == "grp_pending" }
+        assertEquals(5.0, pendingOrder.totalProfitUsd, 0.001)
+        assertEquals(true, pendingOrder.isPendingShipment)
+        assertEquals(false, pendingOrder.wasShipped)
+    }
+
+    @Test
+    fun documentLineCodec_and_docNumberFormatting_roundTripProperly() {
+        assertEquals(
+            "COT-0001",
+            com.example.data.model.BusinessDocumentRecord.formatDocNumber(
+                com.example.data.model.BusinessDocumentRecord.TYPE_QUOTATION,
+                1L
+            )
+        )
+        assertEquals(
+            "NE-0012",
+            com.example.data.model.BusinessDocumentRecord.formatDocNumber(
+                com.example.data.model.BusinessDocumentRecord.TYPE_DELIVERY_NOTE,
+                12L
+            )
+        )
+        assertEquals(
+            "COT-0001",
+            com.example.data.model.BusinessDocumentRecord.formatDocNumber(
+                com.example.data.model.BusinessDocumentRecord.TYPE_QUOTATION,
+                0L
+            )
+        )
+
+        val items = listOf(
+            com.example.data.model.DocumentLineSnapshot("Mica\tLH\\RH\nCorolla", 2, 35.5),
+            com.example.data.model.DocumentLineSnapshot("Filtro Aceite", 1, 10.0)
+        )
+        val encoded = com.example.data.model.DocumentLineCodec.encode(items)
+        val decoded = com.example.data.model.DocumentLineCodec.decode(encoded)
+        assertEquals(items.size, decoded.size)
+        assertEquals("Mica\tLH\\RH\nCorolla", decoded[0].description)
+        assertEquals(2, decoded[0].quantity)
+        assertEquals(35.5, decoded[0].unitPriceUsd, 0.0001)
+        assertEquals("Filtro Aceite", decoded[1].description)
+        assertEquals(emptyList<com.example.data.model.DocumentLineSnapshot>(), com.example.data.model.DocumentLineCodec.decode(""))
+    }
+
+    @Test
+    fun allocatePaidAmounts_and_customMlCommission_behaveCorrectly() {
+        val repo = com.example.data.firebase.RepuestoRepository.Companion
+        // Fully paid or unpaid returns nulls (represented by isPaid flag)
+        assertEquals(listOf<Double?>(null, null), repo.allocatePaidAmounts(listOf(60.0, 40.0), isPaid = true, totalPaidAmountUsd = 50.0))
+        assertEquals(listOf<Double?>(null, null), repo.allocatePaidAmounts(listOf(60.0, 40.0), isPaid = false, totalPaidAmountUsd = null))
+        assertEquals(listOf<Double?>(null, null), repo.allocatePaidAmounts(listOf(60.0, 40.0), isPaid = false, totalPaidAmountUsd = 0.0))
+
+        // Partial proportional allocation across 2 lines
+        val partial = repo.allocatePaidAmounts(listOf(60.0, 40.0), isPaid = false, totalPaidAmountUsd = 50.0)
+        assertEquals(30.0, partial[0]!!, 0.001)
+        assertEquals(20.0, partial[1]!!, 0.001)
+
+        // Capped at total revenue
+        val capped = repo.allocatePaidAmounts(listOf(25.0, 25.0), isPaid = false, totalPaidAmountUsd = 200.0)
+        assertEquals(25.0, capped[0]!!, 0.001)
+        assertEquals(25.0, capped[1]!!, 0.001)
+
+        // Custom ML commission rate override
+        val ml = com.example.data.model.SaleChannel.ML
+        assertEquals(10.0, ml.calculateCommissionUsd(100.0, 1, commissionRateOverride = 0.10), 0.001)
+        assertEquals(40.0, ml.calculateNetProfitUsd(50.0, 100.0, 1, commissionRateOverride = 0.10), 0.001)
+        assertEquals(0.0, ml.calculateCommissionUsd(100.0, 2, commissionRateOverride = 0.0), 0.001)
+        assertEquals(100.0, ml.calculateNetProfitUsd(50.0, 100.0, 2, commissionRateOverride = 0.0), 0.001)
+    }
+
+    @Test
+    fun salesPeriod_lastMonthCustomAndUtcDayKey_workCorrectly() {
+        val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(2026, java.util.Calendar.DECEMBER, 18, 0, 0, 0)
+        }
+        assertEquals("2026-12-18", com.example.ui.viewmodel.SalesViewModel.formatUtcMillisToDayKey(utcCal.timeInMillis))
+
+        val caracasCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("America/Caracas")).apply {
+            clear()
+            set(2026, java.util.Calendar.DECEMBER, 18, 12, 0, 0)
+        }
+        val now = caracasCal.timeInMillis
+        assertEquals(true, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-11-01", com.example.ui.viewmodel.SalesPeriod.LAST_MONTH, now))
+        assertEquals(true, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-11-30", com.example.ui.viewmodel.SalesPeriod.LAST_MONTH, now))
+        assertEquals(false, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-12-01", com.example.ui.viewmodel.SalesPeriod.LAST_MONTH, now))
+        assertEquals(false, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-10-31", com.example.ui.viewmodel.SalesPeriod.LAST_MONTH, now))
+
+        val range = "2026-12-05" to "2026-12-10"
+        assertEquals(true, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-12-05", com.example.ui.viewmodel.SalesPeriod.CUSTOM, now, range))
+        assertEquals(true, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-12-10", com.example.ui.viewmodel.SalesPeriod.CUSTOM, now, range))
+        assertEquals(false, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-12-04", com.example.ui.viewmodel.SalesPeriod.CUSTOM, now, range))
+        assertEquals(false, com.example.ui.viewmodel.SalesViewModel.matchesPeriod("2026-12-11", com.example.ui.viewmodel.SalesPeriod.CUSTOM, now, range))
+    }
+
+    @Test
+    fun customerDirectory_and_stagnantProducts_computeExpectedResults() {
+        val t1 = com.google.firebase.Timestamp(1_766_000_000L, 0)
+        val sales = listOf(
+            com.example.data.model.SaleRecord(
+                id = "s1",
+                productId = "p_recent",
+                totalRevenueUsd = 100.0,
+                customerName = "Carlos",
+                customerPhone = "0414-1234567",
+                orderGroupId = "o1",
+                dayKey = "2026-12-10",
+                isPaid = false,
+                paidAmountUsd = 40.0,
+                soldAt = t1
+            ),
+            com.example.data.model.SaleRecord(
+                id = "s2",
+                productId = "p_old",
+                totalRevenueUsd = 50.0,
+                customerName = "Ana",
+                customerPhone = "0412-9998877",
+                orderGroupId = "o2",
+                dayKey = "2026-10-01",
+                isPaid = true,
+                soldAt = t1
+            )
+        )
+        val docs = listOf(
+            com.example.data.model.BusinessDocumentRecord(
+                id = "d1",
+                customerName = "Carlos Pérez",
+                customerPhone = "+58 414 1234567",
+                customerAddress = "Valencia",
+                customerTaxId = "V-12345678"
+            )
+        )
+        val customers = com.example.ui.viewmodel.SalesViewModel.buildCustomerDirectory(sales, docs)
+        assertEquals(2, customers.size)
+        val carlos = customers.first { it.key == "p:584141234567" }
+        assertEquals(1, carlos.ordersCount)
+        assertEquals(1, carlos.documentsCount)
+        assertEquals(100.0, carlos.totalSpentUsd, 0.001)
+        assertEquals(60.0, carlos.pendingBalanceUsd, 0.001)
+        assertEquals(1, carlos.unpaidOrdersCount)
+        assertEquals("Valencia", carlos.address)
+        assertEquals("V-12345678", carlos.taxId)
+
+        val nowCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("America/Caracas")).apply {
+            clear()
+            set(2026, java.util.Calendar.DECEMBER, 18, 12, 0, 0)
+        }
+        val products = listOf(
+            Product(id = "p_recent", title = "Reciente", costUsd = 10.0, salePriceUsd = 20.0, stock = 3L),
+            Product(id = "p_old", title = "Viejo", costUsd = 15.0, salePriceUsd = 30.0, stock = 2L),
+            Product(id = "p_zero", title = "Agotado", costUsd = 10.0, salePriceUsd = 20.0, stock = 0L),
+            Product(id = "p_never", title = "Sin ventas", costUsd = 20.0, salePriceUsd = 40.0, stock = 1L)
+        )
+        val stagnant = com.example.ui.viewmodel.SalesViewModel.computeStagnantProducts(
+            products = products,
+            allSales = sales,
+            nowMillis = nowCal.timeInMillis,
+            thresholdDays = 30
+        )
+        assertEquals(setOf("p_old", "p_never"), stagnant.map { it.product.id }.toSet())
+        assertEquals(30.0, stagnant.first { it.product.id == "p_old" }.capitalUsd, 0.001)
+        assertNull(stagnant.first { it.product.id == "p_never" }.daysSinceLastSale)
+    }
+
+    @Test
+    fun csvExportHelper_emitsUtf8BomEscapedCellsAndNoBcv() {
+        val sale = com.example.data.model.SaleRecord(
+            id = "s1",
+            dayKey = "2026-12-18",
+            productTitle = "Pastilla \"Cerámica\", Delantera",
+            channel = com.example.data.model.SaleChannel.ML.code,
+            quantity = 2L,
+            unitCostUsd = 10.0,
+            unitSalePriceUsd = 25.0,
+            totalRevenueUsd = 50.0,
+            totalProfitUsd = 22.0,
+            isPaid = false,
+            paidAmountUsd = 20.0,
+            paymentMethod = "Zelle",
+            shippingCarrier = "MRW",
+            trackingNumber = "MRW-9988"
+        )
+        val expense = com.example.data.model.ExpenseRecord(
+            id = "e1",
+            dayKey = "2026-12-18",
+            title = "Cinta, cajas",
+            category = "Embalaje",
+            amountUsd = 5.5
+        )
+        val salesCsv = com.example.data.share.CsvExportHelper.buildSalesAndExpensesCsv(listOf(sale), listOf(expense))
+        assertEquals(true, salesCsv.startsWith("\uFEFF"))
+        assertEquals(true, salesCsv.contains("\"Pastilla \"\"Cerámica\"\", Delantera\""))
+        assertEquals(true, salesCsv.contains("Abono parcial"))
+        assertEquals(true, salesCsv.contains("MRW-9988"))
+        assertEquals(true, salesCsv.contains("\"Cinta, cajas\""))
+        assertEquals(true, salesCsv.contains("-5.50"))
+        assertEquals(false, salesCsv.contains("BCV", ignoreCase = true))
+
+        val invCsv = com.example.data.share.CsvExportHelper.buildInventoryCsv(
+            listOf(Product(sku = "SKU-1", title = "Filtro, Aire", stock = 4L, costUsd = 5.0, salePriceUsd = 12.0))
+        )
+        assertEquals(true, invCsv.startsWith("\uFEFF"))
+        assertEquals(true, invCsv.contains("\"Filtro, Aire\""))
+        assertEquals(true, invCsv.contains("20.00,48.00"))
+        assertEquals(false, invCsv.contains("BCV", ignoreCase = true))
+    }
 }

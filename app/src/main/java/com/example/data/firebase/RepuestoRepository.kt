@@ -3,8 +3,12 @@ package com.example.data.firebase
 import android.content.Context
 import com.example.R
 import com.example.data.RepuestoDataSource
+import com.example.data.model.BusinessDocumentRecord
+import com.example.data.model.BusinessProfile
 import com.example.data.model.CollaboratorMember
+import com.example.data.model.ExpenseRecord
 import com.example.data.model.JoinedWorkspace
+import com.example.data.model.OrderLineEditInput
 import com.example.data.model.Product
 import com.example.data.model.ProductDraft
 import com.example.data.model.ProductPhoto
@@ -23,12 +27,15 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.WriteBatch
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -77,6 +84,7 @@ class RepuestoRepository(
                     )
                     if (isOwner) list else list.sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
                 }
+                .flowOn(Dispatchers.Default)
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -107,17 +115,64 @@ class RepuestoRepository(
             } else {
                 photosRef.whereArrayContains("collaboratorUids", signedInUid).get().await()
             }
-            val photos = snap.toObjects(
-                ProductPhoto::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            ).let { list ->
-                if (isOwner) list else list.sortedBy { it.orderIndex }
+            val photos = withContext(Dispatchers.Default) {
+                snap.toObjects(
+                    ProductPhoto::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ).let { list ->
+                    if (isOwner) list else list.sortedBy { it.orderIndex }
+                }
             }
             Result.success(photos)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun getProductThumbnailOnce(
+        workspaceOwnerId: String,
+        productId: String,
+        preferredPhotoId: String?
+    ): Result<ProductPhoto?> {
+        val path = "users/$workspaceOwnerId/products/$productId/photos"
+        return try {
+            val signedInUid = requireSignedInUid()
+            val isOwner = signedInUid == workspaceOwnerId
+            val photosRef = db.collection("users").document(workspaceOwnerId)
+                .collection("products").document(productId)
+                .collection("photos")
+            val cleanPreferred = preferredPhotoId?.trim()?.takeIf { it.isNotEmpty() && !it.contains('/') }
+            if (cleanPreferred != null) {
+                val docSnap = photosRef.document(cleanPreferred).get().await()
+                if (docSnap.exists()) {
+                    val photo = withContext(Dispatchers.Default) {
+                        docSnap.toObject(
+                            ProductPhoto::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    }
+                    if (photo != null) return Result.success(photo)
+                }
+            }
+            val snap = if (isOwner) {
+                photosRef.orderBy("orderIndex", Query.Direction.ASCENDING).limit(1).get().await()
+            } else {
+                photosRef.whereArrayContains("collaboratorUids", signedInUid).limit(1).get().await()
+            }
+            val photo = withContext(Dispatchers.Default) {
+                snap.documents.firstOrNull()?.toObject(
+                    ProductPhoto::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }
+            Result.success(photo)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
             Result.failure(e)
         }
     }
@@ -135,10 +190,13 @@ class RepuestoRepository(
                             SaleRecord::class.java,
                             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                         )?.copy(
-                            isPendingShipment = doc.getBoolean("isPendingShipment") ?: false
+                            isPendingShipment = doc.getBoolean("isPendingShipment") ?: false,
+                            wasShipped = doc.getBoolean("wasShipped") ?: false,
+                            isPaid = doc.getBoolean("isPaid") ?: false
                         )
                     }
                 }
+                .flowOn(Dispatchers.Default)
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -151,6 +209,311 @@ class RepuestoRepository(
                     throw error
                 }
         )
+    }
+
+    override fun observeDocuments(workspaceOwnerId: String): Flow<List<BusinessDocumentRecord>> = flow {
+        val uid = requireOwnerUid(workspaceOwnerId)
+        val path = "users/$uid/documents"
+        emitAll(
+            db.collection("users").document(uid).collection("documents")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { doc ->
+                        doc.toObject(
+                            BusinessDocumentRecord::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    }
+                }
+                .flowOn(Dispatchers.Default)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        (firestoreError ?: error as? Exception)?.let {
+                            handleFirestoreError(it, OperationType.LIST, path)
+                        }
+                    }
+                    throw error
+                }
+        )
+    }
+
+    override suspend fun saveDocument(
+        workspaceOwnerId: String,
+        document: BusinessDocumentRecord
+    ): Result<String> {
+        val path = "users/$workspaceOwnerId/documents"
+        return try {
+            val uid = requireOwnerUid(workspaceOwnerId)
+            val col = db.collection("users").document(uid).collection("documents")
+            val isUpdate = document.id.isNotBlank()
+            val ref = if (isUpdate) col.document(document.id) else col.document()
+            val cleanType = if (document.type == BusinessDocumentRecord.TYPE_DELIVERY_NOTE) {
+                BusinessDocumentRecord.TYPE_DELIVERY_NOTE
+            } else {
+                BusinessDocumentRecord.TYPE_QUOTATION
+            }
+            val cleanStatus = if (document.status == BusinessDocumentRecord.STATUS_CONVERTED) {
+                BusinessDocumentRecord.STATUS_CONVERTED
+            } else {
+                BusinessDocumentRecord.STATUS_ACTIVE
+            }
+            val seq = document.sequenceNumber.coerceIn(1L, 10_000_000L)
+            val docNum = document.docNumber.trim()
+                .ifBlank { BusinessDocumentRecord.formatDocNumber(cleanType, seq) }
+                .take(32)
+            val payload = mapOf(
+                "userId" to uid,
+                "type" to cleanType,
+                "sequenceNumber" to seq,
+                "docNumber" to docNum,
+                "dateText" to document.dateText.trim().take(80),
+                "customerName" to document.customerName.trim().take(120),
+                "customerAddress" to document.customerAddress.trim().take(240),
+                "customerPhone" to document.customerPhone.trim().take(40),
+                "customerTaxId" to document.customerTaxId.trim().take(40),
+                "itemsEncoded" to document.itemsEncoded.take(40_000),
+                "discountUsd" to document.discountUsd.coerceIn(0.0, 1_000_000.0),
+                "totalUsd" to document.totalUsd.coerceIn(0.0, 100_000_000.0),
+                "note" to document.note.trim().take(1000),
+                "status" to cleanStatus,
+                "createdAt" to (document.createdAt ?: FieldValue.serverTimestamp())
+            )
+            if (isUpdate) {
+                ref.update(
+                    mapOf(
+                        "status" to cleanStatus,
+                        "dateText" to document.dateText.trim().take(80),
+                        "customerName" to document.customerName.trim().take(120),
+                        "customerAddress" to document.customerAddress.trim().take(240),
+                        "customerPhone" to document.customerPhone.trim().take(40),
+                        "customerTaxId" to document.customerTaxId.trim().take(40),
+                        "itemsEncoded" to document.itemsEncoded.take(40_000),
+                        "discountUsd" to document.discountUsd.coerceIn(0.0, 1_000_000.0),
+                        "totalUsd" to document.totalUsd.coerceIn(0.0, 100_000_000.0),
+                        "note" to document.note.trim().take(1000)
+                    )
+                ).await()
+            } else {
+                ref.set(payload).await()
+            }
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateDocumentStatus(
+        workspaceOwnerId: String,
+        documentId: String,
+        status: String
+    ): Result<Unit> {
+        val path = "users/$workspaceOwnerId/documents/$documentId"
+        return try {
+            val uid = requireOwnerUid(workspaceOwnerId)
+            if (documentId.isNotBlank()) {
+                val cleanStatus = if (status == BusinessDocumentRecord.STATUS_CONVERTED) {
+                    BusinessDocumentRecord.STATUS_CONVERTED
+                } else {
+                    BusinessDocumentRecord.STATUS_ACTIVE
+                }
+                db.collection("users").document(uid).collection("documents")
+                    .document(documentId)
+                    .update("status", cleanStatus)
+                    .await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteDocument(
+        workspaceOwnerId: String,
+        documentId: String
+    ): Result<Unit> {
+        val path = "users/$workspaceOwnerId/documents/$documentId"
+        return try {
+            val uid = requireOwnerUid(workspaceOwnerId)
+            if (documentId.isNotBlank()) {
+                db.collection("users").document(uid).collection("documents")
+                    .document(documentId)
+                    .delete()
+                    .await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    override fun observeExpenses(workspaceOwnerId: String): Flow<List<ExpenseRecord>> = flow {
+        val uid = requireOwnerUid(workspaceOwnerId)
+        val path = "users/$uid/expenses"
+        emitAll(
+            db.collection("users").document(uid).collection("expenses")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { doc ->
+                        doc.toObject(
+                            ExpenseRecord::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    }.sortedByDescending { it.dayKey }
+                }
+                .flowOn(Dispatchers.Default)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        (firestoreError ?: error as? Exception)?.let {
+                            handleFirestoreError(it, OperationType.LIST, path)
+                        }
+                    }
+                    throw error
+                }
+        )
+    }
+
+    override suspend fun saveExpense(
+        workspaceOwnerId: String,
+        expense: ExpenseRecord
+    ): Result<String> {
+        val path = "users/$workspaceOwnerId/expenses"
+        return try {
+            val uid = requireOwnerUid(workspaceOwnerId)
+            val cleanTitle = expense.title.trim().take(120)
+            require(cleanTitle.isNotEmpty()) { "Ingresa una descripción para el gasto." }
+            require(expense.amountUsd in 0.01..1_000_000.0) { "El monto del gasto debe ser mayor a 0." }
+            val cleanDayKey = expense.dayKey
+                .takeIf { it.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) }
+                ?: currentVenezuelaDayKey()
+            val cleanCategory = expense.category.trim().ifBlank { "Otro" }.take(40)
+            val cleanNote = expense.note?.trim()?.takeIf { it.isNotEmpty() }?.take(300)
+            val col = db.collection("users").document(uid).collection("expenses")
+            val ref = if (expense.id.isNotBlank()) col.document(expense.id) else col.document()
+            val payload = mapOf(
+                "userId" to uid,
+                "title" to cleanTitle,
+                "category" to cleanCategory,
+                "amountUsd" to expense.amountUsd,
+                "dayKey" to cleanDayKey,
+                "note" to cleanNote,
+                "createdAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            ref.set(payload).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteExpense(
+        workspaceOwnerId: String,
+        expenseId: String
+    ): Result<Unit> {
+        val path = "users/$workspaceOwnerId/expenses/$expenseId"
+        return try {
+            val uid = requireOwnerUid(workspaceOwnerId)
+            if (expenseId.isNotBlank()) {
+                db.collection("users").document(uid).collection("expenses")
+                    .document(expenseId)
+                    .delete()
+                    .await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    override fun observeBusinessProfile(workspaceOwnerId: String): Flow<BusinessProfile> = flow {
+        val uid = requireOwnerUid(workspaceOwnerId)
+        val path = "users/$uid/settings/${BusinessProfile.DOC_ID}"
+        emitAll(
+            db.collection("users").document(uid)
+                .collection("settings").document(BusinessProfile.DOC_ID)
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) {
+                        BusinessProfile.DEFAULT
+                    } else {
+                        snapshot.toObject(
+                            BusinessProfile::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ) ?: BusinessProfile.DEFAULT
+                    }
+                }
+                .flowOn(Dispatchers.Default)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        (firestoreError ?: error as? Exception)?.let {
+                            handleFirestoreError(it, OperationType.GET, path)
+                        }
+                    }
+                    emit(BusinessProfile.DEFAULT)
+                }
+        )
+    }
+
+    override suspend fun saveBusinessProfile(
+        workspaceOwnerId: String,
+        profile: BusinessProfile
+    ): Result<Unit> {
+        val path = "users/$workspaceOwnerId/settings/${BusinessProfile.DOC_ID}"
+        return try {
+            val uid = requireOwnerUid(workspaceOwnerId)
+            val payload = mapOf(
+                "userId" to uid,
+                "companyName" to profile.displayCompanyName.take(120),
+                "taxId" to profile.taxId.trim().take(40),
+                "phone" to profile.phone.trim().take(40),
+                "email" to profile.email.trim().take(120),
+                "socialHandle" to profile.socialHandle.trim().take(60),
+                "city" to profile.displayCity.take(60),
+                "defaultQuotationNote" to profile.defaultQuotationNote.trim().take(500),
+                "defaultDeliveryNote" to profile.defaultDeliveryNote.trim().take(500),
+                "logoBase64" to profile.logoBase64?.takeIf { it.isNotBlank() && it.length <= 280_000 },
+                "mlCommissionPercent" to profile.mlCommissionPercent.coerceIn(0.0, 100.0),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            db.collection("users").document(uid)
+                .collection("settings").document(BusinessProfile.DOC_ID)
+                .set(payload)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
     }
 
     override suspend fun saveProduct(
@@ -450,7 +813,13 @@ class RepuestoRepository(
         customerName: String?,
         customerPhone: String?,
         isPendingShipment: Boolean,
-        orderGroupId: String?
+        orderGroupId: String?,
+        isPaid: Boolean,
+        shippingCarrier: String?,
+        trackingNumber: String?,
+        paymentMethod: String?,
+        paidAmountUsd: Double?,
+        commissionRate: Double?
     ): Result<Unit> {
         val salePath = "users/$workspaceOwnerId/sales"
         return try {
@@ -462,11 +831,17 @@ class RepuestoRepository(
             val prodRef = db.collection("users").document(uid).collection("products").document(product.id)
             val saleRef = db.collection("users").document(uid).collection("sales").document()
 
+            val effectiveRate = if (channel == SaleChannel.ML) {
+                (commissionRate ?: SaleChannel.ML_COMMISSION_RATE).coerceIn(0.0, 1.0)
+            } else {
+                null
+            }
             val totalRevenue = finalUnitSalePriceUsd * quantity
             val totalProfit = channel.calculateNetProfitUsd(
                 unitCostUsd = product.costUsd,
                 unitSalePriceUsd = finalUnitSalePriceUsd,
-                quantity = quantity
+                quantity = quantity,
+                commissionRateOverride = effectiveRate
             )
             val dayKey = currentVenezuelaDayKey()
             val cleanNote = customerNote?.trim()?.takeIf { it.isNotEmpty() }?.take(300)
@@ -474,6 +849,10 @@ class RepuestoRepository(
             val cleanCustomerPhone = customerPhone?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
             val cleanOrderGroupId = orderGroupId?.trim()?.takeIf { it.isNotEmpty() }?.take(64)
             val thumbUrl = product.photoUrls.firstOrNull()?.takeIf { it.isNotBlank() }?.take(800)
+            val cleanCarrier = shippingCarrier?.trim()?.takeIf { it.isNotEmpty() }?.take(60)
+            val cleanTracking = trackingNumber?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
+            val cleanMethod = paymentMethod?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+            val cleanPaidAmount = if (isPaid) null else paidAmountUsd?.coerceIn(0.0, totalRevenue)
 
             val salePayload = mapOf(
                 "userId" to uid,
@@ -492,6 +871,13 @@ class RepuestoRepository(
                 "customerPhone" to cleanCustomerPhone,
                 "orderGroupId" to cleanOrderGroupId,
                 "isPendingShipment" to isPendingShipment,
+                "wasShipped" to false,
+                "isPaid" to isPaid,
+                "shippingCarrier" to cleanCarrier,
+                "trackingNumber" to cleanTracking,
+                "paymentMethod" to cleanMethod,
+                "paidAmountUsd" to cleanPaidAmount,
+                "commissionRate" to effectiveRate,
                 "soldAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
 
@@ -527,7 +913,51 @@ class RepuestoRepository(
     override suspend fun updateSalesPendingShipment(
         workspaceOwnerId: String,
         saleIds: List<String>,
-        isPendingShipment: Boolean
+        isPendingShipment: Boolean,
+        wasShipped: Boolean,
+        shippingCarrier: String?,
+        trackingNumber: String?,
+        dispatchProofBase64: String?,
+        updateShipmentDetails: Boolean
+    ): Result<Unit> {
+        val cleanIds = saleIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanIds.isEmpty()) return Result.success(Unit)
+        val effectiveWasShipped = if (isPendingShipment) false else wasShipped
+        val path = "users/$workspaceOwnerId/sales"
+        return try {
+            val uid = requireOwnerUid(workspaceOwnerId)
+            val salesCol = db.collection("users").document(uid).collection("sales")
+            val cleanCarrier = shippingCarrier?.trim()?.takeIf { it.isNotEmpty() }?.take(60)
+            val cleanTracking = trackingNumber?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
+            val cleanProof = dispatchProofBase64?.takeIf { it.isNotBlank() && it.length <= 350_000 }
+            val updates = cleanIds.mapIndexed { index, id ->
+                val map = mutableMapOf<String, Any>(
+                    "isPendingShipment" to isPendingShipment,
+                    "wasShipped" to effectiveWasShipped
+                )
+                if (updateShipmentDetails) {
+                    map["shippingCarrier"] = cleanCarrier ?: FieldValue.delete()
+                    map["trackingNumber"] = cleanTracking ?: FieldValue.delete()
+                    if (index == 0 && cleanProof != null) {
+                        map["dispatchProofBase64"] = cleanProof
+                    }
+                }
+                salesCol.document(id) to map.toMap()
+            }
+            commitChunkedUpdates(updates)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateSalesPaidStatus(
+        workspaceOwnerId: String,
+        saleIds: List<String>,
+        isPaid: Boolean
     ): Result<Unit> {
         val cleanIds = saleIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (cleanIds.isEmpty()) return Result.success(Unit)
@@ -536,7 +966,10 @@ class RepuestoRepository(
             val uid = requireOwnerUid(workspaceOwnerId)
             val salesCol = db.collection("users").document(uid).collection("sales")
             val updates = cleanIds.map { id ->
-                salesCol.document(id) to mapOf<String, Any>("isPendingShipment" to isPendingShipment)
+                salesCol.document(id) to mapOf<String, Any>(
+                    "isPaid" to isPaid,
+                    "paidAmountUsd" to FieldValue.delete()
+                )
             }
             commitChunkedUpdates(updates)
             Result.success(Unit)
@@ -544,6 +977,258 @@ class RepuestoRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateSalesPaymentDetails(
+        workspaceOwnerId: String,
+        originalSales: List<SaleRecord>,
+        isPaid: Boolean,
+        totalPaidAmountUsd: Double?,
+        paymentMethod: String?
+    ): Result<Unit> {
+        if (originalSales.isEmpty()) return Result.success(Unit)
+        val path = "users/$workspaceOwnerId/sales"
+        return try {
+            val uid = requireOwnerUid(workspaceOwnerId)
+            val salesCol = db.collection("users").document(uid).collection("sales")
+            val cleanMethod = paymentMethod?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+            val allocations = allocatePaidAmounts(
+                lineRevenues = originalSales.map { it.totalRevenueUsd },
+                isPaid = isPaid,
+                totalPaidAmountUsd = totalPaidAmountUsd
+            )
+            val updates = originalSales.mapIndexedNotNull { index, sale ->
+                if (sale.id.isBlank()) return@mapIndexedNotNull null
+                val map = mutableMapOf<String, Any>(
+                    "isPaid" to isPaid,
+                    "paidAmountUsd" to (allocations[index] ?: FieldValue.delete())
+                )
+                if (cleanMethod != null) {
+                    map["paymentMethod"] = cleanMethod
+                }
+                salesCol.document(sale.id) to map.toMap()
+            }
+            commitChunkedUpdates(updates)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateSaleOrder(
+        workspaceOwnerId: String,
+        originalSales: List<SaleRecord>,
+        updatedItems: List<OrderLineEditInput>,
+        channel: SaleChannel,
+        customerName: String?,
+        customerPhone: String?,
+        extraNote: String?,
+        isPaid: Boolean,
+        isPendingShipment: Boolean,
+        wasShipped: Boolean,
+        shippingCarrier: String?,
+        trackingNumber: String?,
+        paymentMethod: String?,
+        totalPaidAmountUsd: Double?,
+        commissionRate: Double?
+    ): Result<Unit> {
+        val effectiveWasShipped = if (isPendingShipment) false else wasShipped
+        val path = "users/$workspaceOwnerId/sales"
+        return try {
+            val uid = requireOwnerUid(workspaceOwnerId)
+            require(originalSales.isNotEmpty()) { "No se encontró el pedido a modificar." }
+            require(updatedItems.isNotEmpty()) { "El pedido debe tener al menos un artículo." }
+
+            val cleanName = customerName?.trim()?.takeIf { it.isNotEmpty() }?.take(120)
+            val cleanPhone = customerPhone?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+            val cleanExtra = extraNote?.trim()?.takeIf { it.isNotEmpty() }
+            val combinedNote = listOfNotNull(cleanName, cleanPhone, cleanExtra)
+                .joinToString(" · ")
+                .take(300)
+                .takeIf { it.isNotEmpty() }
+            val cleanCarrier = shippingCarrier?.trim()?.takeIf { it.isNotEmpty() }?.take(60)
+            val cleanTracking = trackingNumber?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
+            val cleanMethod = paymentMethod?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+            val existingProof = originalSales.firstNotNullOfOrNull { it.dispatchProofBase64?.takeIf(String::isNotBlank) }
+            val effectiveRate = if (channel == SaleChannel.ML) {
+                (commissionRate ?: SaleChannel.ML_COMMISSION_RATE).coerceIn(0.0, 1.0)
+            } else {
+                null
+            }
+
+            val groupId = (originalSales.firstNotNullOfOrNull {
+                it.orderGroupId?.trim()?.takeIf { s -> s.isNotEmpty() }
+            } ?: originalSales.first().id).take(64)
+            require(groupId.isNotBlank()) { "Identificador de pedido inválido." }
+
+            val orderDayKey = originalSales.firstNotNullOfOrNull {
+                it.dayKey.takeIf { k -> k.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) }
+            } ?: currentVenezuelaDayKey()
+
+            val oldQtyByProduct = mutableMapOf<String, Long>()
+            val titlesByProduct = mutableMapOf<String, String>()
+            for (sale in originalSales) {
+                if (sale.productId.isNotBlank()) {
+                    oldQtyByProduct[sale.productId] = (oldQtyByProduct[sale.productId] ?: 0L) + sale.quantity
+                    titlesByProduct.putIfAbsent(sale.productId, sale.productTitle)
+                }
+            }
+
+            val newQtyByProduct = mutableMapOf<String, Long>()
+            for (item in updatedItems) {
+                require(item.quantity in 1..100_000) { "La cantidad debe ser al menos 1." }
+                require(item.unitSalePriceUsd in 0.0..1_000_000.0) { "El precio de venta USD es inválido." }
+                val existing = item.existingSale
+                val prod = item.product
+                val productId = existing?.productId ?: prod?.id.orEmpty()
+                require(productId.isNotBlank()) { "Producto inválido en el pedido." }
+                if (existing == null) {
+                    require(prod != null && prod.title.trim().isNotEmpty()) { "Cada artículo nuevo debe tener un producto válido." }
+                    titlesByProduct.putIfAbsent(productId, prod.title)
+                }
+                newQtyByProduct[productId] = (newQtyByProduct[productId] ?: 0L) + item.quantity.toLong()
+            }
+
+            val newRevenues = updatedItems.map { (it.unitSalePriceUsd * it.quantity).coerceIn(0.0, 100_000_000.0) }
+            val allocations = allocatePaidAmounts(
+                lineRevenues = newRevenues,
+                isPaid = isPaid,
+                totalPaidAmountUsd = totalPaidAmountUsd
+            )
+
+            val affectedProductIds = (oldQtyByProduct.keys + newQtyByProduct.keys)
+                .filter { pid -> (newQtyByProduct[pid] ?: 0L) != (oldQtyByProduct[pid] ?: 0L) }
+                .sorted()
+
+            val keptExistingIds = updatedItems.mapNotNull { it.existingSale?.id?.takeIf(String::isNotBlank) }.toSet()
+            val removedSales = originalSales.filter { it.id.isNotBlank() && it.id !in keptExistingIds }
+
+            val userDoc = db.collection("users").document(uid)
+            val productsCol = userDoc.collection("products")
+            val salesCol = userDoc.collection("sales")
+
+            db.runTransaction { transaction ->
+                val resolvedStocks = mutableMapOf<DocumentReference, Long>()
+                for (productId in affectedProductIds) {
+                    val delta = (newQtyByProduct[productId] ?: 0L) - (oldQtyByProduct[productId] ?: 0L)
+                    val prodRef = productsCol.document(productId)
+                    val snap = transaction.get(prodRef)
+                    if (!snap.exists()) {
+                        if (delta > 0L) {
+                            val label = titlesByProduct[productId] ?: "repuesto"
+                            throw IllegalStateException("El repuesto \"$label\" ya no existe en el inventario.")
+                        }
+                        continue
+                    }
+                    val currentStock = snap.getLong("stock") ?: 0L
+                    val nextStock = currentStock - delta
+                    if (nextStock < 0L) {
+                        val title = snap.getString("title") ?: titlesByProduct[productId] ?: "repuesto"
+                        throw IllegalStateException("Stock insuficiente para \"$title\" (disponible: $currentStock).")
+                    }
+                    resolvedStocks[prodRef] = nextStock
+                }
+
+                for ((prodRef, nextStock) in resolvedStocks) {
+                    transaction.update(
+                        prodRef,
+                        mapOf(
+                            "stock" to nextStock,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+
+                for (removed in removedSales) {
+                    transaction.delete(salesCol.document(removed.id))
+                }
+
+                updatedItems.forEachIndexed { index, item ->
+                    val existing = item.existingSale
+                    val totalRevenue = newRevenues[index]
+                    val proofForLine = if (index == 0) existingProof else null
+                    val paidForLine = allocations[index]
+                    if (existing != null && existing.id.isNotBlank()) {
+                        val totalProfit = channel.calculateNetProfitUsd(
+                            unitCostUsd = existing.unitCostUsd,
+                            unitSalePriceUsd = item.unitSalePriceUsd,
+                            quantity = item.quantity,
+                            commissionRateOverride = effectiveRate
+                        ).coerceIn(-100_000_000.0, 100_000_000.0)
+
+                        val updateMap = mutableMapOf<String, Any>(
+                            "quantity" to item.quantity,
+                            "unitSalePriceUsd" to item.unitSalePriceUsd,
+                            "totalRevenueUsd" to totalRevenue,
+                            "totalProfitUsd" to totalProfit,
+                            "channel" to channel.code,
+                            "orderGroupId" to groupId,
+                            "isPendingShipment" to isPendingShipment,
+                            "wasShipped" to effectiveWasShipped,
+                            "isPaid" to isPaid,
+                            "customerName" to (cleanName ?: FieldValue.delete()),
+                            "customerPhone" to (cleanPhone ?: FieldValue.delete()),
+                            "customerNote" to (combinedNote ?: FieldValue.delete()),
+                            "shippingCarrier" to (cleanCarrier ?: FieldValue.delete()),
+                            "trackingNumber" to (cleanTracking ?: FieldValue.delete()),
+                            "paymentMethod" to (cleanMethod ?: FieldValue.delete()),
+                            "paidAmountUsd" to (paidForLine ?: FieldValue.delete()),
+                            "commissionRate" to (effectiveRate ?: FieldValue.delete()),
+                            "dispatchProofBase64" to (proofForLine ?: FieldValue.delete())
+                        )
+                        transaction.update(salesCol.document(existing.id), updateMap)
+                    } else {
+                        val prod = requireNotNull(item.product)
+                        val totalProfit = channel.calculateNetProfitUsd(
+                            unitCostUsd = prod.costUsd,
+                            unitSalePriceUsd = item.unitSalePriceUsd,
+                            quantity = item.quantity,
+                            commissionRateOverride = effectiveRate
+                        ).coerceIn(-100_000_000.0, 100_000_000.0)
+                        val thumbUrl = prod.photoUrls.firstOrNull()?.takeIf { it.isNotBlank() }?.take(800)
+                        val newSaleRef = salesCol.document()
+                        val createMap = mapOf(
+                            "userId" to uid,
+                            "productId" to prod.id,
+                            "productTitle" to prod.title.trim().take(160),
+                            "productThumbUrl" to thumbUrl,
+                            "quantity" to item.quantity,
+                            "unitCostUsd" to prod.costUsd.coerceIn(0.0, 1_000_000.0),
+                            "unitSalePriceUsd" to item.unitSalePriceUsd,
+                            "totalRevenueUsd" to totalRevenue,
+                            "totalProfitUsd" to totalProfit,
+                            "channel" to channel.code,
+                            "dayKey" to orderDayKey,
+                            "customerNote" to combinedNote,
+                            "customerName" to cleanName,
+                            "customerPhone" to cleanPhone,
+                            "orderGroupId" to groupId,
+                            "isPendingShipment" to isPendingShipment,
+                            "wasShipped" to effectiveWasShipped,
+                            "isPaid" to isPaid,
+                            "shippingCarrier" to cleanCarrier,
+                            "trackingNumber" to cleanTracking,
+                            "dispatchProofBase64" to proofForLine,
+                            "paymentMethod" to cleanMethod,
+                            "paidAmountUsd" to paidForLine,
+                            "commissionRate" to effectiveRate,
+                            "soldAt" to FieldValue.serverTimestamp()
+                        ).filterValues { it != null }
+                        transaction.set(newSaleRef, createMap)
+                    }
+                }
+            }.await()
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -966,6 +1651,30 @@ class RepuestoRepository(
             val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
             formatter.timeZone = TimeZone.getTimeZone("America/Caracas")
             return formatter.format(date)
+        }
+
+        fun allocatePaidAmounts(
+            lineRevenues: List<Double>,
+            isPaid: Boolean,
+            totalPaidAmountUsd: Double?
+        ): List<Double?> {
+            if (lineRevenues.isEmpty()) return emptyList()
+            if (isPaid || totalPaidAmountUsd == null) return List(lineRevenues.size) { null }
+            val totalRevenue = lineRevenues.sumOf { it.coerceAtLeast(0.0) }
+            val targetPaid = totalPaidAmountUsd.coerceIn(0.0, totalRevenue)
+            if (targetPaid <= 0.0001 || totalRevenue <= 0.0001) return List(lineRevenues.size) { null }
+            var remaining = targetPaid
+            return lineRevenues.mapIndexed { idx, rev ->
+                val safeRev = rev.coerceAtLeast(0.0)
+                val share = if (idx == lineRevenues.lastIndex) {
+                    remaining.coerceIn(0.0, safeRev)
+                } else {
+                    val raw = kotlin.math.round((targetPaid * (safeRev / totalRevenue)) * 100.0) / 100.0
+                    raw.coerceIn(0.0, minOf(safeRev, remaining))
+                }
+                remaining = (remaining - share).coerceAtLeast(0.0)
+                share
+            }
         }
     }
 }

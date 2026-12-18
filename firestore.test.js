@@ -363,7 +363,7 @@ test("SaleRecord: owner create, query, delete, and invalid bounds check", async 
     aliceDb.collection(`users/${ALICE_UID}/sales`).doc("sale_1").delete()
   );
 
-  // Pending shipment sale create + owner-only status toggle
+  // Pending shipment sale create + owner-only status toggles & order edit
   await assertSucceeds(
     aliceDb
       .collection(`users/${ALICE_UID}/sales`)
@@ -374,6 +374,8 @@ test("SaleRecord: owner create, query, delete, and invalid bounds check", async 
           customerPhone: "04141234567",
           orderGroupId: "grp_abc_123",
           isPendingShipment: true,
+          wasShipped: false,
+          isPaid: false,
         })
       )
   );
@@ -381,15 +383,70 @@ test("SaleRecord: owner create, query, delete, and invalid bounds check", async 
     aliceDb
       .collection(`users/${ALICE_UID}/sales`)
       .doc("sale_ship_1")
-      .update({ isPendingShipment: false })
+      .update({ isPaid: true })
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({
+        quantity: 3,
+        unitSalePriceUsd: 30.0,
+        totalRevenueUsd: 90.0,
+        totalProfitUsd: 34.5,
+        channel: "DIRECT",
+        customerName: "Carlos A. Pérez",
+        customerPhone: "04129876543",
+        customerNote: "Carlos A. Pérez · 04129876543 · MRW",
+        isPaid: false,
+      })
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ isPendingShipment: false, wasShipped: true })
+  );
+  // Owner can return a shipped order back to pending shipments
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ isPendingShipment: true, wasShipped: false })
+  );
+  // Owner can edit order fields alongside shipment flags
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({
+        quantity: 2,
+        unitSalePriceUsd: 30.0,
+        totalRevenueUsd: 60.0,
+        totalProfitUsd: 23.0,
+        isPendingShipment: false,
+        wasShipped: true,
+      })
   );
 
-  // Reject mutating any immutable field alongside or instead of isPendingShipment
+  // Reject mutating immutable fields (unitCostUsd, productId, soldAt, userId, dayKey, productThumbUrl)
   await assertFails(
     aliceDb
       .collection(`users/${ALICE_UID}/sales`)
       .doc("sale_ship_1")
-      .update({ isPendingShipment: true, totalRevenueUsd: 999.0 })
+      .update({ unitCostUsd: 1.0 })
+  );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ productId: "other_prod" })
+  );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ dayKey: "2026-12-18" })
   );
   await assertFails(
     aliceDb
@@ -397,8 +454,32 @@ test("SaleRecord: owner create, query, delete, and invalid bounds check", async 
       .doc("sale_ship_1")
       .update({ isPendingShipment: "no" })
   );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ isPaid: "yes" })
+  );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ wasShipped: "yes" })
+  );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ quantity: 0 })
+  );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ customerPhone: null })
+  );
 
-  // Reject oversized customer fields or wrong type on create
+  // Reject oversized customer fields or wrong isPaid type on create
   await assertFails(
     aliceDb
       .collection(`users/${ALICE_UID}/sales`)
@@ -410,14 +491,46 @@ test("SaleRecord: owner create, query, delete, and invalid bounds check", async 
         })
       )
   );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_bad_paid")
+      .set(
+        validSalePayload(ALICE_UID, "prod_1", now, {
+          isPaid: 1,
+        })
+      )
+  );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_bad_shipped")
+      .set(
+        validSalePayload(ALICE_UID, "prod_1", now, {
+          wasShipped: 1,
+        })
+      )
+  );
 
-  // Other user cannot update Alice's shipment flag
+  // Other user cannot update Alice's shipment/paid flags or order details
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   await assertFails(
     bobDb
       .collection(`users/${ALICE_UID}/sales`)
       .doc("sale_ship_1")
       .update({ isPendingShipment: false })
+  );
+  await assertFails(
+    bobDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ isPaid: true })
+  );
+  await assertFails(
+    bobDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ship_1")
+      .update({ wasShipped: true })
   );
 });
 
@@ -619,5 +732,146 @@ test("Collaborator workflow: email-verified invite acceptance, product/photo edi
       stock: 99,
       updatedAt: new Date(Date.now() - 100),
     })
+  );
+});
+
+test("SaleRecord extended fields + documents, expenses, and business_profile rules", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Extended SaleRecord create + dispatch & partial payment updates
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ext_1")
+      .set(
+        validSalePayload(ALICE_UID, "prod_1", now, {
+          isPendingShipment: true,
+          wasShipped: false,
+          isPaid: false,
+          paymentMethod: "Zelle",
+          paidAmountUsd: 10.0,
+          commissionRate: 0.13,
+        })
+      )
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ext_1")
+      .update({
+        isPendingShipment: false,
+        wasShipped: true,
+        shippingCarrier: "MRW",
+        trackingNumber: "MRW-998877",
+        dispatchProofBase64: "/9j/4AAQSkZJRgABAQAAAQ==",
+      })
+  );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ext_bad_rate")
+      .set(validSalePayload(ALICE_UID, "prod_1", now, { commissionRate: 1.5 }))
+  );
+  await assertFails(
+    aliceDb
+      .collection(`users/${ALICE_UID}/sales`)
+      .doc("sale_ext_1")
+      .update({ paidAmountUsd: -5.0 })
+  );
+
+  // Business documents
+  const validDoc = {
+    userId: ALICE_UID,
+    type: "QUOTATION",
+    sequenceNumber: 1,
+    docNumber: "COT-0001",
+    dateText: "San Diego, 18 de Diciembre 2026",
+    customerName: "Carlos Pérez",
+    customerAddress: "Valencia",
+    customerPhone: "0414-1234567",
+    customerTaxId: "V-12345678",
+    itemsEncoded: "Mica Stop\\t2\\t35.0000",
+    discountUsd: 5.0,
+    totalUsd: 65.0,
+    note: "Válida por 7 días",
+    status: "ACTIVE",
+    createdAt: now,
+  };
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/documents`).doc("doc_1").set(validDoc)
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/documents`).get()
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/documents`).doc("doc_1").update({ status: "CONVERTED" })
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/documents`).doc("doc_1").update({ docNumber: "COT-9999" })
+  );
+  await assertFails(
+    bobDb.collection(`users/${ALICE_UID}/documents`).get()
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/documents`).doc("doc_1").delete()
+  );
+
+  // Expenses
+  const validExpense = {
+    userId: ALICE_UID,
+    title: "Bolsas de embalaje",
+    category: "Embalaje",
+    amountUsd: 12.5,
+    dayKey: "2026-12-18",
+    note: "Pack de 100",
+    createdAt: now,
+  };
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/expenses`).doc("exp_1").set(validExpense)
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/expenses`).doc("exp_zero").set({
+      ...validExpense,
+      amountUsd: 0,
+    })
+  );
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/expenses`).get());
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/expenses`).doc("exp_1").delete()
+  );
+
+  // Business profile
+  const validProfile = {
+    userId: ALICE_UID,
+    companyName: "Marauno Parts C.A",
+    taxId: "J-29766904-3",
+    phone: "0412-4431998",
+    email: "Maraunopartsca@gmail.com",
+    socialHandle: "@maraunopartsca",
+    city: "San Diego",
+    defaultQuotationNote: "Válida por 7 días.",
+    defaultDeliveryNote: "",
+    mlCommissionPercent: 14.5,
+    updatedAt: now,
+  };
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/settings`).doc("business_profile").set(validProfile)
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/settings`).doc("business_profile").get()
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/settings`).doc("other_doc").set(validProfile)
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/settings`).doc("business_profile").set({
+      ...validProfile,
+      mlCommissionPercent: 150,
+    })
+  );
+  await assertFails(
+    bobDb.collection(`users/${ALICE_UID}/settings`).doc("business_profile").get()
   );
 });

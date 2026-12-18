@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.Inventory2
@@ -54,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.credentials.CredentialManager
@@ -78,10 +82,15 @@ import com.example.data.importer.MercadoLibreImporter
 import com.example.data.local.LocalProductEntity
 import com.example.data.local.LocalRoomRepuestoRepository
 import com.example.data.local.RepuestoDatabase
+import com.example.data.model.BusinessDocumentRecord
 import com.example.data.model.ImportedMlProduct
+import com.example.data.model.OrderLineEditInput
 import com.example.data.model.Product
+import com.example.data.model.SaleChannel
 import com.example.data.model.UiState
+import com.example.data.share.BusinessDocumentDraft
 import com.example.data.share.BusinessDocumentType
+import com.example.data.share.CsvExportHelper
 import com.example.ui.components.OneStockBottomBar
 import com.example.ui.components.OneStockMenuDrawerOverlay
 import com.example.ui.components.OneStockSettingsSheet
@@ -90,34 +99,46 @@ import com.example.ui.components.QuickSalePickerSheet
 import com.example.ui.screens.AddMethodBottomSheet
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BatchPublicationsDialog
+import com.example.ui.screens.BusinessProfileDialog
 import com.example.ui.screens.CatalogScreen
 import com.example.ui.screens.CollaboratorsDialog
+import com.example.ui.screens.CustomersDialog
 import com.example.ui.screens.DocumentCreatorDialog
+import com.example.ui.screens.DocumentsHistoryDialog
 import com.example.ui.screens.GeminiAccountKeyDialog
 import com.example.ui.screens.ImportMlSheet
 import com.example.ui.screens.PendingShipmentsDialog
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProductFormSheet
 import com.example.ui.screens.RegisterSaleSheet
+import com.example.ui.screens.SaleOrderExtras
 import com.example.ui.screens.SalesHistoryScreen
 import com.example.ui.screens.SalesProfitScreen
 import com.example.ui.screens.SharePortableCatalogDialog
+import com.example.ui.screens.toDraft
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.theme.OneStockThemeMode
 import com.example.ui.theme.RepuestoTrackTheme
+import com.example.ui.viewmodel.CatalogFilterState
+import com.example.ui.viewmodel.CatalogSortOrder
 import com.example.ui.viewmodel.CollaboratorsViewModel
 import com.example.ui.viewmodel.InventoryViewModel
+import com.example.ui.viewmodel.PendingShipmentOrder
 import com.example.ui.viewmodel.SalesViewModel
 import com.example.ui.viewmodel.WorkspaceSelection
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
 private enum class MainTab(val label: String) {
     CATALOG("Inventario"),
     SALES("Estadísticas"),
-    SALES_HISTORY("Ventas")
+    SALES_HISTORY("Ventas concretadas")
 }
 
 private const val PREFS_NAME = "repuestotrack_prefs"
@@ -125,26 +146,41 @@ private const val KEY_LOCAL_MODE = "local_mode_enabled"
 private const val KEY_THEME_MODE = "onestock_theme_mode"
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        @Volatile
+        private var isCoilInitialized = false
+        private val coilInitLock = Any()
+
+        private fun ensureCoilInitialized(appCtx: Context) {
+            if (isCoilInitialized) return
+            synchronized(coilInitLock) {
+                if (isCoilInitialized) return
+                Coil.setImageLoader(
+                    ImageLoader.Builder(appCtx)
+                        .memoryCache {
+                            MemoryCache.Builder(appCtx)
+                                .maxSizePercent(0.25)
+                                .build()
+                        }
+                        .diskCache {
+                            DiskCache.Builder()
+                                .directory(appCtx.cacheDir.resolve("coil_image_cache"))
+                                .maxSizeBytes(50L * 1024L * 1024L)
+                                .build()
+                        }
+                        .allowRgb565(true)
+                        .respectCacheHeaders(false)
+                        .build()
+                )
+                isCoilInitialized = true
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val appCtx = applicationContext
-        Coil.setImageLoader(
-            ImageLoader.Builder(appCtx)
-                .memoryCache {
-                    MemoryCache.Builder(appCtx)
-                        .maxSizePercent(0.25)
-                        .build()
-                }
-                .diskCache {
-                    DiskCache.Builder()
-                        .directory(appCtx.cacheDir.resolve("coil_image_cache"))
-                        .maxSizeBytes(50L * 1024L * 1024L)
-                        .build()
-                }
-                .allowRgb565(true)
-                .respectCacheHeaders(false)
-                .build()
-        )
+        ensureCoilInitialized(appCtx)
         configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
@@ -373,22 +409,12 @@ private fun AuthenticatedRepuestoApp(
     val searchQuery by inventoryViewModel.searchQuery.collectAsStateWithLifecycle()
     val filterState by inventoryViewModel.filterState.collectAsStateWithLifecycle()
     val catalogSummary by inventoryViewModel.catalogSummary.collectAsStateWithLifecycle()
-    val localPhotosByProduct by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
-    val importState by inventoryViewModel.importState.collectAsStateWithLifecycle()
-    val photoStudioState by inventoryViewModel.photoStudioState.collectAsStateWithLifecycle()
-    val maskedUserGeminiKey by inventoryViewModel.maskedUserGeminiKey.collectAsStateWithLifecycle()
-    val geminiKeyUiState by inventoryViewModel.geminiKeyUiState.collectAsStateWithLifecycle()
     val isSaving by inventoryViewModel.isSaving.collectAsStateWithLifecycle()
-    val isSharing by inventoryViewModel.isSharing.collectAsStateWithLifecycle()
-    val batchState by inventoryViewModel.batchState.collectAsStateWithLifecycle()
 
-    val salesState by salesViewModel.salesState.collectAsStateWithLifecycle()
-    val selectedPeriod by salesViewModel.selectedPeriod.collectAsStateWithLifecycle()
-    val selectedChannel by salesViewModel.selectedChannel.collectAsStateWithLifecycle()
-    val profitSummary by salesViewModel.profitSummary.collectAsStateWithLifecycle()
     val todaySummary by salesViewModel.todaySummary.collectAsStateWithLifecycle()
-    val filteredSales by salesViewModel.filteredSales.collectAsStateWithLifecycle()
-    val pendingShipmentOrders by salesViewModel.pendingShipmentOrders.collectAsStateWithLifecycle()
+    val pendingShipmentsCount by salesViewModel.pendingShipmentsCount.collectAsStateWithLifecycle()
+    val businessProfile by salesViewModel.businessProfile.collectAsStateWithLifecycle()
+    val customers by salesViewModel.customers.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -407,6 +433,15 @@ private fun AuthenticatedRepuestoApp(
             snackbarHostState.showSnackbar(msg)
         }
     }
+    val needsSoldUnitsSort = !isCollaboratorMode && (
+        filterState.sortOrder == CatalogSortOrder.SOLD_DESC ||
+            filterState.sortOrder == CatalogSortOrder.SOLD_ASC
+        )
+    LaunchedEffect(needsSoldUnitsSort, salesViewModel, inventoryViewModel) {
+        if (needsSoldUnitsSort) {
+            salesViewModel.soldUnitsByProduct.collect(inventoryViewModel::updateSoldUnitsByProduct)
+        }
+    }
 
     var currentTab by remember { mutableStateOf(MainTab.CATALOG) }
     var selectedProductId by remember { mutableStateOf<String?>(null) }
@@ -423,6 +458,11 @@ private fun AuthenticatedRepuestoApp(
     var showPortableCatalogDialog by remember { mutableStateOf(false) }
     var showBatchDialog by rememberSaveable { mutableStateOf(false) }
     var activeDocumentType by remember { mutableStateOf<BusinessDocumentType?>(null) }
+    var editingDocumentRecord by remember { mutableStateOf<BusinessDocumentRecord?>(null) }
+    var prefilledDocumentDraft by remember { mutableStateOf<BusinessDocumentDraft?>(null) }
+    var showDocumentsHistoryDialog by remember { mutableStateOf(false) }
+    var showBusinessProfileDialog by remember { mutableStateOf(false) }
+    var showCustomersDialog by remember { mutableStateOf(false) }
     var showPendingShipmentsDialog by remember { mutableStateOf(false) }
 
     var editingProduct by remember { mutableStateOf<Product?>(null) }
@@ -431,26 +471,75 @@ private fun AuthenticatedRepuestoApp(
     var prefilledManualUrl by remember { mutableStateOf<String?>(null) }
     var prefilledWarehouseLocation by remember { mutableStateOf("") }
     var sellingItems by remember { mutableStateOf<List<Pair<Product, Int>>>(emptyList()) }
+    var sellingInitialCustomerName by remember { mutableStateOf("") }
+    var sellingInitialCustomerPhone by remember { mutableStateOf("") }
+    var sellingInitialNote by remember { mutableStateOf("") }
+    var convertingQuoteId by remember { mutableStateOf<String?>(null) }
 
-    val openImportMlAction = {
-        inventoryViewModel.resetImportState()
-        showImportMlSheet = true
+    val catalogGridState = rememberLazyGridState()
+    val openImportMlAction = remember(inventoryViewModel) {
+        {
+            inventoryViewModel.resetImportState()
+            showImportMlSheet = true
+        }
     }
-    val openManualAction = {
-        editingProduct = null
-        prefilledFromMl = null
-        prefilledCroppedPhotoUri = null
-        prefilledManualUrl = null
-        prefilledWarehouseLocation = ""
-        showProductFormSheet = true
+    val openManualAction = remember {
+        {
+            editingProduct = null
+            prefilledFromMl = null
+            prefilledCroppedPhotoUri = null
+            prefilledManualUrl = null
+            prefilledWarehouseLocation = ""
+            showProductFormSheet = true
+        }
+    }
+    val saveEditedOrderAction: (
+        PendingShipmentOrder,
+        List<OrderLineEditInput>,
+        SaleChannel,
+        String?,
+        String?,
+        String?,
+        Boolean,
+        Boolean,
+        SaleOrderExtras,
+        () -> Unit
+    ) -> Unit = remember(salesViewModel) {
+        { order, items, channel, name, phone, note, isPaid, isPending, extras, onDone ->
+            salesViewModel.updateOrder(
+                order = order,
+                updatedItems = items,
+                channel = channel,
+                customerName = name,
+                customerPhone = phone,
+                extraNote = note,
+                isPaid = isPaid,
+                isPendingShipment = isPending,
+                shippingCarrier = extras.shippingCarrier,
+                trackingNumber = extras.trackingNumber,
+                paymentMethod = extras.paymentMethod,
+                totalPaidAmountUsd = extras.paidAmountUsd,
+                commissionRate = extras.commissionRate,
+                onSuccess = onDone
+            )
+        }
     }
 
     LaunchedEffect(workspaceOwnerId) {
         selectedProductId = null
         currentTab = MainTab.CATALOG
         sellingItems = emptyList()
+        convertingQuoteId = null
+        sellingInitialCustomerName = ""
+        sellingInitialCustomerPhone = ""
+        sellingInitialNote = ""
         showQuickSalePicker = false
         activeDocumentType = null
+        editingDocumentRecord = null
+        prefilledDocumentDraft = null
+        showDocumentsHistoryDialog = false
+        showBusinessProfileDialog = false
+        showCustomersDialog = false
         showPendingShipmentsDialog = false
     }
 
@@ -473,6 +562,8 @@ private fun AuthenticatedRepuestoApp(
     }
 
     if (selectedProduct != null) {
+        val localPhotosByProduct by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
+        val isSharing by inventoryViewModel.isSharing.collectAsStateWithLifecycle()
         ProductDetailScreen(
             product = selectedProduct,
             localPhotos = localPhotosByProduct[selectedProduct.id] ?: emptyList(),
@@ -536,7 +627,9 @@ private fun AuthenticatedRepuestoApp(
                         isCollaboratorMode = isCollaboratorMode,
                         activeWorkspaceLabel = activeWorkspace.ownerLabel,
                         pendingInvitesCount = pendingInvitesForMe.size,
-                        onOpenMenu = { showMenuDrawer = true }
+                        pendingShipmentsCount = if (isCollaboratorMode) 0 else pendingShipmentsCount,
+                        onOpenPendingShipments = remember { { showPendingShipmentsDialog = true } },
+                        onOpenMenu = remember { { showMenuDrawer = true } }
                     )
                 },
                 bottomBar = {
@@ -545,15 +638,19 @@ private fun AuthenticatedRepuestoApp(
                             isCatalogSelected = currentTab == MainTab.CATALOG,
                             isSalesSelected = currentTab == MainTab.SALES,
                             showSalesAction = !isCollaboratorMode,
-                            onSelectCatalog = { currentTab = MainTab.CATALOG },
-                            onAddClick = { showAddMenuSheet = true },
-                            onCreateSaleClick = {
-                                quickSaleStartMulti = false
-                                showQuickSalePicker = true
+                            onSelectCatalog = remember { { currentTab = MainTab.CATALOG } },
+                            onAddClick = remember { { showAddMenuSheet = true } },
+                            onCreateSaleClick = remember {
+                                {
+                                    quickSaleStartMulti = false
+                                    showQuickSalePicker = true
+                                }
                             },
-                            onCreateSaleLongPress = {
-                                quickSaleStartMulti = true
-                                showQuickSalePicker = true
+                            onCreateSaleLongPress = remember {
+                                {
+                                    quickSaleStartMulti = true
+                                    showQuickSalePicker = true
+                                }
                             }
                         )
                     }
@@ -595,7 +692,14 @@ private fun AuthenticatedRepuestoApp(
                                             contentDescription = tab.label
                                         )
                                     },
-                                    label = { Text(tab.label) },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     colors = NavigationRailItemDefaults.colors(
                                         selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -642,7 +746,8 @@ private fun AuthenticatedRepuestoApp(
                             MainTab.CATALOG -> CatalogScreen(
                                 productsState = productsState,
                                 filteredProducts = filteredProducts,
-                                localPhotosByProduct = localPhotosByProduct,
+                                localThumbnails = inventoryViewModel.localThumbnails,
+                                localPhotosByProductFlow = inventoryViewModel.localPhotosByProduct,
                                 searchQuery = searchQuery,
                                 filterState = filterState,
                                 catalogSummary = catalogSummary,
@@ -650,11 +755,15 @@ private fun AuthenticatedRepuestoApp(
                                 isCollaboratorMode = isCollaboratorMode,
                                 activeWorkspaceLabel = activeWorkspace.ownerLabel,
                                 isSavingSale = isSaving,
+                                customers = if (isCollaboratorMode) emptyList() else customers,
+                                defaultMlCommissionPercent = businessProfile.mlCommissionPercent,
+                                gridState = catalogGridState,
                                 onSearchChange = inventoryViewModel::setSearchQuery,
                                 onFilterChange = inventoryViewModel::setFilter,
                                 onFilterStateChange = inventoryViewModel::updateFilterState,
                                 onResetFilters = inventoryViewModel::resetFilters,
                                 onEnsurePhotosLoaded = inventoryViewModel::ensureLocalPhotosLoaded,
+                                onEnsureThumbnailLoaded = inventoryViewModel::ensureLocalThumbnailLoaded,
                                 onProductClick = remember(inventoryViewModel) {
                                     { product -> selectedProductId = product.id }
                                 },
@@ -664,41 +773,99 @@ private fun AuthenticatedRepuestoApp(
                                 onSellClick = remember(inventoryViewModel) {
                                     { product -> sellingItems = listOf(product to 1) }
                                 },
-                                onMultiSellConfirm = { items, channel, note, customerName, customerPhone, isPendingShipment, onDone ->
-                                    inventoryViewModel.recordMultiSale(
-                                        items = items,
-                                        channel = channel,
-                                        customerNote = note,
-                                        customerName = customerName,
-                                        customerPhone = customerPhone,
-                                        isPendingShipment = isPendingShipment,
-                                        onSold = onDone
-                                    )
+                                onMultiSellConfirm = remember(inventoryViewModel) {
+                                    { items, channel, note, customerName, customerPhone, isPendingShipment, isPaid, extras, onDone ->
+                                        inventoryViewModel.recordMultiSale(
+                                            items = items,
+                                            channel = channel,
+                                            customerNote = note,
+                                            customerName = customerName,
+                                            customerPhone = customerPhone,
+                                            isPendingShipment = isPendingShipment,
+                                            isPaid = isPaid,
+                                            paymentMethod = extras.paymentMethod,
+                                            totalPaidAmountUsd = extras.paidAmountUsd,
+                                            commissionRate = extras.commissionRate,
+                                            onSold = onDone
+                                        )
+                                    }
                                 },
                                 onOpenImportMl = openImportMlAction,
                                 onOpenAddManual = openManualAction,
-                                onOpenSalesTab = { currentTab = MainTab.SALES },
-                                onSwitchToOwnCatalog = {
-                                    collaboratorsViewModel?.switchToOwnWorkspace()
+                                onOpenSalesTab = remember { { currentTab = MainTab.SALES } },
+                                onSwitchToOwnCatalog = remember(collaboratorsViewModel) {
+                                    { collaboratorsViewModel?.switchToOwnWorkspace() ?: Unit }
                                 }
                             )
-                            MainTab.SALES -> SalesProfitScreen(
-                                salesState = salesState,
-                                selectedPeriod = selectedPeriod,
-                                selectedChannel = selectedChannel,
-                                summary = profitSummary,
-                                filteredSales = filteredSales,
-                                onPeriodChange = salesViewModel::setPeriod,
-                                onChannelChange = salesViewModel::setChannelFilter
-                            )
-                            MainTab.SALES_HISTORY -> SalesHistoryScreen(
-                                salesState = salesState,
-                                onVoidSale = salesViewModel::voidSale,
-                                onCreateSaleClick = {
-                                    quickSaleStartMulti = false
-                                    showQuickSalePicker = true
+                            MainTab.SALES -> {
+                                val salesState by salesViewModel.salesState.collectAsStateWithLifecycle()
+                                val selectedPeriod by salesViewModel.selectedPeriod.collectAsStateWithLifecycle()
+                                val customDateRange by salesViewModel.customDateRange.collectAsStateWithLifecycle()
+                                val selectedChannel by salesViewModel.selectedChannel.collectAsStateWithLifecycle()
+                                val profitSummary by salesViewModel.profitSummary.collectAsStateWithLifecycle()
+                                val filteredSales by salesViewModel.filteredSales.collectAsStateWithLifecycle()
+                                val filteredExpenses by salesViewModel.filteredExpenses.collectAsStateWithLifecycle()
+                                SalesProfitScreen(
+                                    salesState = salesState,
+                                    selectedPeriod = selectedPeriod,
+                                    selectedChannel = selectedChannel,
+                                    summary = profitSummary,
+                                    filteredSales = filteredSales,
+                                    catalogSummary = catalogSummary,
+                                    allProducts = allProducts,
+                                    filteredExpenses = filteredExpenses,
+                                    customDateRange = customDateRange,
+                                    onPeriodChange = salesViewModel::setPeriod,
+                                    onCustomDateRangeChange = salesViewModel::setCustomDateRange,
+                                    onChannelChange = salesViewModel::setChannelFilter,
+                                    onSaveExpense = { expense -> salesViewModel.saveExpense(expense) },
+                                    onDeleteExpense = salesViewModel::deleteExpense,
+                                    onOpenProduct = { productId -> selectedProductId = productId },
+                                    onOpenCatalogWithFilter = { filter ->
+                                        inventoryViewModel.updateFilterState(CatalogFilterState(availability = filter))
+                                        currentTab = MainTab.CATALOG
+                                    }
+                                )
+                            }
+                            MainTab.SALES_HISTORY -> {
+                                val salesState by salesViewModel.salesState.collectAsStateWithLifecycle()
+                                val completedOrders by salesViewModel.completedSaleOrders.collectAsStateWithLifecycle()
+                                val isUpdatingOrder by salesViewModel.isUpdatingOrder.collectAsStateWithLifecycle()
+                                val fullPhotos by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
+                                val displayPhotos = remember(fullPhotos, inventoryViewModel.localThumbnails.size) {
+                                    InventoryViewModel.mergePhotosWithThumbnails(fullPhotos, inventoryViewModel.localThumbnails)
                                 }
-                            )
+                                SalesHistoryScreen(
+                                    salesState = salesState,
+                                    completedOrders = completedOrders,
+                                    allProducts = allProducts,
+                                    localPhotosByProduct = displayPhotos,
+                                    isUpdatingOrder = isUpdatingOrder,
+                                    businessProfile = businessProfile,
+                                    customers = customers,
+                                    onEnsurePhotosLoaded = inventoryViewModel::ensureLocalThumbnailLoaded,
+                                    onToggleOrderPaid = salesViewModel::toggleOrderPaid,
+                                    onRecordOrderPayment = { order, isPaid, totalPaid, method ->
+                                        salesViewModel.recordOrderPayment(order, isPaid, totalPaid, method)
+                                    },
+                                    onCreateDeliveryNote = { draft ->
+                                        editingDocumentRecord = null
+                                        prefilledDocumentDraft = draft
+                                        activeDocumentType = BusinessDocumentType.DELIVERY_NOTE
+                                    },
+                                    onReturnOrderToPending = { saleIds ->
+                                        salesViewModel.returnOrderToPendingShipment(saleIds)
+                                    },
+                                    onSaveEditedOrder = saveEditedOrderAction,
+                                    onVoidOrder = salesViewModel::cancelPendingOrder,
+                                    onCreateSaleClick = remember {
+                                        {
+                                            quickSaleStartMulti = false
+                                            showQuickSalePicker = true
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -712,7 +879,7 @@ private fun AuthenticatedRepuestoApp(
                 isCollaboratorMode = isCollaboratorMode,
                 activeWorkspaceLabel = activeWorkspace.ownerLabel,
                 pendingInvitesCount = pendingInvitesForMe.size,
-                pendingShipmentsCount = if (isCollaboratorMode) 0 else pendingShipmentOrders.size,
+                pendingShipmentsCount = if (isCollaboratorMode) 0 else pendingShipmentsCount,
                 onDismiss = { showMenuDrawer = false },
                 onOpenStatsTab = { currentTab = MainTab.SALES },
                 onOpenSalesHistory = { currentTab = MainTab.SALES_HISTORY },
@@ -720,9 +887,30 @@ private fun AuthenticatedRepuestoApp(
                 onOpenCollaborators = { showCollaboratorsDialog = true },
                 onSwitchToOwnCatalog = { collaboratorsViewModel?.switchToOwnWorkspace() },
                 onOpenAddMenu = { showAddMenuSheet = true },
-                onCreateQuotation = { activeDocumentType = BusinessDocumentType.QUOTATION },
-                onCreateDeliveryNote = { activeDocumentType = BusinessDocumentType.DELIVERY_NOTE },
+                onCreateQuotation = {
+                    editingDocumentRecord = null
+                    prefilledDocumentDraft = null
+                    activeDocumentType = BusinessDocumentType.QUOTATION
+                },
+                onCreateDeliveryNote = {
+                    editingDocumentRecord = null
+                    prefilledDocumentDraft = null
+                    activeDocumentType = BusinessDocumentType.DELIVERY_NOTE
+                },
+                onOpenDocumentsHistory = { showDocumentsHistoryDialog = true },
                 onOpenPendingShipments = { showPendingShipmentsDialog = true },
+                onOpenCustomers = { showCustomersDialog = true },
+                onExportInventoryCsv = {
+                    scope.launch {
+                        CsvExportHelper.exportInventoryCsv(context, allProducts).onFailure { err ->
+                            Toast.makeText(
+                                context,
+                                err.message ?: "No se pudo exportar el inventario.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                },
                 onOpenSettings = { showSettingsSheet = true },
                 onConnectGoogleClick = onConnectGoogle,
                 onSignOutClick = {
@@ -733,15 +921,109 @@ private fun AuthenticatedRepuestoApp(
     }
 
     if (showSettingsSheet) {
+        val maskedUserGeminiKey by inventoryViewModel.maskedUserGeminiKey.collectAsStateWithLifecycle()
+        val mlPct = businessProfile.mlCommissionPercent
+        val mlPctStr = if (abs(mlPct - mlPct.roundToLong()) < 0.005) {
+            mlPct.roundToLong().toString()
+        } else {
+            String.format(Locale.US, "%.1f", mlPct).trimEnd('0').trimEnd('.')
+        }
         OneStockSettingsSheet(
             themeMode = themeMode,
             maskedGeminiKey = maskedUserGeminiKey,
+            businessSubtitle = "${businessProfile.displayCompanyName} · ML $mlPctStr%",
+            onOpenBusinessProfile = if (!isCollaboratorMode) {
+                { showBusinessProfileDialog = true }
+            } else {
+                null
+            },
             onThemeModeChange = onThemeModeChange,
             onOpenGeminiKeySetup = {
                 inventoryViewModel.resetGeminiKeyUiState()
                 showGeminiKeyDialog = true
             },
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (showBusinessProfileDialog && !isCollaboratorMode) {
+        BusinessProfileDialog(
+            profile = businessProfile,
+            onSave = { updated, onDone ->
+                salesViewModel.saveBusinessProfile(updated, onDone)
+            },
+            onDismiss = { showBusinessProfileDialog = false }
+        )
+    }
+
+    if (showDocumentsHistoryDialog && !isCollaboratorMode) {
+        val documents by salesViewModel.documents.collectAsStateWithLifecycle()
+        DocumentsHistoryDialog(
+            documents = documents,
+            businessProfile = businessProfile,
+            onEditDocument = { doc ->
+                showDocumentsHistoryDialog = false
+                editingDocumentRecord = doc
+                prefilledDocumentDraft = null
+                activeDocumentType = if (doc.type == BusinessDocumentRecord.TYPE_DELIVERY_NOTE) {
+                    BusinessDocumentType.DELIVERY_NOTE
+                } else {
+                    BusinessDocumentType.QUOTATION
+                }
+            },
+            onConvertToDeliveryNote = { doc ->
+                showDocumentsHistoryDialog = false
+                editingDocumentRecord = null
+                prefilledDocumentDraft = doc.toDraft(BusinessDocumentType.DELIVERY_NOTE)
+                activeDocumentType = BusinessDocumentType.DELIVERY_NOTE
+            },
+            onConvertToSale = { doc ->
+                val matched = doc.decodedItems.mapNotNull { snap ->
+                    val desc = snap.description.trim()
+                    val prod = allProducts.firstOrNull {
+                        it.stock > 0L && it.title.trim().equals(desc, ignoreCase = true)
+                    } ?: allProducts.firstOrNull {
+                        it.stock > 0L && (it.title.contains(desc, ignoreCase = true) || desc.contains(it.title, ignoreCase = true))
+                    }
+                    if (prod != null) {
+                        val qty = snap.quantity.coerceIn(1, prod.stock.toInt().coerceAtLeast(1))
+                        val adjusted = if (snap.unitPriceUsd > 0.0) prod.copy(salePriceUsd = snap.unitPriceUsd) else prod
+                        adjusted to qty
+                    } else {
+                        null
+                    }
+                }
+                showDocumentsHistoryDialog = false
+                if (matched.isEmpty()) {
+                    Toast.makeText(
+                        context,
+                        "No hay artículos con stock que coincidan con la cotización.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    currentTab = MainTab.CATALOG
+                } else {
+                    convertingQuoteId = doc.id
+                    sellingInitialCustomerName = doc.customerName
+                    sellingInitialCustomerPhone = doc.customerPhone
+                    sellingInitialNote = doc.note
+                    sellingItems = matched
+                }
+            },
+            onDeleteDocument = { doc, onDone ->
+                salesViewModel.deleteDocument(doc, onDone)
+            },
+            onDismiss = { showDocumentsHistoryDialog = false }
+        )
+    }
+
+    if (showCustomersDialog && !isCollaboratorMode) {
+        val allSaleOrders by salesViewModel.allSaleOrders.collectAsStateWithLifecycle()
+        val documents by salesViewModel.documents.collectAsStateWithLifecycle()
+        CustomersDialog(
+            customers = customers,
+            allOrders = allSaleOrders,
+            documents = documents,
+            onDismiss = { showCustomersDialog = false }
         )
     }
 
@@ -755,26 +1037,84 @@ private fun AuthenticatedRepuestoApp(
 
     val currentDocumentType = activeDocumentType
     if (currentDocumentType != null) {
+        val fullPhotos by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
+        val displayPhotos = remember(fullPhotos, inventoryViewModel.localThumbnails.size) {
+            InventoryViewModel.mergePhotosWithThumbnails(fullPhotos, inventoryViewModel.localThumbnails)
+        }
+        val docTypeCode = if (currentDocumentType == BusinessDocumentType.DELIVERY_NOTE) {
+            BusinessDocumentRecord.TYPE_DELIVERY_NOTE
+        } else {
+            BusinessDocumentRecord.TYPE_QUOTATION
+        }
         DocumentCreatorDialog(
             documentType = currentDocumentType,
             allProducts = allProducts,
-            localPhotosByProduct = localPhotosByProduct,
-            onDismiss = { activeDocumentType = null }
+            localPhotosByProduct = displayPhotos,
+            businessProfile = businessProfile,
+            existingDocument = editingDocumentRecord,
+            prefillDraft = prefilledDocumentDraft,
+            suggestedSequence = editingDocumentRecord?.sequenceNumber
+                ?: salesViewModel.nextDocumentSequence(docTypeCode),
+            customers = if (isCollaboratorMode) emptyList() else customers,
+            onSaveDocument = if (!isCollaboratorMode) {
+                { record, onDone -> salesViewModel.saveDocument(record, onDone) }
+            } else {
+                null
+            },
+            onDismiss = {
+                activeDocumentType = null
+                editingDocumentRecord = null
+                prefilledDocumentDraft = null
+            }
         )
     }
 
     if (showPendingShipmentsDialog && !isCollaboratorMode) {
+        val pendingShipmentOrders by salesViewModel.pendingShipmentOrders.collectAsStateWithLifecycle()
+        val isUpdatingOrder by salesViewModel.isUpdatingOrder.collectAsStateWithLifecycle()
+        val fullPhotos by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
+        val displayPhotos = remember(fullPhotos, inventoryViewModel.localThumbnails.size) {
+            InventoryViewModel.mergePhotosWithThumbnails(fullPhotos, inventoryViewModel.localThumbnails)
+        }
         PendingShipmentsDialog(
             orders = pendingShipmentOrders,
-            onMarkOrderShipped = { saleIds -> salesViewModel.markOrderShipped(saleIds) },
+            allProducts = allProducts,
+            localPhotosByProduct = displayPhotos,
+            isUpdatingOrder = isUpdatingOrder,
+            businessProfile = businessProfile,
+            customers = customers,
+            onEnsurePhotosLoaded = inventoryViewModel::ensureLocalThumbnailLoaded,
+            onToggleOrderPaid = salesViewModel::toggleOrderPaid,
+            onRecordOrderPayment = { order, isPaid, totalPaid, method ->
+                salesViewModel.recordOrderPayment(order, isPaid, totalPaid, method)
+            },
+            onCreateDeliveryNote = { draft ->
+                editingDocumentRecord = null
+                prefilledDocumentDraft = draft
+                activeDocumentType = BusinessDocumentType.DELIVERY_NOTE
+            },
+            onSaveEditedOrder = saveEditedOrderAction,
+            onCancelOrder = salesViewModel::cancelPendingOrder,
+            onMarkOrderShipped = { saleIds, carrier, tracking, proofBase64 ->
+                salesViewModel.markOrderShipped(
+                    saleIds = saleIds,
+                    shippingCarrier = carrier,
+                    trackingNumber = tracking,
+                    dispatchProofBase64 = proofBase64
+                )
+            },
             onDismiss = { showPendingShipmentsDialog = false }
         )
     }
 
     if (showQuickSalePicker) {
+        val fullPhotos by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
+        val displayPhotos = remember(fullPhotos, inventoryViewModel.localThumbnails.size) {
+            InventoryViewModel.mergePhotosWithThumbnails(fullPhotos, inventoryViewModel.localThumbnails)
+        }
         QuickSalePickerSheet(
             availableProducts = availableProducts,
-            localPhotosByProduct = localPhotosByProduct,
+            localPhotosByProduct = displayPhotos,
             todaySummary = todaySummary,
             startInMultiSelect = quickSaleStartMulti,
             onSelectProductForSale = { product -> sellingItems = listOf(product to 1) },
@@ -785,6 +1125,9 @@ private fun AuthenticatedRepuestoApp(
     }
 
     if (showImportMlSheet) {
+        val importState by inventoryViewModel.importState.collectAsStateWithLifecycle()
+        val batchState by inventoryViewModel.batchState.collectAsStateWithLifecycle()
+        val maskedUserGeminiKey by inventoryViewModel.maskedUserGeminiKey.collectAsStateWithLifecycle()
         ImportMlSheet(
             importState = importState,
             activeBatchCount = batchState.items.size,
@@ -873,6 +1216,7 @@ private fun AuthenticatedRepuestoApp(
     }
 
     if (showBatchDialog) {
+        val batchState by inventoryViewModel.batchState.collectAsStateWithLifecycle()
         BatchPublicationsDialog(
             batchState = batchState,
             onEnqueueUrls = { rawUrls, warehouseLoc ->
@@ -903,6 +1247,8 @@ private fun AuthenticatedRepuestoApp(
     }
 
     if (showProductFormSheet) {
+        val localPhotosByProduct by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
+        val photoStudioState by inventoryViewModel.photoStudioState.collectAsStateWithLifecycle()
         val currentEditing = editingProduct
         val existingPhotos = if (currentEditing != null) {
             localPhotosByProduct[currentEditing.id] ?: emptyList()
@@ -961,12 +1307,32 @@ private fun AuthenticatedRepuestoApp(
     }
 
     if (sellingItems.isNotEmpty()) {
+        val fullPhotos by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
+        val displayPhotos = remember(fullPhotos, inventoryViewModel.localThumbnails.size) {
+            InventoryViewModel.mergePhotosWithThumbnails(fullPhotos, inventoryViewModel.localThumbnails)
+        }
         RegisterSaleSheet(
             initialItems = sellingItems,
             availableProducts = availableProducts,
-            localPhotosByProduct = localPhotosByProduct,
+            localPhotosByProduct = displayPhotos,
             isSaving = isSaving,
-            onConfirmSale = { items, channel, note, customerName, customerPhone, isPendingShipment ->
+            customers = if (isCollaboratorMode) emptyList() else customers,
+            defaultMlCommissionPercent = businessProfile.mlCommissionPercent,
+            initialCustomerName = sellingInitialCustomerName,
+            initialCustomerPhone = sellingInitialCustomerPhone,
+            initialNote = sellingInitialNote,
+            onConfirmSale = { items, channel, note, customerName, customerPhone, isPendingShipment, isPaid, extras ->
+                val clearSaleState: () -> Unit = {
+                    val quoteId = convertingQuoteId
+                    if (!quoteId.isNullOrBlank()) {
+                        salesViewModel.markDocumentConverted(quoteId)
+                    }
+                    convertingQuoteId = null
+                    sellingInitialCustomerName = ""
+                    sellingInitialCustomerPhone = ""
+                    sellingInitialNote = ""
+                    sellingItems = emptyList()
+                }
                 if (items.size == 1) {
                     val only = items.first()
                     inventoryViewModel.recordSale(
@@ -977,10 +1343,13 @@ private fun AuthenticatedRepuestoApp(
                         customerNote = note,
                         customerName = customerName,
                         customerPhone = customerPhone,
-                        isPendingShipment = isPendingShipment
-                    ) {
-                        sellingItems = emptyList()
-                    }
+                        isPendingShipment = isPendingShipment,
+                        isPaid = isPaid,
+                        paymentMethod = extras.paymentMethod,
+                        paidAmountUsd = extras.paidAmountUsd,
+                        commissionRate = extras.commissionRate,
+                        onSold = clearSaleState
+                    )
                 } else {
                     inventoryViewModel.recordMultiSale(
                         items = items,
@@ -988,17 +1357,28 @@ private fun AuthenticatedRepuestoApp(
                         customerNote = note,
                         customerName = customerName,
                         customerPhone = customerPhone,
-                        isPendingShipment = isPendingShipment
-                    ) {
-                        sellingItems = emptyList()
-                    }
+                        isPendingShipment = isPendingShipment,
+                        isPaid = isPaid,
+                        paymentMethod = extras.paymentMethod,
+                        totalPaidAmountUsd = extras.paidAmountUsd,
+                        commissionRate = extras.commissionRate,
+                        onSold = clearSaleState
+                    )
                 }
             },
-            onDismiss = { sellingItems = emptyList() }
+            onDismiss = {
+                convertingQuoteId = null
+                sellingInitialCustomerName = ""
+                sellingInitialCustomerPhone = ""
+                sellingInitialNote = ""
+                sellingItems = emptyList()
+            }
         )
     }
 
     if (showGeminiKeyDialog) {
+        val maskedUserGeminiKey by inventoryViewModel.maskedUserGeminiKey.collectAsStateWithLifecycle()
+        val geminiKeyUiState by inventoryViewModel.geminiKeyUiState.collectAsStateWithLifecycle()
         GeminiAccountKeyDialog(
             userEmail = userEmail,
             maskedCurrentKey = maskedUserGeminiKey,
@@ -1017,6 +1397,7 @@ private fun AuthenticatedRepuestoApp(
     }
 
     if (showPortableCatalogDialog) {
+        val isSharing by inventoryViewModel.isSharing.collectAsStateWithLifecycle()
         val defaultStoreTitle = if (isCollaboratorMode) {
             activeWorkspace.ownerLabel
         } else {

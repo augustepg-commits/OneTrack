@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -79,7 +80,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -98,8 +99,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.Product
+import com.example.data.model.BusinessProfile
+import com.example.data.model.CustomerSummary
 import com.example.data.model.ProductPhoto
 import com.example.data.model.SaleChannel
 import com.example.data.model.UiState
@@ -117,14 +121,22 @@ import com.example.ui.viewmodel.CatalogSummary
 import com.example.ui.viewmodel.CatalogTypeFilter
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.ui.viewmodel.ProfitSummary
+import kotlinx.coroutines.flow.StateFlow
 import java.text.NumberFormat
 import java.util.Locale
+
+private val CatalogCardShape = RoundedCornerShape(14.dp)
+private val CatalogActionShape = RoundedCornerShape(10.dp)
+private val CatalogCodeShape = RoundedCornerShape(6.dp)
+private val CatalogPillShape = RoundedCornerShape(999.dp)
 
 @Composable
 fun CatalogScreen(
     productsState: UiState<List<Product>>,
     filteredProducts: List<Product>,
-    localPhotosByProduct: Map<String, List<ProductPhoto>>,
+    localThumbnails: Map<String, String> = emptyMap(),
+    localPhotosByProductFlow: StateFlow<Map<String, List<ProductPhoto>>>? = null,
+    localPhotosByProduct: Map<String, List<ProductPhoto>> = emptyMap(),
     searchQuery: String,
     filterState: CatalogFilterState,
     catalogSummary: CatalogSummary,
@@ -132,11 +144,15 @@ fun CatalogScreen(
     isCollaboratorMode: Boolean = false,
     activeWorkspaceLabel: String = "Mi inventario",
     isSavingSale: Boolean = false,
+    customers: List<CustomerSummary> = emptyList(),
+    defaultMlCommissionPercent: Double = BusinessProfile.DEFAULT_ML_COMMISSION_PERCENT,
+    gridState: LazyGridState = rememberLazyGridState(),
     onSearchChange: (String) -> Unit,
     onFilterChange: (CatalogFilter) -> Unit,
     onFilterStateChange: (CatalogFilterState) -> Unit,
     onResetFilters: () -> Unit,
     onEnsurePhotosLoaded: (Product) -> Unit,
+    onEnsureThumbnailLoaded: (Product) -> Unit = onEnsurePhotosLoaded,
     onProductClick: (Product) -> Unit,
     onShareClick: (Product) -> Unit,
     onSellClick: (Product) -> Unit,
@@ -147,8 +163,10 @@ fun CatalogScreen(
         customerName: String?,
         customerPhone: String?,
         isPendingShipment: Boolean,
+        isPaid: Boolean,
+        extras: SaleOrderExtras,
         onDone: () -> Unit
-    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onOpenImportMl: () -> Unit,
     onOpenAddManual: () -> Unit,
     onOpenSalesTab: () -> Unit,
@@ -157,7 +175,7 @@ fun CatalogScreen(
 ) {
     val context = LocalContext.current
     val ext = LocalOneStockColors.current
-    val selectedIds = remember { mutableStateListOf<String>() }
+    val selectedIds = remember { mutableStateMapOf<String, Boolean>() }
     var multiSaleCart by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var showMultiSaleCheckout by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -365,8 +383,6 @@ fun CatalogScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        val gridState = rememberLazyGridState()
-                        val alertSkusCount = catalogSummary.lowStockCount + catalogSummary.outOfStockCount
                         val numberFormatter = remember { NumberFormat.getIntegerInstance(Locale.US) }
 
                         LazyVerticalGrid(
@@ -382,7 +398,7 @@ fun CatalogScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            // 2-column KPI Strip
+                            // Left KPI Card: total individual publications
                             item(
                                 key = "kpi_strip",
                                 contentType = "kpi_strip",
@@ -393,30 +409,17 @@ fun CatalogScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     KpiStatCard(
-                                        label = "Artículos",
-                                        value = numberFormatter.format(catalogSummary.totalUnits),
+                                        label = "Publicaciones",
+                                        value = numberFormatter.format(catalogSummary.totalProducts),
                                         valueColor = MaterialTheme.colorScheme.onSurface,
                                         icon = Icons.Outlined.Inventory2,
                                         iconTint = MaterialTheme.colorScheme.primary,
                                         onClick = { onFilterChange(CatalogFilter.ALL) },
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("kpi_publications_card")
                                     )
-                                    KpiStatCard(
-                                        label = "Alertas",
-                                        value = "$alertSkusCount SKUs",
-                                        valueColor = MaterialTheme.colorScheme.tertiary,
-                                        icon = Icons.Outlined.NotificationsActive,
-                                        iconTint = MaterialTheme.colorScheme.tertiary,
-                                        onClick = {
-                                            val targetFilter = if (catalogSummary.lowStockCount == 0 && catalogSummary.outOfStockCount > 0) {
-                                                CatalogFilter.OUT_OF_STOCK
-                                            } else {
-                                                CatalogFilter.LOW_STOCK
-                                            }
-                                            onFilterChange(targetFilter)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
 
@@ -527,17 +530,12 @@ fun CatalogScreen(
                                     key = { it.id },
                                     contentType = { "product_card" }
                                 ) { product ->
-                                    val localThumb = localPhotosByProduct[product.id]?.firstOrNull()?.imageBase64
-                                    LaunchedEffect(product.id, product.localPhotoIds) {
-                                        if (localThumb == null && product.photoUrls.isEmpty() && product.localPhotoIds.isNotEmpty()) {
-                                            onEnsurePhotosLoaded(product)
-                                        }
-                                    }
-                                    val isSelected = product.id in selectedIds
+                                    val isSelected = selectedIds.containsKey(product.id)
                                     val multiSaleQty = multiSaleCart[product.id] ?: 0
                                     ProductCatalogCard(
                                         product = product,
-                                        localThumbBase64 = localThumb,
+                                        localThumbnails = localThumbnails,
+                                        onEnsureThumbnailLoaded = onEnsureThumbnailLoaded,
                                         isSelected = isSelected,
                                         selectionMode = selectionMode,
                                         multiSaleMode = multiSaleMode,
@@ -554,7 +552,7 @@ fun CatalogScreen(
                                                 }
                                             } else if (selectionMode) {
                                                 if (isSelected) selectedIds.remove(product.id)
-                                                else selectedIds.add(product.id)
+                                                else selectedIds[product.id] = true
                                             } else {
                                                 onProductClick(product)
                                             }
@@ -570,7 +568,7 @@ fun CatalogScreen(
                                                 }
                                             } else {
                                                 if (isSelected) selectedIds.remove(product.id)
-                                                else selectedIds.add(product.id)
+                                                else selectedIds[product.id] = true
                                             }
                                         },
                                         onShareClick = { onShareClick(product) },
@@ -773,6 +771,7 @@ fun CatalogScreen(
             filterState = filterState,
             totalCount = catalogSummary.totalProducts,
             matchingCount = filteredProducts.size,
+            showSalesSort = !isCollaboratorMode,
             onFilterStateChange = onFilterStateChange,
             onResetFilters = onResetFilters,
             onDismiss = { showFilterSheet = false }
@@ -791,19 +790,29 @@ fun CatalogScreen(
             allProducts.filter { it.stock > 0L }
         }
         if (checkoutItems.isNotEmpty()) {
+            val fullPhotos = if (localPhotosByProductFlow != null) {
+                localPhotosByProductFlow.collectAsStateWithLifecycle().value
+            } else {
+                localPhotosByProduct
+            }
+            val checkoutPhotos = remember(fullPhotos, localThumbnails.size) {
+                InventoryViewModel.mergePhotosWithThumbnails(fullPhotos, localThumbnails)
+            }
             RegisterSaleSheet(
                 initialItems = checkoutItems,
                 availableProducts = availableList,
-                localPhotosByProduct = localPhotosByProduct,
+                localPhotosByProduct = checkoutPhotos,
                 isSaving = isSavingSale,
+                customers = customers,
+                defaultMlCommissionPercent = defaultMlCommissionPercent,
                 onUpdateExternalQuantity = { productId, nextQty ->
                     multiSaleCart = multiSaleCart + (productId to nextQty)
                 },
                 onRemoveExternalItem = { productId ->
                     multiSaleCart = multiSaleCart - productId
                 },
-                onConfirmSale = { items, channel, note, customerName, customerPhone, isPendingShipment ->
-                    onMultiSellConfirm(items, channel, note, customerName, customerPhone, isPendingShipment) {
+                onConfirmSale = { items, channel, note, customerName, customerPhone, isPendingShipment, isPaid, extras ->
+                    onMultiSellConfirm(items, channel, note, customerName, customerPhone, isPendingShipment, isPaid, extras) {
                         showMultiSaleCheckout = false
                         multiSaleCart = emptyMap()
                     }
@@ -822,6 +831,7 @@ private fun CatalogFilterSheet(
     filterState: CatalogFilterState,
     totalCount: Int,
     matchingCount: Int,
+    showSalesSort: Boolean = true,
     onFilterStateChange: (CatalogFilterState) -> Unit,
     onResetFilters: () -> Unit,
     onDismiss: () -> Unit
@@ -936,6 +946,8 @@ private fun CatalogFilterSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CatalogSortOrder.entries.forEach { option ->
+                        val isSalesSort = option == CatalogSortOrder.SOLD_DESC || option == CatalogSortOrder.SOLD_ASC
+                        if (!showSalesSort && isSalesSort) return@forEach
                         FilterOptionChip(
                             label = option.label,
                             selected = filterState.sortOrder == option,
@@ -1065,11 +1077,37 @@ private fun KpiStatCard(
     }
 }
 
+@Composable
+private fun ProductCardThumbnail(
+    product: Product,
+    localThumbnails: Map<String, String>,
+    onEnsureThumbnailLoaded: (Product) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val remoteUrl = product.photoUrls.firstOrNull()
+    val localThumb = if (remoteUrl.isNullOrBlank()) localThumbnails[product.id] else null
+    LaunchedEffect(product.id, product.localPhotoIds) {
+        if (remoteUrl.isNullOrBlank() &&
+            product.localPhotoIds.isNotEmpty() &&
+            !localThumbnails.containsKey(product.id)
+        ) {
+            onEnsureThumbnailLoaded(product)
+        }
+    }
+    ProductThumbnailImage(
+        remoteUrl = remoteUrl,
+        localBase64 = localThumb,
+        contentDescription = product.title,
+        modifier = modifier
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProductCatalogCard(
     product: Product,
-    localThumbBase64: String?,
+    localThumbnails: Map<String, String>,
+    onEnsureThumbnailLoaded: (Product) -> Unit,
     isSelected: Boolean,
     selectionMode: Boolean,
     multiSaleMode: Boolean,
@@ -1085,42 +1123,38 @@ private fun ProductCatalogCard(
     val haptic = LocalHapticFeedback.current
     val inMultiSale = multiSaleQty > 0
     val canSell = !isCollaboratorMode && product.stock > 0L
+    val borderWidth = if (inMultiSale || isSelected) 2.dp else 1.dp
+    val borderColor = when {
+        inMultiSale -> ext.success
+        isSelected -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
 
-    Card(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(CatalogCardShape)
+            .background(ext.cardSurface)
+            .border(borderWidth, borderColor, CatalogCardShape)
             .combinedClickable(
                 onClick = onProductClick,
                 onLongClick = onLongClick
             )
-            .testTag("product_card_${product.id}"),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = ext.cardSurface),
-        border = BorderStroke(
-            width = if (inMultiSale || isSelected) 2.dp else 1.dp,
-            color = when {
-                inMultiSale -> ext.success
-                isSelected -> MaterialTheme.colorScheme.primary
-                else -> MaterialTheme.colorScheme.outlineVariant
-            }
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            .testTag("product_card_${product.id}")
     ) {
-        Column {
-            // Large square thumbnail
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .background(ext.mediaSurface)
-            ) {
-                ProductThumbnailImage(
-                    remoteUrl = product.photoUrls.firstOrNull(),
-                    localBase64 = localThumbBase64,
-                    contentDescription = product.title,
-                    modifier = Modifier.fillMaxSize()
-                )
+        // Large square thumbnail
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .background(ext.mediaSurface)
+        ) {
+            ProductCardThumbnail(
+                product = product,
+                localThumbnails = localThumbnails,
+                onEnsureThumbnailLoaded = onEnsureThumbnailLoaded,
+                modifier = Modifier.fillMaxSize()
+            )
 
                 StockBadge(
                     stock = product.stock,
@@ -1185,30 +1219,26 @@ private fun ProductCatalogCard(
                         }
                     }
                 } else if (product.totalPhotoCount > 1) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.68f),
-                        contentColor = Color.White,
-                        shape = RoundedCornerShape(999.dp),
+                    Row(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(8.dp)
+                            .background(Color.Black.copy(alpha = 0.68f), CatalogPillShape)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Collections,
-                                contentDescription = null,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Text(
-                                text = "${product.totalPhotoCount}",
-                                style = OneStockMonoSmall,
-                                color = Color.White
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Collections,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                            text = "${product.totalPhotoCount}",
+                            style = OneStockMonoSmall,
+                            color = Color.White
+                        )
                     }
                 }
             }
@@ -1238,18 +1268,20 @@ private fun ProductCatalogCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    val codeLabel = product.sku.ifBlank {
-                        product.mlItemId?.takeIf { it.isNotBlank() } ?: "SIN-COD"
+                    val codeLabel = remember(product.sku, product.mlItemId) {
+                        product.sku.ifBlank {
+                            product.mlItemId?.takeIf { it.isNotBlank() } ?: "SIN-COD"
+                        }
                     }
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        border = BorderStroke(
-                            0.75.dp,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                        ),
-                        modifier = Modifier.weight(1f, fill = false)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .background(MaterialTheme.colorScheme.secondaryContainer, CatalogCodeShape)
+                            .border(
+                                0.75.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                CatalogCodeShape
+                            )
                     ) {
                         Text(
                             text = codeLabel,
@@ -1286,8 +1318,11 @@ private fun ProductCatalogCard(
                 }
 
                 // 3. Price below code (same primary color, left-aligned)
+                val formattedPrice = remember(product.salePriceUsd) {
+                    ShareListingHelper.formatUsd(product.salePriceUsd)
+                }
                 Text(
-                    text = ShareListingHelper.formatUsd(product.salePriceUsd),
+                    text = formattedPrice,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = InstrumentSansFontFamily,
                         fontFeatureSettings = "tnum",
@@ -1336,9 +1371,9 @@ private fun ProductCatalogCard(
                             .weight(1f)
                             .minimumInteractiveComponentSize()
                             .height(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(CatalogActionShape)
                             .background(ext.surfaceInput)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CatalogActionShape)
                             .clickable(onClick = onShareClick)
                             .testTag("card_share_${product.id}"),
                         contentAlignment = Alignment.Center
@@ -1389,9 +1424,9 @@ private fun ProductCatalogCard(
                             .weight(1f)
                             .minimumInteractiveComponentSize()
                             .height(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(CatalogActionShape)
                             .background(sellBg)
-                            .border(1.dp, sellBorder, RoundedCornerShape(10.dp))
+                            .border(1.dp, sellBorder, CatalogActionShape)
                             .combinedClickable(
                                 enabled = canSell,
                                 onClick = onSellTap,
@@ -1431,7 +1466,6 @@ private fun ProductCatalogCard(
             }
         }
     }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

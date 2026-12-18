@@ -19,10 +19,12 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.StyleSpan
+import android.util.Base64
 import androidx.core.content.FileProvider
-import com.example.R
+import com.example.data.model.BusinessProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.text.Normalizer
@@ -35,7 +37,12 @@ data class ShipmentReceiptInput(
     val channelLabel: String,
     val note: String?,
     val items: List<BusinessDocumentLineItem>,
-    val totalUsd: Double
+    val totalUsd: Double,
+    val shippingCarrier: String? = null,
+    val trackingNumber: String? = null,
+    val isShipped: Boolean = true,
+    val paymentMethod: String? = null,
+    val paidAmountUsd: Double? = null
 )
 
 object ShipmentReceiptGenerator {
@@ -43,13 +50,15 @@ object ShipmentReceiptGenerator {
     private const val COMPANY_NAME = "Marauno Parts C.A"
     private const val COMPANY_RIF = "J-29766904-3"
     private const val DOCUMENT_TITLE = "Recibo de envío"
+    private const val PURCHASE_TITLE = "Recibo de compra"
     private const val DISPATCH_GREETING =
         "Estimado cliente, le informamos que su pedido ha sido enviado. A continuación el detalle de su compra:"
+    private const val PURCHASE_GREETING =
+        "Estimado cliente, le compartimos el detalle de su compra:"
     private const val THANK_YOU_NOTE =
         "¡Gracias por su compra! Adjuntamos la foto del comprobante de su envío."
-    private const val FOOTER_PHONE = "0412-4431998"
-    private const val FOOTER_EMAIL = "Maraunopartsca@gmail.com"
-    private const val FOOTER_HANDLE = "@maraunopartsca"
+    private const val THANK_YOU_SIMPLE_NOTE =
+        "¡Muchas gracias por su compra!"
 
     private const val LOGICAL_WIDTH = 595f
     private const val MIN_LOGICAL_HEIGHT = 842f
@@ -84,33 +93,107 @@ object ShipmentReceiptGenerator {
     fun buildWhatsAppDispatchMessage(
         customerName: String?,
         totalUsd: Double,
-        itemCount: Int
+        itemCount: Int,
+        shippingCarrier: String? = null,
+        trackingNumber: String? = null,
+        isShipped: Boolean = true,
+        hasProof: Boolean = true,
+        profile: BusinessProfile = BusinessProfile.DEFAULT
     ): String {
         val cleanName = customerName?.trim().orEmpty()
         val greeting = if (cleanName.isNotEmpty()) "¡Hola $cleanName!" else "¡Hola!"
         val count = itemCount.coerceAtLeast(1)
         val itemsLabel = if (count == 1) "1 unidad" else "$count unidades"
         val totalStr = BusinessDocumentPdfGenerator.formatDocumentAmount(totalUsd)
+        val companyName = profile.displayCompanyName
+        val cleanCarrier = shippingCarrier?.trim().orEmpty()
+        val cleanTracking = trackingNumber?.trim().orEmpty()
         return buildString {
             append(greeting).append('\n')
-            append("Tu pedido de *").append(COMPANY_NAME).append("* (")
-            append(itemsLabel).append(" · *Total: ").append(totalStr).append("*) ya fue enviado.\n")
-            append("Te compartimos tu recibo de envío junto con el comprobante.\n")
+            if (isShipped) {
+                append("Tu pedido de *").append(companyName).append("* (")
+                append(itemsLabel).append(" · *Total: ").append(totalStr).append("*) ya fue enviado.\n")
+                if (cleanCarrier.isNotEmpty()) {
+                    append("Agencia: *").append(cleanCarrier).append("*\n")
+                }
+                if (cleanTracking.isNotEmpty()) {
+                    append("Guía: *").append(cleanTracking).append("*\n")
+                }
+                if (hasProof) {
+                    append("Te compartimos tu recibo de envío junto con el comprobante.\n")
+                } else {
+                    append("Te compartimos tu recibo de envío.\n")
+                }
+            } else {
+                append("Te compartimos el recibo de tu pedido en *").append(companyName).append("* (")
+                append(itemsLabel).append(" · *Total: ").append(totalStr).append("*).\n")
+                if (cleanCarrier.isNotEmpty()) {
+                    append("Agencia: *").append(cleanCarrier).append("*\n")
+                }
+                if (cleanTracking.isNotEmpty()) {
+                    append("Guía: *").append(cleanTracking).append("*\n")
+                }
+            }
             append("¡Muchas gracias por tu compra!")
+        }
+    }
+
+    suspend fun compressImageUriToBase64(
+        context: Context,
+        uri: Uri,
+        maxSide: Int = 1080,
+        maxBase64Chars: Int = 260_000
+    ): String? = withContext(Dispatchers.IO) {
+        var decoded: Bitmap? = null
+        var working: Bitmap? = null
+        try {
+            val base = ShareListingHelper.decodeUprightBitmapFromUri(context, uri, maxSide = maxSide)
+                ?: return@withContext null
+            decoded = base
+            val targetMaxBytes = (maxBase64Chars * 3) / 4
+            var current: Bitmap = base
+            working = current
+            var encoded = ByteArray(0)
+            var scaleStep = 0
+            while (scaleStep < 3) {
+                var quality = 82
+                do {
+                    val out = ByteArrayOutputStream()
+                    current.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                    encoded = out.toByteArray()
+                    quality -= 12
+                } while (encoded.size > targetMaxBytes && quality >= 34)
+                if (encoded.size <= targetMaxBytes) break
+                val nextW = (current.width * 0.72f).roundToInt().coerceAtLeast(160)
+                val nextH = (current.height * 0.72f).roundToInt().coerceAtLeast(160)
+                val resized = Bitmap.createScaledBitmap(current, nextW, nextH, true)
+                if (current !== base && current !== resized) current.recycle()
+                current = resized
+                working = resized
+                scaleStep++
+            }
+            if (encoded.isEmpty()) return@withContext null
+            val b64 = Base64.encodeToString(encoded, Base64.NO_WRAP)
+            if (b64.length <= maxBase64Chars) b64 else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            val w = working
+            if (w != null && w !== decoded && !w.isRecycled) w.recycle()
+            val d = decoded
+            if (d != null && !d.isRecycled) d.recycle()
         }
     }
 
     suspend fun generateReceiptJpgUri(
         context: Context,
-        input: ShipmentReceiptInput
+        input: ShipmentReceiptInput,
+        profile: BusinessProfile = BusinessProfile.DEFAULT
     ): Result<Uri> = withContext(Dispatchers.IO) {
-        val logoBitmap = runCatching {
-            val opts = BitmapFactory.Options().apply { inScaled = false }
-            BitmapFactory.decodeResource(context.resources, R.drawable.img_marauno_parts_logo, opts)
-        }.getOrNull()
+        val logoBitmap = BusinessDocumentPdfGenerator.decodeLogoBitmap(context, profile)
         var outputBitmap: Bitmap? = null
         try {
-            outputBitmap = renderReceiptBitmap(input, logoBitmap)
+            outputBitmap = renderReceiptBitmap(input, logoBitmap, profile)
             val outDir = prepareShareDir(context)
             val safeName = buildSafeReceiptFileName(input.customerName)
             val outFile = File(outDir, safeName)
@@ -131,9 +214,10 @@ object ShipmentReceiptGenerator {
         context: Context,
         input: ShipmentReceiptInput,
         proofPhotoUri: Uri,
-        rawPhone: String?
+        rawPhone: String?,
+        profile: BusinessProfile = BusinessProfile.DEFAULT
     ): Result<Unit> {
-        val receiptUri = generateReceiptJpgUri(context, input).getOrElse {
+        val receiptUri = generateReceiptJpgUri(context, input, profile).getOrElse {
             return Result.failure(it)
         }
         val proofUri = normalizeProofPhotoToShareUri(context, proofPhotoUri).getOrElse {
@@ -143,26 +227,128 @@ object ShipmentReceiptGenerator {
         val caption = buildWhatsAppDispatchMessage(
             customerName = input.customerName,
             totalUsd = input.totalUsd,
-            itemCount = totalUnits
+            itemCount = totalUnits,
+            shippingCarrier = input.shippingCarrier,
+            trackingNumber = input.trackingNumber,
+            isShipped = input.isShipped,
+            hasProof = true,
+            profile = profile
         )
-        val uris = arrayListOf(receiptUri, proofUri)
-        val sharedClip = ClipData.newUri(context.contentResolver, DOCUMENT_TITLE, receiptUri).apply {
-            addItem(ClipData.Item(proofUri))
+        return launchReceiptShare(
+            context = context,
+            uris = arrayListOf(receiptUri, proofUri),
+            title = if (input.isShipped) DOCUMENT_TITLE else PURCHASE_TITLE,
+            caption = caption,
+            rawPhone = rawPhone,
+            profile = profile
+        )
+    }
+
+    suspend fun shareReceiptAndOptionalProofBase64(
+        context: Context,
+        input: ShipmentReceiptInput,
+        proofBase64: String?,
+        rawPhone: String?,
+        profile: BusinessProfile = BusinessProfile.DEFAULT
+    ): Result<Unit> {
+        val receiptUri = generateReceiptJpgUri(context, input, profile).getOrElse {
+            return Result.failure(it)
+        }
+        val proofUri = if (!proofBase64.isNullOrBlank()) {
+            writeProofBase64ToShareUri(context, proofBase64)
+        } else {
+            null
+        }
+        val uris = arrayListOf(receiptUri).apply {
+            if (proofUri != null) add(proofUri)
+        }
+        val totalUnits = input.items.sumOf { it.quantity }.coerceAtLeast(1)
+        val caption = buildWhatsAppDispatchMessage(
+            customerName = input.customerName,
+            totalUsd = input.totalUsd,
+            itemCount = totalUnits,
+            shippingCarrier = input.shippingCarrier,
+            trackingNumber = input.trackingNumber,
+            isShipped = input.isShipped,
+            hasProof = proofUri != null,
+            profile = profile
+        )
+        return launchReceiptShare(
+            context = context,
+            uris = uris,
+            title = if (input.isShipped) DOCUMENT_TITLE else PURCHASE_TITLE,
+            caption = caption,
+            rawPhone = rawPhone,
+            profile = profile
+        )
+    }
+
+    suspend fun shareProofBase64ViaWhatsApp(
+        context: Context,
+        proofBase64: String,
+        caption: String,
+        rawPhone: String?,
+        profile: BusinessProfile = BusinessProfile.DEFAULT
+    ): Result<Unit> {
+        val proofUri = writeProofBase64ToShareUri(context, proofBase64)
+            ?: return Result.failure(IllegalStateException("No se pudo preparar el comprobante."))
+        return launchReceiptShare(
+            context = context,
+            uris = arrayListOf(proofUri),
+            title = "Comprobante de envío",
+            caption = caption,
+            rawPhone = rawPhone,
+            profile = profile
+        )
+    }
+
+    private suspend fun writeProofBase64ToShareUri(context: Context, base64: String): Uri? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = ShareListingHelper.decodeBase64Bytes(base64)
+                if (bytes == null || bytes.isEmpty()) return@runCatching null
+                val outDir = prepareShareDir(context)
+                val file = File(outDir, "proof_envio_${System.currentTimeMillis()}.jpg")
+                FileOutputStream(file).use { it.write(bytes) }
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            }.getOrNull()
+        }
+
+    private fun launchReceiptShare(
+        context: Context,
+        uris: ArrayList<Uri>,
+        title: String,
+        caption: String,
+        rawPhone: String?,
+        profile: BusinessProfile
+    ): Result<Unit> {
+        val companyName = profile.displayCompanyName
+        val sharedClip = ClipData.newUri(context.contentResolver, title, uris.first()).apply {
+            for (i in 1 until uris.size) {
+                addItem(ClipData.Item(uris[i]))
+            }
         }
         val digits = ShareListingHelper.normalizeWhatsAppPhone(rawPhone.orEmpty())
 
-        fun buildIntent(targetPackage: String?): Intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-            type = "image/jpeg"
-            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            putExtra(Intent.EXTRA_TEXT, caption)
-            putExtra(Intent.EXTRA_SUBJECT, "$DOCUMENT_TITLE - $COMPANY_NAME")
-            clipData = sharedClip
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (targetPackage != null) {
-                setPackage(targetPackage)
-                if (digits.isNotEmpty()) {
-                    putExtra("jid", "$digits@s.whatsapp.net")
+        fun buildIntent(targetPackage: String?): Intent {
+            val action = if (uris.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND
+            return Intent(action).apply {
+                type = "image/jpeg"
+                if (uris.size > 1) {
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                } else {
+                    putExtra(Intent.EXTRA_STREAM, uris.first())
+                }
+                putExtra(Intent.EXTRA_TEXT, caption)
+                putExtra(Intent.EXTRA_SUBJECT, "$title - $companyName")
+                clipData = sharedClip
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (targetPackage != null) {
+                    setPackage(targetPackage)
+                    if (digits.isNotEmpty()) {
+                        putExtra("jid", "$digits@s.whatsapp.net")
+                    }
                 }
             }
         }
@@ -178,7 +364,7 @@ object ShipmentReceiptGenerator {
                 } catch (_: Exception) {
                     val chooser = Intent.createChooser(
                         buildIntent(null),
-                        "Compartir comprobante por WhatsApp"
+                        "Compartir $title"
                     ).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -247,7 +433,11 @@ object ShipmentReceiptGenerator {
         val height: Float
     )
 
-    private fun renderReceiptBitmap(input: ShipmentReceiptInput, logoBitmap: Bitmap?): Bitmap {
+    private fun renderReceiptBitmap(
+        input: ShipmentReceiptInput,
+        logoBitmap: Bitmap?,
+        profile: BusinessProfile
+    ): Bitmap {
         val regular = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val bold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
 
@@ -265,10 +455,22 @@ object ShipmentReceiptGenerator {
         val detailEntries = buildList {
             val name = input.customerName?.trim().orEmpty()
             val phone = input.customerPhone?.trim().orEmpty()
+            val carrier = input.shippingCarrier?.trim().orEmpty()
+            val tracking = input.trackingNumber?.trim().orEmpty()
+            val payMethod = input.paymentMethod?.trim().orEmpty()
             val note = input.note?.trim().orEmpty()
             add("Cliente: " to name.ifEmpty { "Cliente" })
             if (phone.isNotEmpty()) add("Teléfono: " to phone)
             if (input.channelLabel.isNotBlank()) add("Canal: " to input.channelLabel.trim())
+            if (carrier.isNotEmpty()) add("Agencia: " to carrier)
+            if (tracking.isNotEmpty()) add("Guía: " to tracking)
+            if (payMethod.isNotEmpty()) add("Método de pago: " to payMethod)
+            val paid = input.paidAmountUsd
+            if (paid != null && paid > 0.005 && paid < input.totalUsd - 0.005) {
+                val paidStr = BusinessDocumentPdfGenerator.formatDocumentAmount(paid)
+                val remStr = BusinessDocumentPdfGenerator.formatDocumentAmount(input.totalUsd - paid)
+                add("Abonado: " to "$paidStr (Resta $remStr)")
+            }
             if (note.isNotEmpty()) add("Nota: " to note)
         }
         val detailLayouts = detailEntries.map { (label, value) ->
@@ -279,8 +481,10 @@ object ShipmentReceiptGenerator {
             }
             staticLayout(styled, detailPaint, TABLE_WIDTH.toInt())
         }
-        val greetingLayout = staticLayout(DISPATCH_GREETING, bodyPaint, TABLE_WIDTH.toInt())
-        val thankYouLayout = staticLayout(THANK_YOU_NOTE, bodyPaint, 245)
+        val greetingText = if (input.isShipped) DISPATCH_GREETING else PURCHASE_GREETING
+        val thankYouText = if (input.isShipped) THANK_YOU_NOTE else THANK_YOU_SIMPLE_NOTE
+        val greetingLayout = staticLayout(greetingText, bodyPaint, TABLE_WIDTH.toInt())
+        val thankYouLayout = staticLayout(thankYouText, bodyPaint, 245)
 
         val descAvailWidth = (COL_DESC_WIDTH - 20f).toInt().coerceAtLeast(60)
         val rows = mutableListOf<MeasuredRow>()
@@ -318,14 +522,14 @@ object ShipmentReceiptGenerator {
 
         drawTopWaves(canvas)
         drawLogo(canvas, logoBitmap)
-        drawHeader(canvas, input, detailLayouts, greetingLayout, greetingY, regular, bold)
+        drawHeader(canvas, input, profile, detailLayouts, greetingLayout, greetingY, regular, bold)
         drawItemsTable(canvas, tableStartY, rows, regular)
         drawTotalsAndNote(canvas, totalsStartY, input.totalUsd, thankYouLayout, regular, bold)
 
         canvas.save()
         canvas.translate(0f, logicalHeight - MIN_LOGICAL_HEIGHT)
         drawBottomWaves(canvas)
-        drawFooterContacts(canvas, regular)
+        drawFooterContacts(canvas, regular, profile)
         canvas.restore()
 
         canvas.restore()
@@ -335,6 +539,7 @@ object ShipmentReceiptGenerator {
     private fun drawHeader(
         canvas: Canvas,
         input: ShipmentReceiptInput,
+        profile: BusinessProfile,
         detailLayouts: List<StaticLayout>,
         greetingLayout: StaticLayout,
         greetingY: Float,
@@ -347,7 +552,9 @@ object ShipmentReceiptGenerator {
             typeface = regular
             textAlign = Paint.Align.RIGHT
         }
-        val cleanDate = input.dateText.trim().ifBlank { BusinessDocumentPdfGenerator.defaultDateText() }
+        val cleanDate = input.dateText.trim().ifBlank {
+            BusinessDocumentPdfGenerator.defaultDateText(city = profile.displayCity)
+        }
         canvas.drawText(cleanDate, CONTENT_RIGHT + 12f, 105f, datePaint)
 
         val companyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -356,27 +563,30 @@ object ShipmentReceiptGenerator {
             typeface = bold
             isFakeBoldText = true
         }
-        canvas.drawText(COMPANY_NAME, CONTENT_LEFT + 3f, 154f, companyPaint)
+        canvas.drawText(profile.displayCompanyName, CONTENT_LEFT + 3f, 154f, companyPaint)
 
-        val rifPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_INK
-            textSize = 11.5f
-            typeface = regular
+        val taxIdText = profile.taxId.trim()
+        if (taxIdText.isNotEmpty()) {
+            val rifPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_INK
+                textSize = 11.5f
+                typeface = regular
+            }
+            canvas.drawText(taxIdText, CONTENT_LEFT + 3f, 177f, rifPaint)
         }
-        canvas.drawText(COMPANY_RIF, CONTENT_LEFT + 3f, 177f, rifPaint)
 
+        val docTitle = if (input.isShipped) DOCUMENT_TITLE else PURCHASE_TITLE
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             textSize = 22.5f
             typeface = bold
             isFakeBoldText = true
         }
-        canvas.drawText(DOCUMENT_TITLE, CONTENT_LEFT + 1f, 204f, titlePaint)
+        canvas.drawText(docTitle, CONTENT_LEFT + 1f, 204f, titlePaint)
 
-        // Green pill badge "✓ ENVIADO"
-        val badgeText = "✓ ENVIADO"
+        val badgeText = if (input.isShipped) "✓ ENVIADO" else "COMPROBANTE"
         val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_BADGE_TEXT
+            color = if (input.isShipped) COLOR_BADGE_TEXT else COLOR_NAVY
             textSize = 10f
             typeface = bold
             isFakeBoldText = true
@@ -384,7 +594,7 @@ object ShipmentReceiptGenerator {
         }
         val badgeW = badgeTextPaint.measureText(badgeText) + 20f
         val badgeH = 22f
-        val badgeLeft = (CONTENT_LEFT + titlePaint.measureText(DOCUMENT_TITLE) + 14f)
+        val badgeLeft = (CONTENT_LEFT + titlePaint.measureText(docTitle) + 14f)
             .coerceAtMost(CONTENT_RIGHT - badgeW)
         val badgeTop = 185f
         val badgeRect = RectF(badgeLeft, badgeTop, badgeLeft + badgeW, badgeTop + badgeH)
@@ -392,14 +602,17 @@ object ShipmentReceiptGenerator {
             badgeRect,
             badgeH / 2f,
             badgeH / 2f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_BADGE_BG; style = Paint.Style.FILL }
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (input.isShipped) COLOR_BADGE_BG else COLOR_ZEBRA
+                style = Paint.Style.FILL
+            }
         )
         canvas.drawRoundRect(
             badgeRect,
             badgeH / 2f,
             badgeH / 2f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = COLOR_BADGE_BORDER
+                color = if (input.isShipped) COLOR_BADGE_BORDER else COLOR_SLATE
                 style = Paint.Style.STROKE
                 strokeWidth = 1.1f
             }
@@ -623,7 +836,11 @@ object ShipmentReceiptGenerator {
         }, paint)
     }
 
-    private fun drawFooterContacts(canvas: Canvas, regular: Typeface) {
+    private fun drawFooterContacts(
+        canvas: Canvas,
+        regular: Typeface,
+        profile: BusinessProfile
+    ) {
         val cy = 791f
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE; textSize = 11f; typeface = regular
@@ -636,38 +853,48 @@ object ShipmentReceiptGenerator {
         }
         val fillOrange = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ORANGE; style = Paint.Style.FILL }
 
-        val phoneCx = 42f
-        canvas.drawCircle(phoneCx, cy, 11f, circlePaint)
-        canvas.drawPath(Path().apply {
-            moveTo(phoneCx - 4.2f, cy - 3.6f); lineTo(phoneCx - 2.0f, cy - 4.8f)
-            lineTo(phoneCx - 0.8f, cy - 2.4f); lineTo(phoneCx - 2.2f, cy - 1.2f)
-            cubicTo(phoneCx - 1.5f, cy + 0.5f, phoneCx - 0.3f, cy + 1.7f, phoneCx + 1.4f, cy + 2.3f)
-            lineTo(phoneCx + 2.6f, cy + 0.9f); lineTo(phoneCx + 4.9f, cy + 2.2f)
-            lineTo(phoneCx + 3.6f, cy + 4.5f)
-            cubicTo(phoneCx + 0.8f, cy + 5.1f, phoneCx - 4.9f, cy - 0.6f, phoneCx - 4.2f, cy - 3.6f)
-            close()
-        }, fillOrange)
-        canvas.drawText(FOOTER_PHONE, phoneCx + 17f, base, textPaint)
+        val phoneText = profile.phone.trim()
+        val emailText = profile.email.trim()
+        val handleText = profile.socialHandle.trim()
 
-        val mailCx = 178f
-        canvas.drawCircle(mailCx, cy, 11f, circlePaint)
-        val env = RectF(mailCx - 5.6f, cy - 3.8f, mailCx + 5.6f, cy + 3.8f)
-        canvas.drawRect(env, strokeOrange)
-        canvas.drawLine(env.left, env.top, mailCx, cy + 0.8f, strokeOrange)
-        canvas.drawLine(env.right, env.top, mailCx, cy + 0.8f, strokeOrange)
-        canvas.drawText(FOOTER_EMAIL, mailCx + 17f, base, textPaint)
-
-        val globeCx = 420f
-        val globe = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 1.2f
+        if (phoneText.isNotEmpty()) {
+            val phoneCx = 42f
+            canvas.drawCircle(phoneCx, cy, 11f, circlePaint)
+            canvas.drawPath(Path().apply {
+                moveTo(phoneCx - 4.2f, cy - 3.6f); lineTo(phoneCx - 2.0f, cy - 4.8f)
+                lineTo(phoneCx - 0.8f, cy - 2.4f); lineTo(phoneCx - 2.2f, cy - 1.2f)
+                cubicTo(phoneCx - 1.5f, cy + 0.5f, phoneCx - 0.3f, cy + 1.7f, phoneCx + 1.4f, cy + 2.3f)
+                lineTo(phoneCx + 2.6f, cy + 0.9f); lineTo(phoneCx + 4.9f, cy + 2.2f)
+                lineTo(phoneCx + 3.6f, cy + 4.5f)
+                cubicTo(phoneCx + 0.8f, cy + 5.1f, phoneCx - 4.9f, cy - 0.6f, phoneCx - 4.2f, cy - 3.6f)
+                close()
+            }, fillOrange)
+            canvas.drawText(phoneText, phoneCx + 17f, base, textPaint)
         }
-        val r = 9.2f
-        canvas.drawCircle(globeCx, cy, r, globe)
-        canvas.drawOval(RectF(globeCx - r * 0.48f, cy - r, globeCx + r * 0.48f, cy + r), globe)
-        canvas.drawLine(globeCx - r, cy, globeCx + r, cy, globe)
-        canvas.drawLine(globeCx - r * 0.84f, cy - r * 0.48f, globeCx + r * 0.84f, cy - r * 0.48f, globe)
-        canvas.drawLine(globeCx - r * 0.84f, cy + r * 0.48f, globeCx + r * 0.84f, cy + r * 0.48f, globe)
-        canvas.drawText(FOOTER_HANDLE, globeCx + 16f, base, textPaint)
+
+        if (emailText.isNotEmpty()) {
+            val mailCx = 178f
+            canvas.drawCircle(mailCx, cy, 11f, circlePaint)
+            val env = RectF(mailCx - 5.6f, cy - 3.8f, mailCx + 5.6f, cy + 3.8f)
+            canvas.drawRect(env, strokeOrange)
+            canvas.drawLine(env.left, env.top, mailCx, cy + 0.8f, strokeOrange)
+            canvas.drawLine(env.right, env.top, mailCx, cy + 0.8f, strokeOrange)
+            canvas.drawText(emailText, mailCx + 17f, base, textPaint)
+        }
+
+        if (handleText.isNotEmpty()) {
+            val globeCx = 420f
+            val globe = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 1.2f
+            }
+            val r = 9.2f
+            canvas.drawCircle(globeCx, cy, r, globe)
+            canvas.drawOval(RectF(globeCx - r * 0.48f, cy - r, globeCx + r * 0.48f, cy + r), globe)
+            canvas.drawLine(globeCx - r, cy, globeCx + r, cy, globe)
+            canvas.drawLine(globeCx - r * 0.84f, cy - r * 0.48f, globeCx + r * 0.84f, cy - r * 0.48f, globe)
+            canvas.drawLine(globeCx - r * 0.84f, cy + r * 0.48f, globeCx + r * 0.84f, cy + r * 0.48f, globe)
+            canvas.drawText(handleText, globeCx + 16f, base, textPaint)
+        }
     }
 
     private fun staticLayout(text: CharSequence, paint: TextPaint, width: Int): StaticLayout =

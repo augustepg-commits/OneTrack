@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -54,6 +55,7 @@ import com.example.data.share.ShareListingHelper
 import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -232,6 +234,23 @@ fun studioOutlinedFieldColors(): TextFieldColors {
     )
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
+private val Base64DecodeDispatcher = Dispatchers.Default.limitedParallelism(2)
+
+private fun base64Fingerprint(base64: String, maxSidePx: Int): String {
+    val len = base64.length
+    if (len <= 96) return "${maxSidePx}_${len}_$base64"
+    val p1 = len / 3
+    val p2 = (len * 2) / 3
+    return buildString(112) {
+        append(maxSidePx).append('_').append(len).append('_')
+        append(base64, 0, 24)
+        append(base64, p1, p1 + 24)
+        append(base64, p2, p2 + 24)
+        append(base64, len - 24, len)
+    }
+}
+
 private object Base64BitmapMemoryCache {
     private val maxKb = (Runtime.getRuntime().maxMemory() / 1024L / 8L)
         .toInt()
@@ -239,7 +258,7 @@ private object Base64BitmapMemoryCache {
 
     private val cache = object : LruCache<String, ImageBitmap>(maxKb) {
         override fun sizeOf(key: String, value: ImageBitmap): Int {
-            return ((value.width * value.height * 4) / 1024).coerceAtLeast(1)
+            return (value.asAndroidBitmap().allocationByteCount / 1024).coerceAtLeast(1)
         }
     }
 
@@ -258,8 +277,8 @@ private fun decodeSampledBase64Bitmap(base64: String, maxSidePx: Int): ImageBitm
         options.inJustDecodeBounds = true
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         var sampleSize = 1
-        while ((options.outWidth / sampleSize) > maxSidePx * 2 ||
-            (options.outHeight / sampleSize) > maxSidePx * 2
+        while ((options.outWidth / (sampleSize * 2)) >= maxSidePx ||
+            (options.outHeight / (sampleSize * 2)) >= maxSidePx
         ) {
             sampleSize *= 2
         }
@@ -277,7 +296,7 @@ fun ProductThumbnailImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    targetSizePx: Int = 420
+    targetSizePx: Int = 360
 ) {
     val ext = LocalOneStockColors.current
     val bgColor = ext.mediaSurface
@@ -296,30 +315,29 @@ fun ProductThumbnailImage(
                     }
                     .build()
             }
-            var remoteLoaded by remember(remoteUrl) { mutableStateOf(false) }
             var remoteError by remember(remoteUrl) { mutableStateOf(false) }
 
-            Box(modifier = modifier.background(bgColor)) {
-                if (remoteError && !localBase64.isNullOrBlank()) {
+            when {
+                remoteError && !localBase64.isNullOrBlank() -> {
                     Base64Image(
                         base64 = localBase64,
                         contentDescription = contentDescription,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = modifier,
                         contentScale = contentScale,
                         maxSidePx = targetSizePx
                     )
-                } else {
-                    if (!remoteLoaded) {
-                        PlaceholderPartBox(modifier = Modifier.fillMaxSize())
-                    }
+                }
+                remoteError -> {
+                    PlaceholderPartBox(modifier = modifier)
+                }
+                else -> {
                     AsyncImage(
                         model = request,
                         contentDescription = contentDescription,
                         contentScale = contentScale,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = modifier.background(bgColor),
                         onSuccess = {
-                            remoteLoaded = true
-                            remoteError = false
+                            if (remoteError) remoteError = false
                         },
                         onError = {
                             remoteError = true
@@ -349,23 +367,27 @@ fun Base64Image(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    maxSidePx: Int = 420
+    maxSidePx: Int = 360
 ) {
-    val cacheKey = remember(base64, maxSidePx) {
-        val head = if (base64.length > 24) base64.substring(0, 24) else base64
-        "${maxSidePx}_${base64.length}_${base64.hashCode()}_$head"
-    }
+    val cacheKey = remember(base64, maxSidePx) { base64Fingerprint(base64, maxSidePx) }
     val cachedBitmap = remember(cacheKey) { Base64BitmapMemoryCache.get(cacheKey) }
-    val imageBitmap by produceState(initialValue = cachedBitmap, key1 = cacheKey) {
-        if (value == null) {
-            val decoded = withContext(Dispatchers.Default) {
-                decodeSampledBase64Bitmap(base64, maxSidePx)
-            }
-            if (decoded != null) {
-                Base64BitmapMemoryCache.put(cacheKey, decoded)
-            }
-            value = decoded
+    if (cachedBitmap != null) {
+        Image(
+            bitmap = cachedBitmap,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier
+        )
+        return
+    }
+    val imageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = cacheKey) {
+        val decoded = withContext(Base64DecodeDispatcher) {
+            decodeSampledBase64Bitmap(base64, maxSidePx)
         }
+        if (decoded != null) {
+            Base64BitmapMemoryCache.put(cacheKey, decoded)
+        }
+        value = decoded
     }
     val bitmap = imageBitmap
     if (bitmap != null) {
