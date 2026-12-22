@@ -24,9 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.foundation.border
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,8 +59,10 @@ import com.example.data.model.Product
 import com.example.data.model.SaleChannel
 import com.example.data.model.SaleRecord
 import com.example.data.model.UiState
+import androidx.compose.ui.draw.clip
 import com.example.data.share.CsvExportHelper
 import com.example.data.share.ShareListingHelper
+import com.example.ui.components.rememberSkeletonPulseAlpha
 import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.viewmodel.CatalogFilter
@@ -233,9 +235,7 @@ fun SalesProfitScreen(
 
             when (salesState) {
                 is UiState.Loading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
+                    SalesProfitLoadingSkeleton()
                 }
                 is UiState.Error -> {
                     Box(
@@ -708,6 +708,51 @@ private fun InventoryFilterShortcutPill(
 }
 
 @Composable
+private fun SalesProfitLoadingSkeleton() {
+    val ext = LocalOneStockColors.current
+    val alpha = rememberSkeletonPulseAlpha("sales_profit_skeleton")
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        userScrollEnabled = false,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(2) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ext.cardSurface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(Modifier.fillMaxWidth(0.45f).height(14.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                Box(Modifier.fillMaxWidth(0.62f).height(34.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.weight(1f).height(26.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                    Box(Modifier.weight(1f).height(26.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                }
+            }
+        }
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ext.cardSurface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(Modifier.fillMaxWidth(0.5f).height(16.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+            }
+        }
+    }
+}
+
+@Composable
 private fun SmallStat(
     label: String,
     value: String,
@@ -731,3 +776,4 @@ private fun SmallStat(
         )
     }
 }
+

@@ -453,7 +453,7 @@ object PortableCatalogGenerator {
       const q = (query || '').trim().toLowerCase();
       const filtered = q ? ITEMS.filter(it => it.t.toLowerCase().includes(q)) : ITEMS;
       countBadge.textContent = filtered.length + (filtered.length === 1 ? ' disponible' : ' disponibles');
-      grid.innerHTML = '';
+      grid.replaceChildren();
 
       if (filtered.length === 0) {
         emptyState.style.display = 'block';

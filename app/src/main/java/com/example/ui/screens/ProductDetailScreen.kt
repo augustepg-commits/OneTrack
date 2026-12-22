@@ -3,6 +3,12 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -470,8 +476,12 @@ fun ProductDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val detailHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                                 Surface(
-                                    onClick = { onAdjustStock(-1L) },
+                                    onClick = {
+                                        detailHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                        onAdjustStock(-1L)
+                                    },
                                     enabled = product.stock > 0L,
                                     shape = CircleShape,
                                     color = ext.cardSurface,
@@ -485,17 +495,30 @@ fun ProductDetailScreen(
                                         Icon(Icons.Rounded.Remove, contentDescription = "Restar 1", modifier = Modifier.size(18.dp))
                                     }
                                 }
-                                Text(
-                                    text = "${product.stock}",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = InstrumentSansFontFamily,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 6.dp)
-                                )
+                                AnimatedContent(
+                                    targetState = product.stock,
+                                    transitionSpec = {
+                                        val dir = if (targetState > initialState) -1 else 1
+                                        (slideInVertically { h -> dir * h / 2 } + fadeIn()) togetherWith
+                                            (slideOutVertically { h -> -dir * h / 2 } + fadeOut())
+                                    },
+                                    label = "stock_count_anim"
+                                ) { animatedStock ->
+                                    Text(
+                                        text = "$animatedStock",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = InstrumentSansFontFamily,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 6.dp)
+                                    )
+                                }
                                 Surface(
-                                    onClick = { onAdjustStock(1L) },
+                                    onClick = {
+                                        detailHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                        onAdjustStock(1L)
+                                    },
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary,

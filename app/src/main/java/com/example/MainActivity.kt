@@ -12,6 +12,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,10 +35,13 @@ import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Receipt
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -100,6 +110,7 @@ import com.example.data.share.BusinessDocumentType
 import com.example.data.share.CsvExportHelper
 import com.example.data.share.PortableCatalogGenerator
 import com.example.data.share.ShareListingHelper
+import com.example.data.share.UrlShortenerHelper
 import com.example.ui.components.OneStockBottomBar
 import com.example.ui.components.OneStockMenuDrawerOverlay
 import com.example.ui.components.OneStockSettingsSheet
@@ -606,6 +617,13 @@ private fun AuthenticatedRepuestoApp(
     }
     var isSyncingLivePortal by remember { mutableStateOf(false) }
     var lastLiveSyncLabel by remember { mutableStateOf<String?>(null) }
+    var isShorteningLiveUrl by remember { mutableStateOf(false) }
+    var shortenedLiveUrl by remember(currentUserId) {
+        mutableStateOf(livePortalPrefs.getString("short_url", "").orEmpty())
+    }
+    var shortenedLiveSourceUrl by remember(currentUserId) {
+        mutableStateOf(livePortalPrefs.getString("short_source_url", "").orEmpty())
+    }
 
     val effectiveLiveSlug = remember(livePortalSlug, businessProfile.companyName, currentUserId) {
         if (LiveStoreSlugHelper.isValidSlug(livePortalSlug)) {
@@ -650,6 +668,11 @@ private fun AuthenticatedRepuestoApp(
         lastNotifiedWebOrderIds = currentNewIds
     }
 
+    val thumbnailsFingerprint = remember(inventoryViewModel.localThumbnails.size, inventoryViewModel.localThumbnails.entries.hashCode()) {
+        inventoryViewModel.localThumbnails.entries
+            .sortedBy { it.key }
+            .joinToString("|") { "${it.key}:${it.value.length}:${it.value.hashCode()}" }
+    }
     LaunchedEffect(
         isCloudOwner,
         livePortalEnabled,
@@ -657,7 +680,7 @@ private fun AuthenticatedRepuestoApp(
         productsState,
         allProducts,
         businessProfile,
-        inventoryViewModel.localThumbnails.size
+        thumbnailsFingerprint
     ) {
         if (!isCloudOwner || !livePortalEnabled || liveWebStoreRepo == null || productsState !is UiState.Success) {
             return@LaunchedEffect
@@ -748,9 +771,11 @@ private fun AuthenticatedRepuestoApp(
                         isLocalMode = isLocalMode,
                         isCollaboratorMode = isCollaboratorMode,
                         activeWorkspaceLabel = activeWorkspace.ownerLabel,
-                        pendingInvitesCount = pendingInvitesForMe.size + if (isCollaboratorMode) 0 else newWebOrdersCount,
+                        pendingInvitesCount = pendingInvitesForMe.size,
                         pendingShipmentsCount = if (isCollaboratorMode) 0 else pendingShipmentsCount,
+                        newWebOrdersCount = if (isCollaboratorMode) 0 else newWebOrdersCount,
                         onOpenPendingShipments = remember { { showPendingShipmentsDialog = true } },
+                        onOpenWebOrders = remember { { showWebOrdersDialog = true } },
                         onOpenMenu = remember { { showMenuDrawer = true } }
                     )
                 },
@@ -855,6 +880,44 @@ private fun AuthenticatedRepuestoApp(
                                     ),
                                     modifier = Modifier.testTag("rail_create_sale")
                                 )
+                                NavigationRailItem(
+                                    selected = false,
+                                    onClick = { showWebOrdersDialog = true },
+                                    icon = {
+                                        BadgedBox(
+                                            badge = {
+                                                if (newWebOrdersCount > 0) {
+                                                    Badge(
+                                                        containerColor = ext.warningContainer,
+                                                        contentColor = ext.onWarningContainer
+                                                    ) {
+                                                        Text(newWebOrdersCount.toString())
+                                                    }
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.ShoppingBag,
+                                                contentDescription = "Pedidos web"
+                                            )
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "Web",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer
+                                    ),
+                                    modifier = Modifier.testTag("rail_web_orders")
+                                )
                             }
                         }
                         VerticalDivider(
@@ -864,7 +927,18 @@ private fun AuthenticatedRepuestoApp(
                     }
 
                     Box(modifier = Modifier.weight(1f)) {
-                        when (currentTab) {
+                        AnimatedContent(
+                            targetState = currentTab,
+                            transitionSpec = {
+                                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                (fadeIn(animationSpec = tween(220)) +
+                                    slideInHorizontally(animationSpec = tween(220)) { w -> dir * (w / 14) }) togetherWith
+                                    (fadeOut(animationSpec = tween(160)) +
+                                        slideOutHorizontally(animationSpec = tween(160)) { w -> -dir * (w / 14) })
+                            },
+                            label = "main_tab_transition"
+                        ) { activeTab ->
+                            when (activeTab) {
                             MainTab.CATALOG -> CatalogScreen(
                                 productsState = productsState,
                                 filteredProducts = filteredProducts,
@@ -1035,6 +1109,7 @@ private fun AuthenticatedRepuestoApp(
                             }
                         }
                     }
+                    }
                 }
             }
 
@@ -1048,6 +1123,7 @@ private fun AuthenticatedRepuestoApp(
                 pendingInvitesCount = pendingInvitesForMe.size,
                 pendingShipmentsCount = if (isCollaboratorMode) 0 else pendingShipmentsCount,
                 newWebOrdersCount = if (isCollaboratorMode) 0 else newWebOrdersCount,
+                livePortalEnabled = isCloudOwner && livePortalEnabled,
                 onDismiss = { showMenuDrawer = false },
                 onOpenStatsTab = { currentTab = MainTab.SALES },
                 onOpenSalesHistory = { currentTab = MainTab.SALES_HISTORY },
@@ -1647,6 +1723,8 @@ private fun AuthenticatedRepuestoApp(
         } else {
             businessProfile.displayCompanyName.takeIf { it != "Mi Negocio" } ?: "Catálogo de Repuestos"
         }
+        val currentPortalUrl = LiveStoreSlugHelper.buildPortalUrl(livePortalBaseUrl, effectiveLiveSlug)
+        val validShortUrl = if (shortenedLiveSourceUrl == currentPortalUrl) shortenedLiveUrl else ""
         SharePortableCatalogDialog(
             availableCount = availableProducts.size,
             defaultCatalogTitle = defaultStoreTitle,
@@ -1658,6 +1736,36 @@ private fun AuthenticatedRepuestoApp(
             isSyncingLive = isSyncingLivePortal,
             lastSyncLabel = lastLiveSyncLabel,
             newWebOrdersCount = newWebOrdersCount,
+            shortenedUrl = validShortUrl,
+            suggestedShortAlias = UrlShortenerHelper.suggestAlias(effectiveLiveSlug),
+            isShorteningUrl = isShorteningLiveUrl,
+            onShortenLiveUrl = { longUrl, customAlias ->
+                isShorteningLiveUrl = true
+                scope.launch {
+                    val result = UrlShortenerHelper.shorten(longUrl, customAlias)
+                    result.onSuccess { shortened ->
+                        shortenedLiveUrl = shortened.shortUrl
+                        shortenedLiveSourceUrl = longUrl
+                        livePortalPrefs.edit()
+                            .putString("short_url", shortened.shortUrl)
+                            .putString("short_source_url", longUrl)
+                            .apply()
+                        val msg = if (shortened.usedCustomAlias) {
+                            "Enlace corto creado: ${shortened.shortUrl}"
+                        } else {
+                            "Enlace corto creado con ${shortened.provider} (el alias ya estaba en uso o no aplicaba)"
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            err.message ?: "No se pudo acortar el enlace.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    isShorteningLiveUrl = false
+                }
+            },
             onToggleLivePortal = { enabled, storeName, baseUrl ->
                 val repo = liveWebStoreRepo ?: return@SharePortableCatalogDialog
                 val cleanBase = baseUrl.trim().ifBlank { LiveStoreSlugHelper.DEFAULT_HOSTING_BASE_URL }

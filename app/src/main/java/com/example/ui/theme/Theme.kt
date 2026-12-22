@@ -65,9 +65,9 @@ private val LightOneStockExtended = OneStockExtendedColors(
     badgeWarningFg = OneStockOnWarningContainer,
     badgeOutBg = OneStockLightErrorContainer,
     badgeOutFg = OneStockLightOnErrorContainer,
-    aiAccent = Color(0xFF6D28D9),
-    aiContainer = Color(0xFFEDE9FE),
-    onAiContainer = Color(0xFF2E1065)
+    aiAccent = OneStockLightAiAccent,
+    aiContainer = OneStockLightAiContainer,
+    onAiContainer = OneStockLightOnAiContainer
 )
 
 private val DarkOneStockExtended = OneStockExtendedColors(
@@ -90,9 +90,9 @@ private val DarkOneStockExtended = OneStockExtendedColors(
     badgeWarningFg = OneStockDarkOnWarningContainer,
     badgeOutBg = OneStockDarkErrorContainer,
     badgeOutFg = OneStockDarkOnErrorContainer,
-    aiAccent = Color(0xFFC4B5FD),
-    aiContainer = Color(0xFF251E42),
-    onAiContainer = Color(0xFFE9DDFF)
+    aiAccent = OneStockDarkAiAccent,
+    aiContainer = OneStockDarkAiContainer,
+    onAiContainer = OneStockDarkOnAiContainer
 )
 
 val LocalOneStockColors = staticCompositionLocalOf { LightOneStockExtended }

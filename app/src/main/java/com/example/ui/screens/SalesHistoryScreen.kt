@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +42,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -77,6 +83,7 @@ import com.example.data.share.BusinessDocumentDraft
 import com.example.data.share.CsvExportHelper
 import com.example.data.share.ShareListingHelper
 import com.example.data.share.ShipmentReceiptGenerator
+import com.example.ui.components.rememberSkeletonPulseAlpha
 import com.example.ui.components.studioOutlinedFieldColors
 import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalOneStockColors
@@ -457,9 +464,7 @@ fun SalesHistoryScreen(
 
             when (salesState) {
                 is UiState.Loading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
+                    SalesHistoryLoadingSkeleton()
                 }
                 is UiState.Error -> {
                     Box(
@@ -472,251 +477,277 @@ fun SalesHistoryScreen(
                     }
                 }
                 is UiState.Success -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    AnimatedContent(
+                        targetState = selectedSection,
+                        transitionSpec = {
+                            val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                            (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 8 * dir })
+                                .togetherWith(fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { -it / 10 * dir })
+                        },
+                        label = "sales_history_section_anim",
                         modifier = Modifier.fillMaxSize()
-                    ) {
-                        if (visibleOrders.isNotEmpty()) {
-                            item(key = "history_summary") {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = ext.cardSurface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("sales_history_summary_card")
-                                ) {
-                                    Column(
+                    ) { activeSection ->
+                        val sectionOrders = if (activeSection == CompletedSalesSection.SHIPPED) {
+                            filteredShippedOrders
+                        } else {
+                            filteredCompletedOrders
+                        }
+                        val secRevenue = sectionOrders.sumOf { it.totalRevenueUsd }
+                        val secCollected = sectionOrders.sumOf { it.paidAmountUsd }
+                        val secPending = sectionOrders.sumOf { it.pendingAmountUsd }
+                        val secProfit = sectionOrders.sumOf { it.totalProfitUsd }
+                        val secUnits = sectionOrders.sumOf { it.totalUnits }
+                        LazyColumn(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (sectionOrders.isNotEmpty()) {
+                                item(key = "history_summary") {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = ext.cardSurface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            .animateItem()
+                                            .testTag("sales_history_summary_card")
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            if (selectedSection == CompletedSalesSection.ALL) {
-                                                HistoryMetric(
-                                                    label = "Ventas concretadas",
-                                                    value = visibleOrders.size.toString()
-                                                )
-                                                HistoryMetric(
-                                                    label = "Pedidos enviados",
-                                                    value = filteredShippedOrders.size.toString()
-                                                )
-                                            } else {
-                                                HistoryMetric(
-                                                    label = "Pedidos enviados",
-                                                    value = visibleOrders.size.toString()
-                                                )
-                                                HistoryMetric(
-                                                    label = "Total concretadas",
-                                                    value = filteredCompletedOrders.size.toString()
-                                                )
-                                            }
-                                        }
-                                        HorizontalDivider(
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                                        )
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            HistoryMetric("Total", ShareListingHelper.formatUsd(totalRevenue))
-                                            HistoryMetric(
-                                                label = "Ganancia",
-                                                value = ShareListingHelper.formatSignedUsd(totalProfit),
-                                                isPositive = totalProfit >= 0.0,
-                                                highlight = true
-                                            )
-                                            HistoryMetric(
-                                                label = "Unidades",
-                                                value = if (totalUnits == 1L) "1 ud" else "$totalUnits uds"
-                                            )
-                                        }
-                                        if (totalPending > 0.005) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
+                                                if (activeSection == CompletedSalesSection.ALL) {
+                                                    HistoryMetric(
+                                                        label = "Ventas concretadas",
+                                                        value = sectionOrders.size.toString()
+                                                    )
+                                                    HistoryMetric(
+                                                        label = "Pedidos enviados",
+                                                        value = filteredShippedOrders.size.toString()
+                                                    )
+                                                } else {
+                                                    HistoryMetric(
+                                                        label = "Pedidos enviados",
+                                                        value = sectionOrders.size.toString()
+                                                    )
+                                                    HistoryMetric(
+                                                        label = "Total concretadas",
+                                                        value = filteredCompletedOrders.size.toString()
+                                                    )
+                                                }
+                                            }
+                                            HorizontalDivider(
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                HistoryMetric("Total", ShareListingHelper.formatUsd(secRevenue))
                                                 HistoryMetric(
-                                                    label = "Cobrado",
-                                                    value = ShareListingHelper.formatUsd(totalCollected),
-                                                    isPositive = true,
+                                                    label = "Ganancia",
+                                                    value = ShareListingHelper.formatSignedUsd(secProfit),
+                                                    isPositive = secProfit >= 0.0,
                                                     highlight = true
                                                 )
                                                 HistoryMetric(
-                                                    label = "Por cobrar",
-                                                    value = ShareListingHelper.formatUsd(totalPending),
-                                                    isPositive = false,
-                                                    highlight = true
+                                                    label = "Unidades",
+                                                    value = if (secUnits == 1L) "1 ud" else "$secUnits uds"
                                                 )
+                                            }
+                                            if (secPending > 0.005) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    HistoryMetric(
+                                                        label = "Cobrado",
+                                                        value = ShareListingHelper.formatUsd(secCollected),
+                                                        isPositive = true,
+                                                        highlight = true
+                                                    )
+                                                    HistoryMetric(
+                                                        label = "Por cobrar",
+                                                        value = ShareListingHelper.formatUsd(secPending),
+                                                        isPositive = false,
+                                                        highlight = true
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        if (visibleOrders.isEmpty()) {
-                            item(key = "history_empty") {
-                                val isShippedTab = selectedSection == CompletedSalesSection.SHIPPED
-                                val hasAnyBase = if (isShippedTab) totalShippedAllTime > 0 else completedOrders.isNotEmpty()
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = ext.cardSurface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(28.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            if (sectionOrders.isEmpty()) {
+                                item(key = "history_empty") {
+                                    val isShippedTab = activeSection == CompletedSalesSection.SHIPPED
+                                    val hasAnyBase = if (isShippedTab) totalShippedAllTime > 0 else completedOrders.isNotEmpty()
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = ext.cardSurface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = ext.surfaceInput,
-                                            modifier = Modifier.size(54.dp)
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(28.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = if (isShippedTab) {
-                                                        Icons.Outlined.LocalShipping
-                                                    } else {
-                                                        Icons.Outlined.CheckCircleOutline
-                                                    },
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(28.dp)
-                                                )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = ext.surfaceInput,
+                                                modifier = Modifier.size(54.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = if (isShippedTab) {
+                                                            Icons.Outlined.LocalShipping
+                                                        } else {
+                                                            Icons.Outlined.CheckCircleOutline
+                                                        },
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(28.dp)
+                                                    )
+                                                }
                                             }
-                                        }
-                                        Text(
-                                            text = when {
-                                                hasAnyBase && isShippedTab -> "Sin pedidos enviados que coincidan"
-                                                hasAnyBase -> "Sin ventas que coincidan"
-                                                isShippedTab -> "Aún no tienes pedidos enviados"
-                                                else -> "Aún no tienes ventas concretadas"
-                                            },
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            textAlign = TextAlign.Center
-                                        )
-                                        if (!hasAnyBase) {
                                             Text(
-                                                text = if (isShippedTab) {
-                                                    "Cuando marques un pedido como enviado en Pedidos por enviar, aparecerá aquí."
-                                                } else {
-                                                    "Aquí verás tus ventas directas y los pedidos que marques como enviados."
+                                                text = when {
+                                                    hasAnyBase && isShippedTab -> "Sin pedidos enviados que coincidan"
+                                                    hasAnyBase -> "Sin ventas que coincidan"
+                                                    isShippedTab -> "Aún no tienes pedidos enviados"
+                                                    else -> "Aún no tienes ventas concretadas"
                                                 },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 textAlign = TextAlign.Center
                                             )
+                                            if (!hasAnyBase) {
+                                                Text(
+                                                    text = if (isShippedTab) {
+                                                        "Cuando marques un pedido como enviado en Pedidos por enviar, aparecerá aquí."
+                                                    } else {
+                                                        "Aquí verás tus ventas directas y los pedidos que marques como enviados."
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    textAlign = TextAlign.Center
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        } else if (selectedSection == CompletedSalesSection.SHIPPED) {
-                            items(visibleOrders, key = { "ship_${it.orderId}" }) { order ->
-                                ShippedOrderCard(
-                                    order = order,
-                                    productsById = productsById,
-                                    localPhotosByProduct = localPhotosByProduct,
-                                    onEnsurePhotosLoaded = onEnsurePhotosLoaded,
-                                    onTogglePaid = {
-                                        onToggleOrderPaid(order.sales.map { it.id }, !order.isPaid)
-                                    },
-                                    onEditClick = { editingOrder = order },
-                                    onReturnToPendingClick = { orderToReturn = order },
-                                    onRecordPaymentClick = { payingOrder = order },
-                                    onShareReceiptClick = {
-                                        scope.launch {
-                                            ShipmentReceiptGenerator.shareReceiptAndOptionalProofBase64(
-                                                context = context,
-                                                input = order.toReceiptInput(businessProfile),
-                                                proofBase64 = order.dispatchProofBase64,
-                                                rawPhone = order.customerPhone,
-                                                profile = businessProfile
-                                            ).onFailure { err ->
-                                                Toast.makeText(
-                                                    context,
-                                                    err.message ?: "No se pudo compartir el recibo.",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
+                            } else if (activeSection == CompletedSalesSection.SHIPPED) {
+                                items(sectionOrders, key = { "ship_${it.orderId}" }) { order ->
+                                    Box(modifier = Modifier.animateItem()) {
+                                        ShippedOrderCard(
+                                            order = order,
+                                            productsById = productsById,
+                                            localPhotosByProduct = localPhotosByProduct,
+                                            onEnsurePhotosLoaded = onEnsurePhotosLoaded,
+                                            onTogglePaid = {
+                                                onToggleOrderPaid(order.sales.map { it.id }, !order.isPaid)
+                                            },
+                                            onEditClick = { editingOrder = order },
+                                            onReturnToPendingClick = { orderToReturn = order },
+                                            onRecordPaymentClick = { payingOrder = order },
+                                            onShareReceiptClick = {
+                                                scope.launch {
+                                                    ShipmentReceiptGenerator.shareReceiptAndOptionalProofBase64(
+                                                        context = context,
+                                                        input = order.toReceiptInput(businessProfile),
+                                                        proofBase64 = order.dispatchProofBase64,
+                                                        rawPhone = order.customerPhone,
+                                                        profile = businessProfile
+                                                    ).onFailure { err ->
+                                                        Toast.makeText(
+                                                            context,
+                                                            err.message ?: "No se pudo compartir el recibo.",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            },
+                                            onCreateDeliveryNoteClick = {
+                                                onCreateDeliveryNote(order.toDeliveryNoteDraft(businessProfile))
+                                            },
+                                            onViewProofClick = { viewingProofOrder = order },
+                                            onWhatsAppClick = {
+                                                val phone = order.customerPhone ?: return@ShippedOrderCard
+                                                ShareListingHelper.openWhatsAppChat(
+                                                    context = context,
+                                                    rawPhone = phone,
+                                                    message = order.buildWhatsAppQuickMessage(businessProfile)
+                                                ).onFailure { err ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        err.message ?: "No se pudo abrir WhatsApp.",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
                                             }
-                                        }
-                                    },
-                                    onCreateDeliveryNoteClick = {
-                                        onCreateDeliveryNote(order.toDeliveryNoteDraft(businessProfile))
-                                    },
-                                    onViewProofClick = { viewingProofOrder = order },
-                                    onWhatsAppClick = {
-                                        val phone = order.customerPhone ?: return@ShippedOrderCard
-                                        ShareListingHelper.openWhatsAppChat(
-                                            context = context,
-                                            rawPhone = phone,
-                                            message = order.buildWhatsAppQuickMessage(businessProfile)
-                                        ).onFailure { err ->
-                                            Toast.makeText(
-                                                context,
-                                                err.message ?: "No se pudo abrir WhatsApp.",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
+                                        )
                                     }
-                                )
-                            }
-                        } else {
-                            items(visibleOrders, key = { it.orderId }) { order ->
-                                CompletedSaleOrderCard(
-                                    order = order,
-                                    productsById = productsById,
-                                    localPhotosByProduct = localPhotosByProduct,
-                                    onEnsurePhotosLoaded = onEnsurePhotosLoaded,
-                                    onEditClick = { editingOrder = order },
-                                    onVoidClick = { orderToVoid = order },
-                                    onRecordPaymentClick = { payingOrder = order },
-                                    onShareReceiptClick = {
-                                        scope.launch {
-                                            ShipmentReceiptGenerator.shareReceiptAndOptionalProofBase64(
-                                                context = context,
-                                                input = order.toReceiptInput(businessProfile),
-                                                proofBase64 = order.dispatchProofBase64,
-                                                rawPhone = order.customerPhone,
-                                                profile = businessProfile
-                                            ).onFailure { err ->
-                                                Toast.makeText(
-                                                    context,
-                                                    err.message ?: "No se pudo compartir el recibo.",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
+                                }
+                            } else {
+                                items(sectionOrders, key = { it.orderId }) { order ->
+                                    Box(modifier = Modifier.animateItem()) {
+                                        CompletedSaleOrderCard(
+                                            order = order,
+                                            productsById = productsById,
+                                            localPhotosByProduct = localPhotosByProduct,
+                                            onEnsurePhotosLoaded = onEnsurePhotosLoaded,
+                                            onEditClick = { editingOrder = order },
+                                            onVoidClick = { orderToVoid = order },
+                                            onRecordPaymentClick = { payingOrder = order },
+                                            onShareReceiptClick = {
+                                                scope.launch {
+                                                    ShipmentReceiptGenerator.shareReceiptAndOptionalProofBase64(
+                                                        context = context,
+                                                        input = order.toReceiptInput(businessProfile),
+                                                        proofBase64 = order.dispatchProofBase64,
+                                                        rawPhone = order.customerPhone,
+                                                        profile = businessProfile
+                                                    ).onFailure { err ->
+                                                        Toast.makeText(
+                                                            context,
+                                                            err.message ?: "No se pudo compartir el recibo.",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            },
+                                            onCreateDeliveryNoteClick = {
+                                                onCreateDeliveryNote(order.toDeliveryNoteDraft(businessProfile))
+                                            },
+                                            onViewProofClick = { viewingProofOrder = order },
+                                            onWhatsAppClick = {
+                                                val phone = order.customerPhone ?: return@CompletedSaleOrderCard
+                                                ShareListingHelper.openWhatsAppChat(
+                                                    context = context,
+                                                    rawPhone = phone,
+                                                    message = order.buildWhatsAppQuickMessage(businessProfile)
+                                                ).onFailure { err ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        err.message ?: "No se pudo abrir WhatsApp.",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
                                             }
-                                        }
-                                    },
-                                    onCreateDeliveryNoteClick = {
-                                        onCreateDeliveryNote(order.toDeliveryNoteDraft(businessProfile))
-                                    },
-                                    onViewProofClick = { viewingProofOrder = order },
-                                    onWhatsAppClick = {
-                                        val phone = order.customerPhone ?: return@CompletedSaleOrderCard
-                                        ShareListingHelper.openWhatsAppChat(
-                                            context = context,
-                                            rawPhone = phone,
-                                            message = order.buildWhatsAppQuickMessage(businessProfile)
-                                        ).onFailure { err ->
-                                            Toast.makeText(
-                                                context,
-                                                err.message ?: "No se pudo abrir WhatsApp.",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
+                                        )
                                     }
-                                )
+                                }
                             }
                         }
                     }
@@ -849,6 +880,58 @@ fun SalesHistoryScreen(
 }
 
 @Composable
+private fun SalesHistoryLoadingSkeleton() {
+    val ext = LocalOneStockColors.current
+    val alpha = rememberSkeletonPulseAlpha("sales_history_skeleton")
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        userScrollEnabled = false,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ext.cardSurface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Box(Modifier.size(width = 110.dp, height = 18.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                    Box(Modifier.size(width = 90.dp, height = 18.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Box(Modifier.size(width = 80.dp, height = 16.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                    Box(Modifier.size(width = 92.dp, height = 16.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                    Box(Modifier.size(width = 58.dp, height = 16.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                }
+            }
+        }
+        items(4) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ext.cardSurface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Box(Modifier.fillMaxWidth(0.56f).height(16.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                    Box(Modifier.size(width = 72.dp, height = 22.dp).clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                }
+                Box(Modifier.fillMaxWidth(0.42f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+                Box(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)))
+            }
+        }
+    }
+}
+
+@Composable
 private fun HistoryMetric(
     label: String,
     value: String,
@@ -877,3 +960,4 @@ private fun HistoryMetric(
         )
     }
 }
+

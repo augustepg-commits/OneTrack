@@ -917,7 +917,7 @@ object BusinessDocumentPdfGenerator {
     private fun drawBottomWaves(canvas: Canvas) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
-        // Sweeping gray band rising toward the right edge (no BCV seal)
+        // Sweeping gray band rising toward the right edge
         paint.color = COLOR_GRAY_BOTTOM
         val grayWave = Path().apply {
             moveTo(0f, 678f)

@@ -96,6 +96,14 @@ val OneStockDarkOnWarning = Color(0xFF382602)
 val OneStockDarkWarningContainer = Color(0xFF33270D)
 val OneStockDarkOnWarningContainer = Color(0xFFFDE39C)
 
+val OneStockLightAiAccent = Color(0xFF6D28D9)
+val OneStockLightAiContainer = Color(0xFFEDE9FE)
+val OneStockLightOnAiContainer = Color(0xFF2E1065)
+
+val OneStockDarkAiAccent = Color(0xFFC4B5FD)
+val OneStockDarkAiContainer = Color(0xFF251E42)
+val OneStockDarkOnAiContainer = Color(0xFFE9DDFF)
+
 // Legacy/Accent compatibility tokens harmonized with OneStock
 val StudioCanvas = OneStockDarkBackground
 val StudioIsland = OneStockDarkSurfaceContainerLow

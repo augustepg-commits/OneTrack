@@ -2,6 +2,9 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +65,7 @@ import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.ui.draw.scale
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
@@ -130,7 +135,9 @@ fun OneStockTopBar(
     activeWorkspaceLabel: String,
     pendingInvitesCount: Int,
     pendingShipmentsCount: Int = 0,
+    newWebOrdersCount: Int = 0,
     onOpenPendingShipments: () -> Unit = {},
+    onOpenWebOrders: () -> Unit = {},
     onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -174,7 +181,54 @@ fun OneStockTopBar(
                 }
             }
 
+            val bothPillsVisible = !isCollaboratorMode && newWebOrdersCount > 0 && pendingShipmentsCount > 0
+            val pillHorizontalPadding = if (bothPillsVisible) 7.dp else 10.dp
+            val pillGap = if (bothPillsVisible) 3.dp else 5.dp
+            val pillSpacer = if (bothPillsVisible) 2.dp else 4.dp
+
+            if (newWebOrdersCount > 0 && !isCollaboratorMode) {
+                val webBadgeText = if (newWebOrdersCount > 99) "99+" else newWebOrdersCount.toString()
+                Surface(
+                    onClick = onOpenWebOrders,
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(34.dp)
+                        .semantics {
+                            contentDescription = "$newWebOrdersCount pedidos web nuevos"
+                        }
+                        .testTag("topbar_web_orders_pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = pillHorizontalPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(pillGap)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ShoppingBag,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = webBadgeText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = InstrumentSansFontFamily,
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(pillSpacer))
+            }
+
             if (pendingShipmentsCount > 0 && !isCollaboratorMode) {
+                val shipBadgeText = if (pendingShipmentsCount > 99) "99+" else pendingShipmentsCount.toString()
                 Surface(
                     onClick = onOpenPendingShipments,
                     shape = RoundedCornerShape(999.dp),
@@ -189,28 +243,29 @@ fun OneStockTopBar(
                         .testTag("topbar_pending_shipments_pill")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
+                        modifier = Modifier.padding(horizontal = pillHorizontalPadding),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(pillGap)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.LocalShipping,
                             contentDescription = null,
                             tint = ext.warning,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = pendingShipmentsCount.toString(),
+                            text = shipBadgeText,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = InstrumentSansFontFamily,
                                 fontFeatureSettings = "tnum",
                                 fontWeight = FontWeight.Bold
                             ),
+                            maxLines = 1,
                             color = ext.onWarningContainer
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(pillSpacer))
             }
 
             BadgedBox(
@@ -287,40 +342,50 @@ fun OneStockBottomBar(
                     .testTag("nav_catalog")
             )
 
-            // Center: Elevated + Agregar button
+            // Center: Elevated + Agregar button with ripple, tonal shadow & press scale
+            val addHaptic = LocalHapticFeedback.current
+            val addInteraction = remember { MutableInteractionSource() }
+            val isAddPressed by addInteraction.collectIsPressedAsState()
+            val addScale by animateFloatAsState(
+                targetValue = if (isAddPressed) 0.92f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
+                label = "add_fab_scale"
+            )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
                     .weight(1f)
                     .minimumInteractiveComponentSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onAddClick
-                    )
                     .testTag("catalog_main_fab")
             ) {
                 Surface(
+                    onClick = {
+                        addHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onAddClick()
+                    },
+                    interactionSource = addInteraction,
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    border = BorderStroke(4.dp, ext.topBarSurface),
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(3.dp, ext.topBarSurface),
                     modifier = Modifier
                         .offset(y = (-14).dp)
-                        .size(52.dp)
+                        .scale(addScale)
+                        .size(54.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "Agregar repuesto",
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }
                 Text(
                     text = "Agregar",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     modifier = Modifier.offset(y = (-12).dp)
@@ -417,6 +482,7 @@ fun OneStockMenuDrawerOverlay(
     pendingInvitesCount: Int,
     pendingShipmentsCount: Int = 0,
     newWebOrdersCount: Int = 0,
+    livePortalEnabled: Boolean = false,
     onDismiss: () -> Unit,
     onOpenStatsTab: () -> Unit,
     onOpenSalesHistory: () -> Unit,
@@ -467,8 +533,14 @@ fun OneStockMenuDrawerOverlay(
 
     AnimatedVisibility(
         visible = visible,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        enter = slideInHorizontally(
+            animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
+            initialOffsetX = { it }
+        ) + fadeIn(),
+        exit = slideOutHorizontally(
+            animationSpec = spring(dampingRatio = 0.92f, stiffness = 480f),
+            targetOffsetX = { it }
+        ) + fadeOut()
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -793,6 +865,19 @@ fun OneStockMenuDrawerOverlay(
                             icon = Icons.Outlined.Language,
                             iconTint = MaterialTheme.colorScheme.primary,
                             label = "Catálogo web",
+                            badgeText = if (!isCollaboratorMode) {
+                                if (livePortalEnabled) "En vivo" else "Apagado"
+                            } else null,
+                            badgeContainerColor = if (livePortalEnabled) {
+                                ext.successContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            badgeContentColor = if (livePortalEnabled) {
+                                ext.onSuccessContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             onClick = {
                                 onDismiss()
                                 onOpenPortableCatalog()

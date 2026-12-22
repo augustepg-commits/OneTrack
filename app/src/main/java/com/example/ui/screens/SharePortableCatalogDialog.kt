@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +26,8 @@ import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -48,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +77,10 @@ fun SharePortableCatalogDialog(
     isSyncingLive: Boolean = false,
     lastSyncLabel: String? = null,
     newWebOrdersCount: Int = 0,
+    shortenedUrl: String = "",
+    suggestedShortAlias: String = "",
+    isShorteningUrl: Boolean = false,
+    onShortenLiveUrl: (longUrl: String, customAlias: String) -> Unit = { _, _ -> },
     onToggleLivePortal: (enabled: Boolean, storeName: String, baseUrl: String) -> Unit = { _, _, _ -> },
     onSyncLiveNow: (storeName: String, baseUrl: String) -> Unit = { _, _ -> },
     onCopyLiveUrl: (url: String) -> Unit = {},
@@ -81,6 +91,7 @@ fun SharePortableCatalogDialog(
     onPreviewMiniWeb: (catalogTitle: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val ext = LocalOneStockColors.current
     var catalogTitle by remember(defaultCatalogTitle) {
         mutableStateOf(defaultCatalogTitle.ifBlank { "Catálogo de Repuestos" })
@@ -88,7 +99,11 @@ fun SharePortableCatalogDialog(
     var baseUrlInput by remember(livePortalBaseUrl) {
         mutableStateOf(livePortalBaseUrl.ifBlank { LiveStoreSlugHelper.DEFAULT_HOSTING_BASE_URL })
     }
+    var aliasInput by remember(suggestedShortAlias) {
+        mutableStateOf(suggestedShortAlias)
+    }
     var showAdvancedUrl by remember { mutableStateOf(false) }
+    var showQrDialog by remember { mutableStateOf(false) }
 
     val cleanTitle = catalogTitle.trim().ifBlank { "Catálogo de Repuestos" }
     val portalUrl = remember(baseUrlInput, livePortalSlug) {
@@ -283,8 +298,9 @@ fun SharePortableCatalogDialog(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    val linkToShare = shortenedUrl.ifBlank { portalUrl }
                                     Button(
-                                        onClick = { onShareLiveUrlWhatsApp(portalUrl, cleanTitle) },
+                                        onClick = { onShareLiveUrlWhatsApp(linkToShare, cleanTitle) },
                                         shape = RoundedCornerShape(999.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp),
                                         colors = ButtonDefaults.buttonColors(
@@ -302,7 +318,11 @@ fun SharePortableCatalogDialog(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Compartir enlace", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = if (shortenedUrl.isNotBlank()) "Compartir corto" else "Compartir enlace",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                     OutlinedButton(
                                         onClick = { onSyncLiveNow(cleanTitle, baseUrlInput.trim()) },
@@ -327,6 +347,159 @@ fun SharePortableCatalogDialog(
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text("Sincronizar", maxLines = 1)
                                         }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val linkToOpen = shortenedUrl.ifBlank { portalUrl }
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(linkToOpen))
+                                                context.startActivity(intent)
+                                            }.onFailure {
+                                                Toast.makeText(
+                                                    context,
+                                                    "No se encontró un navegador para abrir el enlace.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        },
+                                        enabled = linkToOpen.isNotBlank() && !portalUrl.contains("tu-usuario.github.io"),
+                                        shape = RoundedCornerShape(999.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("open_live_portal_browser_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Abrir web", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showQrDialog = true },
+                                        enabled = linkToOpen.isNotBlank() && !portalUrl.contains("tu-usuario.github.io"),
+                                        shape = RoundedCornerShape(999.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("show_live_portal_qr_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.QrCode2,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Ver QR", maxLines = 1)
+                                    }
+                                }
+
+                                // Real URL Shortener with custom alias (is.gd + TinyURL fallback)
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.background,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Link,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Acortador de enlace",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = aliasInput,
+                                                onValueChange = { aliasInput = it.take(30) },
+                                                label = { Text("Nombre corto (alias)") },
+                                                placeholder = { Text("onetrack_mi_tienda") },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = studioOutlinedFieldColors(),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("live_portal_alias_input")
+                                            )
+                                            Button(
+                                                onClick = { onShortenLiveUrl(portalUrl, aliasInput) },
+                                                enabled = !isShorteningUrl && !portalUrl.contains("tu-usuario.github.io"),
+                                                shape = RoundedCornerShape(999.dp),
+                                                contentPadding = PaddingValues(horizontal = 14.dp),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("shorten_live_portal_url_button")
+                                            ) {
+                                                if (isShorteningUrl) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(18.dp),
+                                                        color = MaterialTheme.colorScheme.onPrimary,
+                                                        strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    Text("Acortar", maxLines = 1)
+                                                }
+                                            }
+                                        }
+                                        if (shortenedUrl.isNotBlank()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = shortenedUrl,
+                                                    style = OneStockMonoSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = ext.success,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                IconButton(
+                                                    onClick = { onCopyLiveUrl(shortenedUrl) },
+                                                    modifier = Modifier.testTag("copy_short_url_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.ContentCopy,
+                                                        contentDescription = "Copiar enlace corto",
+                                                        tint = ext.success,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = "Genera un enlace corto real (is.gd/onetrack_... o TinyURL). Para usar un dominio propio como OneTrack.com debes comprarlo y vincularlo en GitHub Pages.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
 
@@ -480,4 +653,14 @@ fun SharePortableCatalogDialog(
             }
         }
     }
+
+    if (showQrDialog && portalUrl.isNotBlank()) {
+        StoreQrCodeDialog(
+            storeName = cleanTitle,
+            url = shortenedUrl.ifBlank { portalUrl },
+            onCopyUrl = onCopyLiveUrl,
+            onDismiss = { showQrDialog = false }
+        )
+    }
 }
+

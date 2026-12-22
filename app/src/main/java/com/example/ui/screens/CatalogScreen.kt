@@ -4,6 +4,12 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -467,9 +473,7 @@ fun CatalogScreen(
 
             when (productsState) {
                 is UiState.Loading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
+                    CatalogLoadingSkeletonGrid()
                 }
                 is UiState.Error -> {
                     Box(
@@ -710,7 +714,8 @@ fun CatalogScreen(
                                                 val currentQty = (multiSaleCart[product.id] ?: 0).coerceAtLeast(1)
                                                 multiSaleCart = multiSaleCart + (product.id to currentQty)
                                             }
-                                        }
+                                        },
+                                        modifier = Modifier.animateItem()
                                     )
                                 }
                             }
@@ -1224,6 +1229,72 @@ private fun ProductCardThumbnail(
     )
 }
 
+@Composable
+private fun CatalogLoadingSkeletonGrid() {
+    val ext = LocalOneStockColors.current
+    val transition = rememberInfiniteTransition(label = "catalog_skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.9f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "skeleton_alpha"
+    )
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 160.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        userScrollEnabled = false,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(6) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CatalogCardShape)
+                    .background(ext.cardSurface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CatalogCardShape)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha))
+                )
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.86f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.54f)
+                            .height(12.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha))
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProductCatalogCard(
@@ -1239,7 +1310,8 @@ private fun ProductCatalogCard(
     onLongClick: () -> Unit,
     onShareClick: () -> Unit,
     onSellTap: () -> Unit,
-    onSellLongPress: () -> Unit
+    onSellLongPress: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val ext = LocalOneStockColors.current
     val haptic = LocalHapticFeedback.current
@@ -1253,7 +1325,7 @@ private fun ProductCatalogCard(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(CatalogCardShape)
             .background(ext.cardSurface)
