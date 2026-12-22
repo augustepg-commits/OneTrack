@@ -59,6 +59,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
@@ -415,6 +416,7 @@ fun OneStockMenuDrawerOverlay(
     activeWorkspaceLabel: String,
     pendingInvitesCount: Int,
     pendingShipmentsCount: Int = 0,
+    newWebOrdersCount: Int = 0,
     onDismiss: () -> Unit,
     onOpenStatsTab: () -> Unit,
     onOpenSalesHistory: () -> Unit,
@@ -425,6 +427,7 @@ fun OneStockMenuDrawerOverlay(
     onCreateDeliveryNote: () -> Unit,
     onOpenDocumentsHistory: () -> Unit = {},
     onOpenPendingShipments: () -> Unit = {},
+    onOpenWebOrders: () -> Unit = {},
     onOpenCustomers: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onConnectGoogleClick: () -> Unit,
@@ -558,6 +561,24 @@ fun OneStockMenuDrawerOverlay(
 
                         if (!isCollaboratorMode) {
                             DrawerSectionHeader("Operaciones")
+
+                            DrawerNavItem(
+                                icon = Icons.Outlined.ShoppingBag,
+                                iconTint = if (newWebOrdersCount > 0) {
+                                    ext.warning
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                label = "Pedidos web",
+                                badgeText = newWebOrdersCount.takeIf { it > 0 }?.toString(),
+                                badgeContainerColor = ext.warningContainer,
+                                badgeContentColor = ext.onWarningContainer,
+                                onClick = {
+                                    onDismiss()
+                                    onOpenWebOrders()
+                                },
+                                modifier = Modifier.testTag("menu_web_orders_item")
+                            )
 
                             DrawerNavItem(
                                 icon = Icons.Outlined.LocalShipping,

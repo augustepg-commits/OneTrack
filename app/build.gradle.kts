@@ -18,8 +18,11 @@ android {
     targetSdk = 36
     val propVersionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull()
     val propVersionName = providers.gradleProperty("appVersionName").orNull?.takeIf { it.isNotBlank() }
+    val propPagesUrl = providers.gradleProperty("githubPagesUrl").orNull?.trim().orEmpty()
+    val escapedPagesUrl = propPagesUrl.replace("\\", "\\\\").replace("\"", "\\\"")
     versionCode = propVersionCode ?: 2
     versionName = propVersionName ?: "1.1"
+    buildConfigField("String", "GITHUB_PAGES_URL", "\"$escapedPagesUrl\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

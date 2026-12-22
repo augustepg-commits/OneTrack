@@ -1,7 +1,6 @@
-name: Generar APK Android
+name: Generar APK Android (Manual)
 
 on:
-  push:
   workflow_dispatch:
 
 permissions:
@@ -115,19 +114,29 @@ jobs:
         run: |
           VERSION_CODE=$(( $(date -u +%s) / 10 - 176722560 ))
           VERSION_NAME="1.1.${GITHUB_RUN_NUMBER}"
+          REPO_OWNER="${GITHUB_REPOSITORY%%/*}"
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          OWNER_LOWER="$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+          REPO_LOWER="$(echo "$REPO_NAME" | tr '[:upper:]' '[:lower:]')"
+          if [ "$REPO_LOWER" = "${OWNER_LOWER}.github.io" ]; then
+            PAGES_URL="https://${OWNER_LOWER}.github.io/"
+          else
+            PAGES_URL="https://${OWNER_LOWER}.github.io/${REPO_NAME}/"
+          fi
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "Compilando versionName=$VERSION_NAME (versionCode=$VERSION_CODE)"
-          gradle assembleDebug --no-daemon --no-build-cache -PappVersionCode="$VERSION_CODE" -PappVersionName="$VERSION_NAME"
+          echo "pages_url=$PAGES_URL" >> "$GITHUB_OUTPUT"
+          echo "Compilando versionName=$VERSION_NAME (versionCode=$VERSION_CODE) con portal=$PAGES_URL"
+          gradle assembleDebug --no-daemon --no-build-cache -PappVersionCode="$VERSION_CODE" -PappVersionName="$VERSION_NAME" -PgithubPagesUrl="$PAGES_URL"
 
-      - name: Preparar archivo RepuestoTrack.apk
-        run: cp app/build/outputs/apk/debug/app-debug.apk RepuestoTrack.apk
+      - name: Preparar archivo One Track.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk "One Track.apk"
 
       - name: Subir APK como artefacto
         uses: actions/upload-artifact@v4
         with:
-          name: RepuestoTrack-v${{ steps.build_apk.outputs.version_name }}-APK
-          path: RepuestoTrack.apk
+          name: One-Track-v${{ steps.build_apk.outputs.version_name }}-APK
+          path: "One Track.apk"
 
       - name: Publicar APK en Releases
         continue-on-error: true
@@ -137,8 +146,9 @@ jobs:
           NOTES="Instalador APK generado automaticamente - Version ${{ steps.build_apk.outputs.version_name }} (codigo ${{ steps.build_apk.outputs.version_code }})."
           if gh release view apk-actual > /dev/null 2>&1; then
             gh release delete-asset apk-actual Giulia-Modisteria.apk -y || true
-            gh release upload apk-actual RepuestoTrack.apk --clobber
-            gh release edit apk-actual --title "RepuestoTrack APK" --notes "$NOTES"
+            gh release delete-asset apk-actual RepuestoTrack.apk -y || true
+            gh release upload apk-actual "One Track.apk" --clobber
+            gh release edit apk-actual --title "One Track APK" --notes "$NOTES"
           else
-            gh release create apk-actual RepuestoTrack.apk --title "RepuestoTrack APK" --notes "$NOTES"
+            gh release create apk-actual "One Track.apk" --title "One Track APK" --notes "$NOTES"
           fi

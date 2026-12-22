@@ -5,8 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.example.R
 import com.example.data.model.Product
 import com.example.data.model.ProductPhoto
+import com.google.firebase.Firebase
+import com.google.firebase.app
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -586,6 +589,94 @@ object PortableCatalogGenerator {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(viewIntent)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun buildLivePortalHtml(
+        context: Context,
+        storeSlug: String,
+        catalogTitle: String
+    ): String {
+        val options = Firebase.app.options
+        val apiKey = options.apiKey.orEmpty()
+        val projectId = options.projectId.orEmpty()
+        val appId = options.applicationId.orEmpty()
+        val authDomain = if (projectId.isNotBlank()) "$projectId.firebaseapp.com" else ""
+        val databaseId = context.getString(R.string.firestore_database_id)
+
+        val template = context.assets.open("live_portal.html")
+            .bufferedReader(Charsets.UTF_8)
+            .use { it.readText() }
+
+        val configScript = buildString {
+            append("<script>window.__PORTAL_CONFIG__ = {")
+            append("\"storeSlug\":").append(toJsJsonString(storeSlug.trim().lowercase(Locale.US))).append(',')
+            append("\"catalogTitle\":").append(toJsJsonString(catalogTitle.trim().ifBlank { "Catálogo en vivo" })).append(',')
+            append("\"databaseId\":").append(toJsJsonString(databaseId)).append(',')
+            append("\"firebaseConfig\":{")
+            append("\"apiKey\":").append(toJsJsonString(apiKey)).append(',')
+            append("\"projectId\":").append(toJsJsonString(projectId)).append(',')
+            append("\"appId\":").append(toJsJsonString(appId)).append(',')
+            append("\"authDomain\":").append(toJsJsonString(authDomain))
+            append("}};</script>\n  ")
+        }
+
+        val marker = "<script type=\"module\">"
+        return if (template.contains(marker)) {
+            template.replaceFirst(marker, "$configScript$marker")
+        } else {
+            "$configScript$template"
+        }
+    }
+
+    suspend fun exportLivePortalToFileUri(
+        context: Context,
+        storeSlug: String,
+        catalogTitle: String
+    ): Uri? = withContext(Dispatchers.IO) {
+        try {
+            val html = buildLivePortalHtml(context, storeSlug, catalogTitle)
+            val shareDir = File(context.cacheDir, "shared_listings").apply {
+                if (!exists()) mkdirs()
+            }
+            val safeFileSlug = storeSlug.replace(Regex("[^a-zA-Z0-9_-]"), "").take(32).ifBlank { "tienda" }
+            val file = File(shareDir, "Portal_En_Vivo_$safeFileSlug.html")
+            file.writeText(html, Charsets.UTF_8)
+            val authority = "${context.packageName}.fileprovider"
+            FileProvider.getUriForFile(context, authority, file)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun shareLivePortalHtml(
+        context: Context,
+        storeSlug: String,
+        catalogTitle: String
+    ): Result<Unit> {
+        return try {
+            val uri = exportLivePortalToFileUri(context, storeSlug, catalogTitle)
+                ?: return Result.failure(IllegalStateException("No se pudo generar el portal en vivo."))
+
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/html"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Catálogo en vivo • $catalogTitle")
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    "Te comparto nuestro catálogo en vivo de $catalogTitle. Ábrelo en tu navegador para ver el stock actualizado al momento, armar tu carrito y enviar tu pedido."
+                )
+                clipData = ClipData.newUri(context.contentResolver, "Portal en vivo", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(shareIntent, "Compartir portal en vivo").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(chooser)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)

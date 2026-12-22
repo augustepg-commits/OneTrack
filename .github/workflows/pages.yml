@@ -1,0 +1,146 @@
+name: Publicar Portal Web en GitHub Pages
+
+on:
+  push:
+    paths:
+      - 'public/**'
+      - '.github/workflows/pages.yml'
+      - 'app/src/main/res/values/firebase_applet_config.xml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy-pages:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Generar configuracion publica de Firebase para GitHub Pages
+        env:
+          FIREBASE_WEB_CONFIG_JSON: ${{ secrets.FIREBASE_WEB_CONFIG_JSON }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, re, xml.etree.ElementTree as ET
+
+          def parse_json_secret(raw):
+              raw = (raw or "").strip().lstrip("\ufeff")
+              if not raw:
+                  return None
+              raw = re.sub(r"^```(?:json)?\s*", "", raw)
+              raw = re.sub(r"\s*```$", "", raw).strip()
+              raw = (raw.replace("\u201c", '"').replace("\u201d", '"')
+                        .replace("\u2018", "'").replace("\u2019", "'")
+                        .replace("\u00a0", " "))
+              candidates = [raw]
+              fb, lb = raw.find("{"), raw.rfind("}")
+              if fb != -1 and lb > fb:
+                  candidates.append(raw[fb:lb + 1])
+              if not raw.startswith("{"):
+                  try:
+                      candidates.append(base64.b64decode(re.sub(r"\s+", "", raw), validate=True).decode("utf-8"))
+                  except Exception:
+                      pass
+              for cand in candidates:
+                  try:
+                      obj = json.loads(cand)
+                      if isinstance(obj, dict):
+                          return obj
+                  except Exception:
+                      continue
+              return None
+
+          db_id = ""
+          xml_path = "app/src/main/res/values/firebase_applet_config.xml"
+          if os.path.isfile(xml_path):
+              try:
+                  tree = ET.parse(xml_path)
+                  for node in tree.getroot().findall("string"):
+                      if node.attrib.get("name") == "firestore_database_id":
+                          db_id = (node.text or "").strip()
+                          break
+              except Exception:
+                  pass
+
+          out = None
+          web_secret = parse_json_secret(os.environ.get("FIREBASE_WEB_CONFIG_JSON", ""))
+          if web_secret and web_secret.get("apiKey") and web_secret.get("projectId"):
+              out = {
+                  "apiKey": str(web_secret["apiKey"]),
+                  "projectId": str(web_secret["projectId"]),
+                  "appId": str(web_secret.get("appId", "")),
+                  "authDomain": str(web_secret.get("authDomain") or f"{web_secret['projectId']}.firebaseapp.com"),
+                  "storageBucket": str(web_secret.get("storageBucket", "")),
+                  "databaseId": str(web_secret.get("databaseId") or db_id),
+              }
+              print("firebase-config.json generado desde secreto FIREBASE_WEB_CONFIG_JSON.")
+
+          if out is None:
+              gs = parse_json_secret(os.environ.get("GOOGLE_SERVICES_JSON", ""))
+              if gs is None:
+                  for path in ("app/google-services.json", "app/src/google-services.json"):
+                      if os.path.isfile(path):
+                          with open(path, "r", encoding="utf-8") as f:
+                              gs = json.load(f)
+                          break
+              if gs and gs.get("project_info") and gs.get("client"):
+                  pi = gs["project_info"]
+                  client = gs["client"][0]
+                  project_id = str(pi.get("project_id", ""))
+                  api_keys = client.get("api_key") or []
+                  api_key = str(api_keys[0].get("current_key", "")) if api_keys else ""
+                  app_id = str(client.get("client_info", {}).get("mobilesdk_app_id", ""))
+                  if project_id and api_key:
+                      out = {
+                          "apiKey": api_key,
+                          "projectId": project_id,
+                          "appId": app_id,
+                          "authDomain": f"{project_id}.firebaseapp.com",
+                          "storageBucket": str(pi.get("storage_bucket", "")),
+                          "databaseId": db_id,
+                      }
+                      print("firebase-config.json generado desde google-services.json.")
+
+          if out is None:
+              print("::error::No se encontro configuracion de Firebase (agrega GOOGLE_SERVICES_JSON o FIREBASE_WEB_CONFIG_JSON en Secrets).")
+              raise SystemExit(1)
+
+          os.makedirs("public", exist_ok=True)
+          with open("public/firebase-config.json", "w", encoding="utf-8") as f:
+              json.dump(out, f, indent=2)
+          open("public/.nojekyll", "w").close()
+          PY
+
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Subir artefacto del portal web
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: 'public'
+
+      - name: Publicar en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Mostrar enlace del portal
+        run: |
+          {
+            echo "### Portal web en vivo publicado"
+            echo "URL base: ${{ steps.deployment.outputs.page_url }}"
+            echo ""
+            echo "Los cambios de productos, stock y precios que hagas en la app se reflejan automaticamente en tiempo real sin necesidad de volver a desplegar GitHub Pages."
+          } >> "$GITHUB_STEP_SUMMARY"

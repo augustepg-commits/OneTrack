@@ -498,6 +498,15 @@
     "/users/{userId}/settings/business_profile": {
       "schema": { "$ref": "#/entities/BusinessProfile" },
       "description": "Owner-only editable company profile and default ML commission."
+    },
+    "/public_catalogs/{storeSlug}": {
+      "description": "Publicly readable (when enabled) store metadata synced from the owner's business profile."
+    },
+    "/public_catalogs/{storeSlug}/items/{productId}": {
+      "description": "Sanitized public catalog items (no costUsd or private notes) synced live with inventory."
+    },
+    "/public_catalogs/{storeSlug}/web_orders/{orderId}": {
+      "description": "Customer shopping cart orders created from the live web portal; readable and managed only by store owner."
     }
   }
 }

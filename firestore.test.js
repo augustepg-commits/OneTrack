@@ -922,3 +922,98 @@ test("SaleRecord extended fields + documents, expenses, and business_profile rul
     bobDb.collection(`users/${ALICE_UID}/settings`).doc("business_profile").get()
   );
 });
+
+test("public_catalogs, sanitized items, and customer web_orders rules", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 1000);
+  const slug = "mi-tienda-alice1";
+
+  const validStore = {
+    ownerUid: ALICE_UID,
+    storeName: "Mi Tienda Repuestos",
+    phone: "0412-1234567",
+    city: "Caracas",
+    enabled: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Owner can publish store
+  await assertSucceeds(aliceDb.collection("public_catalogs").doc(slug).set(validStore));
+  // Stranger cannot overwrite owner's store
+  await assertFails(bobDb.collection("public_catalogs").doc(slug).set({ ...validStore, ownerUid: BOB_UID }));
+  // Unauthenticated cannot list stores
+  await assertFails(anonDb.collection("public_catalogs").get());
+  // Unauthenticated can get enabled store
+  await assertSucceeds(anonDb.collection("public_catalogs").doc(slug).get());
+
+  // Owner can publish sanitized item (without costUsd)
+  const validItem = {
+    ownerUid: ALICE_UID,
+    title: "Bujía Iridium",
+    description: "Compatible con Corolla",
+    sku: "BUJ-001",
+    vehicleCompatibility: "Toyota Corolla 2015-2022",
+    salePriceUsd: 18.5,
+    stock: 6,
+    photoUrl: "https://example.com/bujia.jpg",
+    updatedAt: now,
+  };
+  await assertSucceeds(aliceDb.collection(`public_catalogs/${slug}/items`).doc("prod_1").set(validItem));
+  // Reject leaking private costUsd field into public catalog
+  await assertFails(
+    aliceDb.collection(`public_catalogs/${slug}/items`).doc("prod_bad").set({ ...validItem, costUsd: 9.0 })
+  );
+  // Reject javascript: photoUrl
+  await assertFails(
+    aliceDb.collection(`public_catalogs/${slug}/items`).doc("prod_xss").set({ ...validItem, photoUrl: "javascript:alert(1)" })
+  );
+  // Public visitor can list/read items when enabled
+  await assertSucceeds(anonDb.collection(`public_catalogs/${slug}/items`).get());
+  // Stranger cannot edit items
+  await assertFails(bobDb.collection(`public_catalogs/${slug}/items`).doc("prod_1").update({ stock: 999 }));
+
+  // Public visitor can submit a valid web order
+  const validOrder = {
+    ownerUid: ALICE_UID,
+    storeSlug: slug,
+    customerName: "Pedro Gómez",
+    customerPhone: "0414-7654321",
+    customerNote: "Retiro en tienda",
+    items: [
+      { productId: "prod_1", title: "Bujía Iridium", quantity: 2, unitPriceUsd: 18.5 },
+    ],
+    itemsSummary: "2x Bujía Iridium",
+    estimatedTotalUsd: 37.0,
+    status: "NEW",
+    createdAt: now,
+  };
+  await assertSucceeds(anonDb.collection(`public_catalogs/${slug}/web_orders`).doc("ord_web_1").set(validOrder));
+  // Reject pre-approved status from visitor
+  await assertFails(
+    anonDb.collection(`public_catalogs/${slug}/web_orders`).doc("ord_web_bad").set({ ...validOrder, status: "CONFIRMED" })
+  );
+  // Reject mismatched ownerUid
+  await assertFails(
+    anonDb.collection(`public_catalogs/${slug}/web_orders`).doc("ord_web_bad2").set({ ...validOrder, ownerUid: BOB_UID })
+  );
+  // Public visitor and Bob cannot read customer web orders
+  await assertFails(anonDb.collection(`public_catalogs/${slug}/web_orders`).doc("ord_web_1").get());
+  await assertFails(bobDb.collection(`public_catalogs/${slug}/web_orders`).where("ownerUid", "==", ALICE_UID).get());
+  // Owner can list (with ownerUid filter) and update status
+  await assertSucceeds(aliceDb.collection(`public_catalogs/${slug}/web_orders`).where("ownerUid", "==", ALICE_UID).get());
+  await assertSucceeds(
+    aliceDb.collection(`public_catalogs/${slug}/web_orders`).doc("ord_web_1").update({ status: "CONVERTED", updatedAt: now })
+  );
+  // Owner cannot mutate order customer data via partial update rule (only status/updatedAt)
+  await assertFails(
+    aliceDb.collection(`public_catalogs/${slug}/web_orders`).doc("ord_web_1").update({ estimatedTotalUsd: 1.0 })
+  );
+  // When store is disabled, public cannot read items or create orders
+  await assertSucceeds(aliceDb.collection("public_catalogs").doc(slug).update({ enabled: false, updatedAt: now }));
+  await assertFails(anonDb.collection(`public_catalogs/${slug}/items`).get());
+  await assertFails(anonDb.collection(`public_catalogs/${slug}/web_orders`).doc("ord_web_closed").set(validOrder));
+});
+

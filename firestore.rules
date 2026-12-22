@@ -496,5 +496,168 @@ service cloud.firestore {
 
       allow delete: if isSignedIn() && existing().ownerUid == request.auth.uid;
     }
+
+    // =========================================================================
+    // Live Public Web Catalog Portal & Customer Shopping Cart Orders
+    // =========================================================================
+
+    function isValidStoreSlug(slug) {
+      return slug is string &&
+             slug.size() >= 3 &&
+             slug.size() <= 64 &&
+             slug.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isValidPublicCatalog(data) {
+      return data.ownerUid is string &&
+             data.ownerUid.size() >= 1 &&
+             data.ownerUid.size() <= 128 &&
+             data.storeName is string &&
+             data.storeName.size() >= 1 &&
+             data.storeName.size() <= 120 &&
+             data.phone is string && data.phone.size() <= 40 &&
+             data.city is string && data.city.size() <= 60 &&
+             (!('logoBase64' in data) || (data.logoBase64 is string && data.logoBase64.size() <= 280000)) &&
+             data.enabled is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPublicCatalogItem(data, ownerUid) {
+      return data.ownerUid is string && data.ownerUid == ownerUid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.description is string && data.description.size() <= 2000 &&
+             data.sku is string && data.sku.size() <= 60 &&
+             data.vehicleCompatibility is string && data.vehicleCompatibility.size() <= 200 &&
+             data.salePriceUsd is number && data.salePriceUsd >= 0.0 && data.salePriceUsd <= 1000000.0 &&
+             data.stock is int && data.stock >= 0 && data.stock <= 1000000 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 2000 && (data.photoUrl == '' || data.photoUrl.matches('^https?://.*')))) &&
+             (!('thumbBase64' in data) || (data.thumbBase64 is string && data.thumbBase64.size() <= 250000)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWebOrderItem(item) {
+      return item is map &&
+             item.keys().hasAll(['productId', 'title', 'quantity', 'unitPriceUsd']) &&
+             item.keys().hasOnly(['productId', 'title', 'quantity', 'unitPriceUsd']) &&
+             item.productId is string && item.productId.size() >= 1 && item.productId.size() <= 128 &&
+             item.title is string && item.title.size() >= 1 && item.title.size() <= 160 &&
+             item.quantity is int && item.quantity >= 1 && item.quantity <= 1000 &&
+             item.unitPriceUsd is number && item.unitPriceUsd >= 0.0 && item.unitPriceUsd <= 1000000.0;
+    }
+
+    function isValidWebOrderCreate(data, storeSlug, storeOwnerUid) {
+      return data.ownerUid is string && data.ownerUid == storeOwnerUid &&
+             data.storeSlug is string && data.storeSlug == storeSlug &&
+             data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120 &&
+             data.customerPhone is string && data.customerPhone.size() >= 7 && data.customerPhone.size() <= 40 &&
+             data.customerNote is string && data.customerNote.size() <= 400 &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 30 &&
+             isValidWebOrderItem(data.items[0]) &&
+             data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 1500 &&
+             data.estimatedTotalUsd is number && data.estimatedTotalUsd >= 0.0 && data.estimatedTotalUsd <= 10000000.0 &&
+             data.status is string && data.status == 'NEW' &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /public_catalogs/{storeSlug} {
+      // No public list to prevent enumerating all merchant stores
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow get: if isValidStoreSlug(storeSlug) && (
+                    resource == null ||
+                    resource.data.enabled == true ||
+                    isOwner(resource.data.ownerUid)
+                  );
+
+      allow create: if isSignedIn() &&
+                       isValidStoreSlug(storeSlug) &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'storeName', 'phone', 'city', 'enabled', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'storeName', 'phone', 'city', 'logoBase64', 'enabled', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       isValidPublicCatalog(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidStoreSlug(storeSlug) &&
+                       isOwner(existing().ownerUid) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'storeName', 'phone', 'city', 'logoBase64', 'enabled', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPublicCatalog(incoming());
+
+      allow delete: if isSignedIn() && isOwner(existing().ownerUid);
+
+      // Sanitized public catalog items (NO costUsd, NO warehouseLocation, NO collaboratorUids)
+      match /items/{productId} {
+        allow list, get: if isValidStoreSlug(storeSlug) && (
+                            (
+                              exists(/databases/$(database)/documents/public_catalogs/$(storeSlug)) &&
+                              get(/databases/$(database)/documents/public_catalogs/$(storeSlug)).data.enabled == true
+                            ) ||
+                            (isSignedIn() && resource.data.ownerUid == request.auth.uid)
+                          );
+
+        allow create, update: if isSignedIn() &&
+                                 isValidStoreSlug(storeSlug) &&
+                                 isValidId(productId) &&
+                                 exists(/databases/$(database)/documents/public_catalogs/$(storeSlug)) &&
+                                 get(/databases/$(database)/documents/public_catalogs/$(storeSlug)).data.ownerUid == request.auth.uid &&
+                                 incoming().keys().hasAll([
+                                   'ownerUid', 'title', 'description', 'sku', 'vehicleCompatibility',
+                                   'salePriceUsd', 'stock', 'updatedAt'
+                                 ]) &&
+                                 incoming().keys().hasOnly([
+                                   'ownerUid', 'title', 'description', 'sku', 'vehicleCompatibility',
+                                   'salePriceUsd', 'stock', 'photoUrl', 'thumbBase64', 'updatedAt'
+                                 ]) &&
+                                 isValidPublicCatalogItem(incoming(), request.auth.uid);
+
+        allow delete: if isSignedIn() &&
+                         isValidStoreSlug(storeSlug) &&
+                         isValidId(productId) &&
+                         exists(/databases/$(database)/documents/public_catalogs/$(storeSlug)) &&
+                         get(/databases/$(database)/documents/public_catalogs/$(storeSlug)).data.ownerUid == request.auth.uid;
+      }
+
+      // Customer orders placed from the live web portal (create open when store enabled; read/update/delete strictly owner-only)
+      match /web_orders/{orderId} {
+        allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow get: if isSignedIn() && isValidId(orderId) && resource.data.ownerUid == request.auth.uid;
+
+        allow create: if isValidStoreSlug(storeSlug) &&
+                         isValidId(orderId) &&
+                         exists(/databases/$(database)/documents/public_catalogs/$(storeSlug)) &&
+                         get(/databases/$(database)/documents/public_catalogs/$(storeSlug)).data.enabled == true &&
+                         incoming().keys().hasAll([
+                           'ownerUid', 'storeSlug', 'customerName', 'customerPhone',
+                           'customerNote', 'items', 'itemsSummary', 'estimatedTotalUsd',
+                           'status', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'ownerUid', 'storeSlug', 'customerName', 'customerPhone',
+                           'customerNote', 'items', 'itemsSummary', 'estimatedTotalUsd',
+                           'status', 'createdAt'
+                         ]) &&
+                         isValidWebOrderCreate(
+                           incoming(),
+                           storeSlug,
+                           get(/databases/$(database)/documents/public_catalogs/$(storeSlug)).data.ownerUid
+                         );
+
+        allow update: if isSignedIn() &&
+                         isValidId(orderId) &&
+                         isOwner(existing().ownerUid) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                         incoming().status in ['NEW', 'CONFIRMED', 'CONVERTED', 'CANCELLED'] &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time));
+
+        allow delete: if isSignedIn() && isValidId(orderId) && isOwner(existing().ownerUid);
+      }
+    }
   }
 }

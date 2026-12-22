@@ -1,7 +1,10 @@
 package com.example
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
@@ -78,6 +81,7 @@ import com.example.auth.configureAppCheck
 import com.example.auth.signOutUser
 import com.example.data.RepuestoDataSource
 import com.example.data.currency.VenezuelaExchangeRateService
+import com.example.data.firebase.LiveWebStoreRepository
 import com.example.data.firebase.RepuestoRepository
 import com.example.data.importer.MercadoLibreImporter
 import com.example.data.local.LocalProductEntity
@@ -85,13 +89,16 @@ import com.example.data.local.LocalRoomRepuestoRepository
 import com.example.data.local.RepuestoDatabase
 import com.example.data.model.BusinessDocumentRecord
 import com.example.data.model.ImportedMlProduct
+import com.example.data.model.LiveStoreSlugHelper
 import com.example.data.model.OrderLineEditInput
 import com.example.data.model.Product
 import com.example.data.model.SaleChannel
 import com.example.data.model.UiState
+import com.example.data.model.WebOrderRecord
 import com.example.data.share.BusinessDocumentDraft
 import com.example.data.share.BusinessDocumentType
 import com.example.data.share.CsvExportHelper
+import com.example.data.share.PortableCatalogGenerator
 import com.example.data.share.ShareListingHelper
 import com.example.ui.components.OneStockBottomBar
 import com.example.ui.components.OneStockMenuDrawerOverlay
@@ -120,6 +127,7 @@ import com.example.ui.screens.SalesHistoryScreen
 import com.example.ui.screens.SalesProfitScreen
 import com.example.ui.screens.SharePortableCatalogDialog
 import com.example.ui.screens.ShippingNoteCodec
+import com.example.ui.screens.WebOrdersDialog
 import com.example.ui.screens.toDraft
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.theme.OneStockThemeMode
@@ -135,7 +143,11 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -470,6 +482,7 @@ private fun AuthenticatedRepuestoApp(
     var showBusinessProfileDialog by remember { mutableStateOf(false) }
     var showCustomersDialog by remember { mutableStateOf(false) }
     var showPendingShipmentsDialog by remember { mutableStateOf(false) }
+    var showWebOrdersDialog by rememberSaveable { mutableStateOf(false) }
 
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var prefilledFromMl by remember { mutableStateOf<ImportedMlProduct?>(null) }
@@ -481,6 +494,7 @@ private fun AuthenticatedRepuestoApp(
     var sellingInitialCustomerPhone by remember { mutableStateOf("") }
     var sellingInitialNote by remember { mutableStateOf("") }
     var convertingQuoteId by remember { mutableStateOf<String?>(null) }
+    var convertingWebOrderId by remember { mutableStateOf<String?>(null) }
     var completedSaleShareData by remember { mutableStateOf<SaleCompletedShareData?>(null) }
 
     val catalogGridState = rememberLazyGridState()
@@ -539,6 +553,7 @@ private fun AuthenticatedRepuestoApp(
         currentTab = MainTab.CATALOG
         sellingItems = emptyList()
         convertingQuoteId = null
+        convertingWebOrderId = null
         sellingInitialCustomerName = ""
         sellingInitialCustomerPhone = ""
         sellingInitialNote = ""
@@ -550,6 +565,7 @@ private fun AuthenticatedRepuestoApp(
         showBusinessProfileDialog = false
         showCustomersDialog = false
         showPendingShipmentsDialog = false
+        showWebOrdersDialog = false
         completedSaleShareData = null
     }
 
@@ -569,6 +585,102 @@ private fun AuthenticatedRepuestoApp(
     }
     val availableProducts = remember(allProducts) {
         allProducts.filter { it.stock > 0L }
+    }
+
+    val isCloudOwner = !isLocalMode && !isCollaboratorMode
+    val livePortalPrefs = remember(context, currentUserId) {
+        context.getSharedPreferences("onestock_live_portal_$currentUserId", Context.MODE_PRIVATE)
+    }
+    var livePortalEnabled by remember(currentUserId) {
+        mutableStateOf(livePortalPrefs.getBoolean("enabled", false))
+    }
+    var livePortalSlug by remember(currentUserId) {
+        mutableStateOf(livePortalPrefs.getString("slug", "").orEmpty())
+    }
+    var livePortalBaseUrl by remember(currentUserId) {
+        mutableStateOf(
+            LiveStoreSlugHelper.resolveInitialBaseUrl(
+                livePortalPrefs.getString("base_url", null)
+            )
+        )
+    }
+    var isSyncingLivePortal by remember { mutableStateOf(false) }
+    var lastLiveSyncLabel by remember { mutableStateOf<String?>(null) }
+
+    val effectiveLiveSlug = remember(livePortalSlug, businessProfile.companyName, currentUserId) {
+        if (LiveStoreSlugHelper.isValidSlug(livePortalSlug)) {
+            livePortalSlug
+        } else {
+            LiveStoreSlugHelper.buildSlug(businessProfile.displayCompanyName, currentUserId)
+        }
+    }
+
+    val liveWebStoreRepo = remember(isCloudOwner, context) {
+        if (isCloudOwner) LiveWebStoreRepository(context) else null
+    }
+
+    val webOrders by remember(liveWebStoreRepo, effectiveLiveSlug, currentUserId, livePortalEnabled, livePortalSlug) {
+        if (liveWebStoreRepo != null && currentUserId.isNotBlank() && (livePortalEnabled || livePortalSlug.isNotBlank())) {
+            liveWebStoreRepo.observeWebOrders(effectiveLiveSlug, currentUserId)
+        } else {
+            flowOf(emptyList())
+        }
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val newWebOrdersCount = remember(webOrders) {
+        webOrders.count { it.isNew }
+    }
+
+    var lastNotifiedWebOrderIds by remember(currentUserId) {
+        mutableStateOf<Set<String>?>(null)
+    }
+    LaunchedEffect(webOrders, isCloudOwner) {
+        if (!isCloudOwner) return@LaunchedEffect
+        val currentNewIds = webOrders.asSequence().filter { it.isNew }.map { it.id }.toSet()
+        val prev = lastNotifiedWebOrderIds
+        if (prev != null) {
+            val arrived = currentNewIds - prev
+            if (arrived.isNotEmpty()) {
+                val newest = webOrders.firstOrNull { it.id in arrived }
+                if (newest != null) {
+                    snackbarHostState.showSnackbar("Nuevo pedido web de ${newest.customerName} (#${newest.shortRef})")
+                }
+            }
+        }
+        lastNotifiedWebOrderIds = currentNewIds
+    }
+
+    LaunchedEffect(
+        isCloudOwner,
+        livePortalEnabled,
+        effectiveLiveSlug,
+        productsState,
+        allProducts,
+        businessProfile,
+        inventoryViewModel.localThumbnails.size
+    ) {
+        if (!isCloudOwner || !livePortalEnabled || liveWebStoreRepo == null || productsState !is UiState.Success) {
+            return@LaunchedEffect
+        }
+        delay(1200L)
+        val configResult = liveWebStoreRepo.upsertStoreConfig(
+            storeSlug = effectiveLiveSlug,
+            ownerUid = currentUserId,
+            profile = businessProfile,
+            enabled = true
+        )
+        if (configResult.isSuccess) {
+            val syncResult = liveWebStoreRepo.syncCatalogItems(
+                storeSlug = effectiveLiveSlug,
+                ownerUid = currentUserId,
+                products = allProducts,
+                localThumbnails = inventoryViewModel.localThumbnails
+            )
+            syncResult.onSuccess { count ->
+                val fmt = SimpleDateFormat("HH:mm", Locale.US)
+                lastLiveSyncLabel = "Sincronizado ${fmt.format(Date())} · $count disp."
+            }
+        }
     }
 
     if (selectedProduct != null) {
@@ -636,7 +748,7 @@ private fun AuthenticatedRepuestoApp(
                         isLocalMode = isLocalMode,
                         isCollaboratorMode = isCollaboratorMode,
                         activeWorkspaceLabel = activeWorkspace.ownerLabel,
-                        pendingInvitesCount = pendingInvitesForMe.size,
+                        pendingInvitesCount = pendingInvitesForMe.size + if (isCollaboratorMode) 0 else newWebOrdersCount,
                         pendingShipmentsCount = if (isCollaboratorMode) 0 else pendingShipmentsCount,
                         onOpenPendingShipments = remember { { showPendingShipmentsDialog = true } },
                         onOpenMenu = remember { { showMenuDrawer = true } }
@@ -935,6 +1047,7 @@ private fun AuthenticatedRepuestoApp(
                 activeWorkspaceLabel = activeWorkspace.ownerLabel,
                 pendingInvitesCount = pendingInvitesForMe.size,
                 pendingShipmentsCount = if (isCollaboratorMode) 0 else pendingShipmentsCount,
+                newWebOrdersCount = if (isCollaboratorMode) 0 else newWebOrdersCount,
                 onDismiss = { showMenuDrawer = false },
                 onOpenStatsTab = { currentTab = MainTab.SALES },
                 onOpenSalesHistory = { currentTab = MainTab.SALES_HISTORY },
@@ -953,6 +1066,7 @@ private fun AuthenticatedRepuestoApp(
                 },
                 onOpenDocumentsHistory = { showDocumentsHistoryDialog = true },
                 onOpenPendingShipments = { showPendingShipmentsDialog = true },
+                onOpenWebOrders = { showWebOrdersDialog = true },
                 onOpenCustomers = { showCustomersDialog = true },
                 onOpenSettings = { showSettingsSheet = true },
                 onConnectGoogleClick = onConnectGoogle,
@@ -1422,7 +1536,18 @@ private fun AuthenticatedRepuestoApp(
                     if (!quoteId.isNullOrBlank()) {
                         salesViewModel.markDocumentConverted(quoteId)
                     }
+                    val webOrderId = convertingWebOrderId
+                    if (!webOrderId.isNullOrBlank() && liveWebStoreRepo != null) {
+                        scope.launch {
+                            liveWebStoreRepo.updateWebOrderStatus(
+                                storeSlug = effectiveLiveSlug,
+                                orderId = webOrderId,
+                                newStatus = WebOrderRecord.STATUS_CONVERTED
+                            )
+                        }
+                    }
                     convertingQuoteId = null
+                    convertingWebOrderId = null
                     sellingInitialCustomerName = ""
                     sellingInitialCustomerPhone = ""
                     sellingInitialNote = ""
@@ -1471,6 +1596,7 @@ private fun AuthenticatedRepuestoApp(
             },
             onDismiss = {
                 convertingQuoteId = null
+                convertingWebOrderId = null
                 sellingInitialCustomerName = ""
                 sellingInitialCustomerPhone = ""
                 sellingInitialNote = ""
@@ -1525,6 +1651,126 @@ private fun AuthenticatedRepuestoApp(
             availableCount = availableProducts.size,
             defaultCatalogTitle = defaultStoreTitle,
             isBusy = isSharing,
+            isCloudOwner = isCloudOwner,
+            livePortalEnabled = livePortalEnabled,
+            livePortalSlug = effectiveLiveSlug,
+            livePortalBaseUrl = livePortalBaseUrl,
+            isSyncingLive = isSyncingLivePortal,
+            lastSyncLabel = lastLiveSyncLabel,
+            newWebOrdersCount = newWebOrdersCount,
+            onToggleLivePortal = { enabled, storeName, baseUrl ->
+                val repo = liveWebStoreRepo ?: return@SharePortableCatalogDialog
+                val cleanBase = baseUrl.trim().ifBlank { LiveStoreSlugHelper.DEFAULT_HOSTING_BASE_URL }
+                livePortalBaseUrl = cleanBase
+                isSyncingLivePortal = true
+                scope.launch {
+                    val slugToUse = if (LiveStoreSlugHelper.isValidSlug(livePortalSlug)) {
+                        livePortalSlug
+                    } else {
+                        LiveStoreSlugHelper.buildSlug(storeName, currentUserId)
+                    }
+                    val cfgRes = repo.upsertStoreConfig(
+                        storeSlug = slugToUse,
+                        ownerUid = currentUserId,
+                        profile = businessProfile,
+                        enabled = enabled,
+                        storeNameOverride = storeName
+                    )
+                    if (cfgRes.isSuccess) {
+                        livePortalSlug = slugToUse
+                        livePortalEnabled = enabled
+                        livePortalPrefs.edit()
+                            .putBoolean("enabled", enabled)
+                            .putString("slug", slugToUse)
+                            .putString("base_url", cleanBase)
+                            .apply()
+                        if (enabled) {
+                            val syncRes = repo.syncCatalogItems(
+                                storeSlug = slugToUse,
+                                ownerUid = currentUserId,
+                                products = allProducts,
+                                localThumbnails = inventoryViewModel.localThumbnails
+                            )
+                            syncRes.onSuccess { count ->
+                                val fmt = SimpleDateFormat("HH:mm", Locale.US)
+                                lastLiveSyncLabel = "Sincronizado ${fmt.format(Date())} · $count disp."
+                                Toast.makeText(context, "Portal en vivo activado ($count repuestos)", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Error al sincronizar productos.", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            Toast.makeText(context, "Portal en vivo pausado", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        Toast.makeText(
+                            context,
+                            cfgRes.exceptionOrNull()?.message ?: "No se pudo actualizar el portal.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    isSyncingLivePortal = false
+                }
+            },
+            onSyncLiveNow = { storeName, baseUrl ->
+                val repo = liveWebStoreRepo ?: return@SharePortableCatalogDialog
+                val cleanBase = baseUrl.trim().ifBlank { LiveStoreSlugHelper.DEFAULT_HOSTING_BASE_URL }
+                livePortalBaseUrl = cleanBase
+                livePortalPrefs.edit().putString("base_url", cleanBase).apply()
+                isSyncingLivePortal = true
+                scope.launch {
+                    val cfgRes = repo.upsertStoreConfig(
+                        storeSlug = effectiveLiveSlug,
+                        ownerUid = currentUserId,
+                        profile = businessProfile,
+                        enabled = true,
+                        storeNameOverride = storeName
+                    )
+                    if (cfgRes.isSuccess) {
+                        val syncRes = repo.syncCatalogItems(
+                            storeSlug = effectiveLiveSlug,
+                            ownerUid = currentUserId,
+                            products = allProducts,
+                            localThumbnails = inventoryViewModel.localThumbnails
+                        )
+                        syncRes.onSuccess { count ->
+                            val fmt = SimpleDateFormat("HH:mm", Locale.US)
+                            lastLiveSyncLabel = "Sincronizado ${fmt.format(Date())} · $count disp."
+                            Toast.makeText(context, "Catálogo sincronizado ($count disponibles)", Toast.LENGTH_SHORT).show()
+                        }.onFailure { err ->
+                            Toast.makeText(context, err.message ?: "Error al sincronizar.", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        Toast.makeText(context, cfgRes.exceptionOrNull()?.message ?: "Error al guardar tienda.", Toast.LENGTH_SHORT).show()
+                    }
+                    isSyncingLivePortal = false
+                }
+            },
+            onCopyLiveUrl = { url ->
+                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cb?.setPrimaryClip(ClipData.newPlainText("Enlace de catálogo en vivo", url))
+                Toast.makeText(context, "Enlace copiado", Toast.LENGTH_SHORT).show()
+            },
+            onShareLiveUrlWhatsApp = { url, storeName ->
+                val msg = "Mira nuestro catálogo en vivo de $storeName (stock actualizado al momento, carrito y pedido directo):\n$url"
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, msg)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Compartir enlace del catálogo"))
+            },
+            onShareLivePortalHtml = { storeName ->
+                scope.launch {
+                    val res = PortableCatalogGenerator.shareLivePortalHtml(
+                        context = context,
+                        storeSlug = effectiveLiveSlug,
+                        catalogTitle = storeName
+                    )
+                    res.onFailure { err ->
+                        Toast.makeText(context, err.message ?: "No se pudo compartir el portal HTML.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onOpenWebOrders = { showWebOrdersDialog = true },
             onShareMiniWeb = { title ->
                 showPortableCatalogDialog = false
                 inventoryViewModel.exportMiniWebCatalog(
@@ -1542,6 +1788,77 @@ private fun AuthenticatedRepuestoApp(
                 )
             },
             onDismiss = { showPortableCatalogDialog = false }
+        )
+    }
+
+    if (showWebOrdersDialog && isCloudOwner) {
+        WebOrdersDialog(
+            orders = webOrders,
+            allProducts = allProducts,
+            livePortalEnabled = livePortalEnabled,
+            onOpenLivePortalSettings = { showPortableCatalogDialog = true },
+            onConvertToSale = { order ->
+                val productsById = allProducts.associateBy { it.id }
+                val matched = mutableListOf<Pair<Product, Int>>()
+                var skippedOrCapped = false
+                order.items.forEach { item ->
+                    val realProduct = productsById[item.productId]
+                    if (realProduct != null && realProduct.stock > 0L) {
+                        val qty = item.quantity.toInt().coerceIn(1, realProduct.stock.toInt().coerceAtLeast(1))
+                        if (qty < item.quantity.toInt()) skippedOrCapped = true
+                        matched.add(realProduct to qty)
+                    } else {
+                        skippedOrCapped = true
+                    }
+                }
+                if (matched.isEmpty()) {
+                    Toast.makeText(
+                        context,
+                        "Ninguno de los productos de este pedido tiene stock disponible.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    if (skippedOrCapped) {
+                        Toast.makeText(
+                            context,
+                            "Algunos productos se ajustaron al stock actual.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    showWebOrdersDialog = false
+                    convertingQuoteId = null
+                    convertingWebOrderId = order.id
+                    sellingInitialCustomerName = order.customerName
+                    sellingInitialCustomerPhone = order.customerPhone
+                    sellingInitialNote = buildString {
+                        append("Pedido web #${order.shortRef}")
+                        if (order.customerNote.isNotBlank()) {
+                            append(" · ")
+                            append(order.customerNote)
+                        }
+                    }
+                    sellingItems = matched
+                }
+            },
+            onUpdateStatus = { orderId, newStatus ->
+                val repo = liveWebStoreRepo ?: return@WebOrdersDialog
+                scope.launch {
+                    repo.updateWebOrderStatus(effectiveLiveSlug, orderId, newStatus)
+                        .onFailure { err ->
+                            Toast.makeText(context, err.message ?: "No se pudo actualizar el pedido.", Toast.LENGTH_SHORT).show()
+                        }
+                }
+            },
+            onDeleteOrder = { orderId ->
+                val repo = liveWebStoreRepo ?: return@WebOrdersDialog
+                scope.launch {
+                    repo.deleteWebOrder(effectiveLiveSlug, orderId)
+                        .onFailure { err ->
+                            Toast.makeText(context, err.message ?: "No se pudo eliminar el pedido.", Toast.LENGTH_SHORT).show()
+                        }
+                }
+            },
+            onDismiss = { showWebOrdersDialog = false }
         )
     }
 

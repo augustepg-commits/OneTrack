@@ -19,3 +19,5 @@ debug.keystore
 !debug.keystore.base64
 .android-preview/
 *-debug.log
+public/firebase-config.json
+public/.nojekyll
