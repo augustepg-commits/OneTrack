@@ -856,6 +856,54 @@
       padding: 0 18px;
       cursor: pointer;
     }
+    .store-picker {
+      max-width: 480px;
+      margin: 28px auto 0;
+      background: var(--surface-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      padding: 24px 20px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      text-align: center;
+    }
+    .store-picker h2 { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; }
+    .store-picker p { font-size: 0.9rem; color: var(--muted); line-height: 1.48; }
+    .store-picker form { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; text-align: left; }
+    .store-picker input {
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      outline: none;
+    }
+    .store-picker input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-soft);
+    }
+    .store-picker-err {
+      color: var(--danger);
+      background: var(--danger-soft);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.84rem;
+      text-align: left;
+    }
+    .store-picker-hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      line-height: 1.45;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      margin-top: 2px;
+    }
   </style>
 </head>
 <body>
@@ -907,6 +955,18 @@
       <button id="clearFiltersBtn" class="link-btn" type="button" style="display:none">Limpiar filtros</button>
     </div>
     <div id="catalogGrid" class="grid"></div>
+    <section id="storePicker" class="store-picker" style="display:none" aria-label="Abrir tienda">
+      <h2>Abre tu tienda en vivo</h2>
+      <p>Pega el código de tu tienda o el enlace completo que aparece en <strong>Catálogo web</strong> dentro de la app OneStock.</p>
+      <form id="storePickerForm">
+        <input id="storePickerInput" type="text" placeholder="Ej: mi-tienda-ab12cd" autocomplete="off" autocapitalize="none" spellcheck="false" />
+        <div id="storePickerErr" class="store-picker-err" style="display:none"></div>
+        <button class="btn-submit" type="submit">Abrir catálogo</button>
+      </form>
+      <div class="store-picker-hint">
+        ¿Quieres que este enlace principal abra tu tienda directamente sin agregar <code>?store=...</code>? Guarda tu código en GitHub → <strong>Settings → Secrets and variables → Actions → Variables</strong> con el nombre <code>DEFAULT_STORE_SLUG</code>.
+      </div>
+    </section>
     <div id="emptyState" class="empty-state" style="display:none">
       <h3 id="emptyTitle">Cargando productos...</h3>
       <p id="emptyDesc">Los cambios del vendedor se actualizan aquí automáticamente.</p>
@@ -959,7 +1019,7 @@
 
     const urlParams = new URLSearchParams(window.location.search);
     const embedded = window.__PORTAL_CONFIG__ || null;
-    const storeSlug = (urlParams.get("store") || embedded?.storeSlug || "").trim().toLowerCase();
+    let storeSlug = (urlParams.get("store") || embedded?.storeSlug || "").trim().toLowerCase();
     const initialItemId = (urlParams.get("item") || "").trim();
 
     const state = {
@@ -983,11 +1043,69 @@
     };
 
     const $ = (id) => document.getElementById(id);
-    const cartStorageKey = `onestock_cart_${storeSlug || "default"}`;
-    const cartPricesStorageKey = `onestock_cart_prices_${storeSlug || "default"}`;
-    const customerStorageKey = `onestock_customer_${storeSlug || "default"}`;
+    const lastStoreStorageKey = "onestock_last_store_slug";
+    let cartStorageKey = `onestock_cart_${storeSlug || "default"}`;
+    let cartPricesStorageKey = `onestock_cart_prices_${storeSlug || "default"}`;
+    let customerStorageKey = `onestock_customer_${storeSlug || "default"}`;
     const themeStorageKey = "onestock_theme";
     let toastTimer = null;
+
+    function updateStoreStorageKeys() {
+      cartStorageKey = `onestock_cart_${storeSlug || "default"}`;
+      cartPricesStorageKey = `onestock_cart_prices_${storeSlug || "default"}`;
+      customerStorageKey = `onestock_customer_${storeSlug || "default"}`;
+    }
+
+    function isValidStoreSlug(val) {
+      return /^[a-z0-9\-]{3,64}$/.test(String(val || "").trim().toLowerCase());
+    }
+
+    function extractStoreSlug(raw) {
+      const text = String(raw || "").trim();
+      if (!text) return "";
+      try {
+        if (text.includes("?") || text.startsWith("http://") || text.startsWith("https://")) {
+          const u = new URL(text.startsWith("http") ? text : `https://example.com/${text.replace(/^\/+/, "")}`);
+          const s = (u.searchParams.get("store") || "").trim().toLowerCase();
+          if (s) return s;
+        }
+      } catch (_) {}
+      return text.toLowerCase();
+    }
+
+    function showStorePicker() {
+      state.loadingProducts = false;
+      $("filterChips").style.display = "none";
+      $("resultsBar").style.display = "none";
+      $("catalogGrid").replaceChildren();
+      $("emptyState").style.display = "none";
+      setBanner("");
+      $("liveDot").classList.add("offline");
+      $("storeStatus").textContent = "Selecciona tu tienda";
+      const picker = $("storePicker");
+      picker.style.display = "flex";
+      const form = $("storePickerForm");
+      const input = $("storePickerInput");
+      const err = $("storePickerErr");
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const extracted = extractStoreSlug(input.value);
+        if (!isValidStoreSlug(extracted)) {
+          err.textContent = "Ingresa un código válido (solo letras minúsculas, números y guiones) o pega el enlace completo con ?store=...";
+          err.style.display = "block";
+          return;
+        }
+        err.style.display = "none";
+        try { localStorage.setItem(lastStoreStorageKey, extracted); } catch (_) {}
+        try {
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.set("store", extracted);
+          window.location.href = nextUrl.toString();
+        } catch (_) {
+          window.location.search = `?store=${encodeURIComponent(extracted)}`;
+        }
+      };
+    }
 
     function effectiveTheme() {
       const saved = document.documentElement.getAttribute("data-theme");
@@ -1996,17 +2114,6 @@
         }
       });
 
-      if (!storeSlug || !/^[a-z0-9\-]{3,64}$/.test(storeSlug)) {
-        state.loadingProducts = false;
-        $("storeStatus").textContent = "Enlace incompleto";
-        setBanner("Falta el identificador de la tienda (?store=...) en este enlace.", true);
-        $("catalogGrid").replaceChildren();
-        $("emptyState").style.display = "block";
-        $("emptyTitle").textContent = "Enlace de tienda inválido";
-        $("emptyDesc").textContent = "Pide al vendedor que te comparta su enlace actualizado de OneTrack.";
-        return;
-      }
-
       const firebaseConfig = await loadFirebaseConfig();
       if (!firebaseConfig) {
         state.loadingProducts = false;
@@ -2015,6 +2122,25 @@
         setBanner("Este portal aún no tiene configuración de Firebase. Compártelo desde la app o publícalo con el workflow pages.yml.", true);
         return;
       }
+
+      if (!isValidStoreSlug(storeSlug)) {
+        const cfgDefault = String(firebaseConfig.defaultStoreSlug || "").trim().toLowerCase();
+        let lastSaved = "";
+        try { lastSaved = String(localStorage.getItem(lastStoreStorageKey) || "").trim().toLowerCase(); } catch (_) {}
+        if (isValidStoreSlug(cfgDefault)) {
+          storeSlug = cfgDefault;
+        } else if (isValidStoreSlug(lastSaved)) {
+          storeSlug = lastSaved;
+        } else {
+          showStorePicker();
+          return;
+        }
+        updateStoreStorageKeys();
+        loadPersistedState();
+      }
+
+      $("filterChips").style.display = "flex";
+      $("storePicker").style.display = "none";
 
       const databaseId = embedded?.databaseId || firebaseConfig.databaseId || DEFAULT_DB_ID;
       const app = initializeApp(firebaseConfig);
@@ -2034,6 +2160,7 @@
             renderGrid();
             return;
           }
+          try { localStorage.setItem(lastStoreStorageKey, storeSlug); } catch (_) {}
           state.store = snap.data();
           if (state.store.enabled) {
             $("liveDot").classList.remove("offline");

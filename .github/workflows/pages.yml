@@ -32,6 +32,7 @@ jobs:
         env:
           FIREBASE_WEB_CONFIG_JSON: ${{ secrets.FIREBASE_WEB_CONFIG_JSON }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          DEFAULT_STORE_SLUG: ${{ vars.DEFAULT_STORE_SLUG || secrets.DEFAULT_STORE_SLUG }}
         run: |
           python3 - <<'PY'
           import base64, json, os, re, xml.etree.ElementTree as ET
@@ -118,6 +119,11 @@ jobs:
               print("::error::No se encontro configuracion de Firebase (agrega GOOGLE_SERVICES_JSON o FIREBASE_WEB_CONFIG_JSON en Secrets).")
               raise SystemExit(1)
 
+          default_slug = (os.environ.get("DEFAULT_STORE_SLUG") or "").strip().lower()
+          if re.match(r"^[a-z0-9\-]{3,64}$", default_slug):
+              out["defaultStoreSlug"] = default_slug
+              print(f"defaultStoreSlug configurado: {default_slug}")
+
           os.makedirs("public", exist_ok=True)
           with open("public/firebase-config.json", "w", encoding="utf-8") as f:
               json.dump(out, f, indent=2)
@@ -142,5 +148,6 @@ jobs:
             echo "### Portal web en vivo publicado"
             echo "URL base: ${{ steps.deployment.outputs.page_url }}"
             echo ""
+            echo "Usa el enlace completo con `?store=tu-codigo` desde **Catálogo web** en la app, o guarda tu código en **Settings -> Secrets and variables -> Actions -> Variables -> `DEFAULT_STORE_SLUG`** para que la URL base abra tu tienda directamente."
             echo "Los cambios de productos, stock y precios que hagas en la app se reflejan automaticamente en tiempo real sin necesidad de volver a desplegar GitHub Pages."
           } >> "$GITHUB_STEP_SUMMARY"
