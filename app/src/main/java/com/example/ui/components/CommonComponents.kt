@@ -316,6 +316,18 @@ private fun decodeSampledBase64Bitmap(base64: String, maxSidePx: Int): ImageBitm
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
 }
 
+private val MlFullSizeImageRegex = Regex(
+    "(https?://[^/]*mlstatic\\.com/[^?#]+?)-[OF]\\.(jpg|jpeg|webp)(?=\\?|$)",
+    RegexOption.IGNORE_CASE
+)
+
+private fun toFastGridThumbnailUrl(rawUrl: String, targetSizePx: Int): String {
+    if (targetSizePx <= 0 || targetSizePx > 480) return rawUrl
+    return MlFullSizeImageRegex.replace(rawUrl) { match ->
+        "${match.groupValues[1]}-I.${match.groupValues[2]}"
+    }
+}
+
 @Composable
 fun ProductThumbnailImage(
     remoteUrl: String?,
@@ -330,9 +342,19 @@ fun ProductThumbnailImage(
     val context = LocalContext.current
     when {
         !remoteUrl.isNullOrBlank() -> {
-            val request = remember(remoteUrl, targetSizePx, context) {
+            val fastThumbUrl = remember(remoteUrl, targetSizePx) {
+                toFastGridThumbnailUrl(remoteUrl, targetSizePx)
+            }
+            val hasSeparateFallback = fastThumbUrl != remoteUrl
+            var useFallbackUrl by remember(remoteUrl, targetSizePx) { mutableStateOf(false) }
+            var remoteError by remember(remoteUrl, targetSizePx) { mutableStateOf(false) }
+            val activeUrl = if (useFallbackUrl || !hasSeparateFallback) remoteUrl else fastThumbUrl
+
+            val request = remember(activeUrl, targetSizePx, context) {
                 ImageRequest.Builder(context)
-                    .data(remoteUrl)
+                    .data(activeUrl)
+                    .memoryCacheKey("${targetSizePx}_$activeUrl")
+                    .diskCacheKey(activeUrl)
                     .crossfade(false)
                     .apply {
                         if (targetSizePx > 0) {
@@ -342,7 +364,6 @@ fun ProductThumbnailImage(
                     }
                     .build()
             }
-            var remoteError by remember(remoteUrl) { mutableStateOf(false) }
 
             when {
                 remoteError && !localBase64.isNullOrBlank() -> {
@@ -367,7 +388,11 @@ fun ProductThumbnailImage(
                             if (remoteError) remoteError = false
                         },
                         onError = {
-                            remoteError = true
+                            if (hasSeparateFallback && !useFallbackUrl) {
+                                useFallbackUrl = true
+                            } else {
+                                remoteError = true
+                            }
                         }
                     )
                 }
@@ -492,6 +517,8 @@ private data class BadgePalette(
     val fg: Color
 )
 
+private val StockBadgeShape = RoundedCornerShape(999.dp)
+
 @Composable
 fun StockBadge(
     stock: Long,
@@ -513,21 +540,22 @@ fun StockBadge(
             ext.badgeAvailableFg
         )
     }
-    Surface(
-        modifier = modifier,
-        color = palette.bg,
-        contentColor = palette.fg,
-        border = BorderStroke(1.dp, palette.fg.copy(alpha = 0.22f)),
-        shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = modifier
+            .background(palette.bg, StockBadgeShape)
+            .border(1.dp, palette.fg.copy(alpha = 0.22f), StockBadgeShape)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
             text = palette.label,
+            color = palette.fg,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = InstrumentSansFontFamily,
                 fontFeatureSettings = "tnum",
                 fontWeight = FontWeight.Medium
             ),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

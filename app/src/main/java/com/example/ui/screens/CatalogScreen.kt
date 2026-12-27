@@ -135,6 +135,7 @@ import java.text.NumberFormat
 import java.util.Locale
 
 private val CatalogCardShape = RoundedCornerShape(14.dp)
+private val CatalogThumbShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
 private val CatalogActionShape = RoundedCornerShape(10.dp)
 private val CatalogCodeShape = RoundedCornerShape(6.dp)
 private val CatalogPillShape = RoundedCornerShape(999.dp)
@@ -368,11 +369,14 @@ fun CatalogScreen(
                 }
             }
 
-            val lowStockCount = remember(allProducts) {
-                allProducts.count { it.stock > 0L && it.stock <= it.lowStockThreshold }
-            }
-            val outOfStockCount = remember(allProducts) {
-                allProducts.count { it.stock <= 0L }
+            val (lowStockCount, outOfStockCount) = remember(allProducts) {
+                var low = 0
+                var out = 0
+                for (item in allProducts) {
+                    if (item.stock <= 0L) out++
+                    else if (item.stock <= item.lowStockThreshold) low++
+                }
+                low to out
             }
 
             if (filterState.activeCount > 0) {
@@ -657,9 +661,12 @@ fun CatalogScreen(
                                 ) { product ->
                                     val isSelected = selectedIds.containsKey(product.id)
                                     val multiSaleQty = multiSaleCart[product.id] ?: 0
+                                    val remoteUrl = product.photoUrls.firstOrNull()
+                                    val cardLocalThumb = if (remoteUrl.isNullOrBlank()) localThumbnails[product.id] else null
                                     ProductCatalogCard(
                                         product = product,
-                                        localThumbnails = localThumbnails,
+                                        remoteUrl = remoteUrl,
+                                        localThumb = cardLocalThumb,
                                         onEnsureThumbnailLoaded = onEnsureThumbnailLoaded,
                                         isSelected = isSelected,
                                         selectionMode = selectionMode,
@@ -714,8 +721,7 @@ fun CatalogScreen(
                                                 val currentQty = (multiSaleCart[product.id] ?: 0).coerceAtLeast(1)
                                                 multiSaleCart = multiSaleCart + (product.id to currentQty)
                                             }
-                                        },
-                                        modifier = Modifier.animateItem()
+                                        }
                                     )
                                 }
                             }
@@ -1207,17 +1213,13 @@ private fun KpiStatCard(
 @Composable
 private fun ProductCardThumbnail(
     product: Product,
-    localThumbnails: Map<String, String>,
+    remoteUrl: String?,
+    localThumb: String?,
     onEnsureThumbnailLoaded: (Product) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val remoteUrl = product.photoUrls.firstOrNull()
-    val localThumb = if (remoteUrl.isNullOrBlank()) localThumbnails[product.id] else null
-    LaunchedEffect(product.id, product.localPhotoIds) {
-        if (remoteUrl.isNullOrBlank() &&
-            product.localPhotoIds.isNotEmpty() &&
-            !localThumbnails.containsKey(product.id)
-        ) {
+    if (remoteUrl.isNullOrBlank() && product.localPhotoIds.isNotEmpty() && localThumb == null) {
+        LaunchedEffect(product.id) {
             onEnsureThumbnailLoaded(product)
         }
     }
@@ -1299,7 +1301,8 @@ private fun CatalogLoadingSkeletonGrid() {
 @Composable
 private fun ProductCatalogCard(
     product: Product,
-    localThumbnails: Map<String, String>,
+    remoteUrl: String?,
+    localThumb: String?,
     onEnsureThumbnailLoaded: (Product) -> Unit,
     isSelected: Boolean,
     selectionMode: Boolean,
@@ -1327,8 +1330,7 @@ private fun ProductCatalogCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(CatalogCardShape)
-            .background(ext.cardSurface)
+            .background(ext.cardSurface, CatalogCardShape)
             .border(borderWidth, borderColor, CatalogCardShape)
             .combinedClickable(
                 onClick = onProductClick,
@@ -1336,16 +1338,18 @@ private fun ProductCatalogCard(
             )
             .testTag("product_card_${product.id}")
     ) {
-        // Large square thumbnail
+        // Large square thumbnail (clip only image container to avoid clipping entire card subtree)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
+                .clip(CatalogThumbShape)
                 .background(ext.mediaSurface)
         ) {
             ProductCardThumbnail(
                 product = product,
-                localThumbnails = localThumbnails,
+                remoteUrl = remoteUrl,
+                localThumb = localThumb,
                 onEnsureThumbnailLoaded = onEnsureThumbnailLoaded,
                 modifier = Modifier.fillMaxSize()
             )

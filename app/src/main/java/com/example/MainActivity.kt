@@ -179,6 +179,7 @@ class MainActivity : ComponentActivity() {
         private var isCoilInitialized = false
         private val coilInitLock = Any()
 
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         private fun ensureCoilInitialized(appCtx: Context) {
             if (isCoilInitialized) return
             synchronized(coilInitLock) {
@@ -187,15 +188,18 @@ class MainActivity : ComponentActivity() {
                     ImageLoader.Builder(appCtx)
                         .memoryCache {
                             MemoryCache.Builder(appCtx)
-                                .maxSizePercent(0.25)
+                                .maxSizePercent(0.28)
                                 .build()
                         }
                         .diskCache {
                             DiskCache.Builder()
                                 .directory(appCtx.cacheDir.resolve("coil_image_cache"))
-                                .maxSizeBytes(50L * 1024L * 1024L)
+                                .maxSizeBytes(150L * 1024L * 1024L)
                                 .build()
                         }
+                        .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(4))
+                        .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(2))
+                        .allowHardware(true)
                         .allowRgb565(true)
                         .respectCacheHeaders(false)
                         .build()
