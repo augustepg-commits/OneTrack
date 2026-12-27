@@ -772,7 +772,7 @@ private fun BatchPublicationCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                items(item.photoUrls) { url ->
+                items(item.photoUrls, key = { it }) { url ->
                     Box(
                         modifier = Modifier
                             .size(64.dp)

@@ -2,6 +2,10 @@ name: Generar APK Android
 
 on:
   push:
+    paths-ignore:
+      - 'public/**'
+      - '**.md'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -132,27 +136,27 @@ jobs:
           echo "Compilando versionName=$VERSION_NAME (versionCode=$VERSION_CODE) con portal=$PAGES_URL"
           gradle assembleDebug --no-daemon --no-build-cache -PappVersionCode="$VERSION_CODE" -PappVersionName="$VERSION_NAME" -PgithubPagesUrl="$PAGES_URL"
 
-      - name: Preparar archivo One Track.apk
-        run: cp app/build/outputs/apk/debug/app-debug.apk "One Track.apk"
+      - name: Preparar archivo OneStock.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk "OneStock.apk"
 
       - name: Subir APK como artefacto
         uses: actions/upload-artifact@v4
         with:
-          name: One-Track-v${{ steps.build_apk.outputs.version_name }}-APK
-          path: "One Track.apk"
+          name: OneStock-v${{ steps.build_apk.outputs.version_name }}-APK
+          path: "OneStock.apk"
 
       - name: Publicar APK en Releases
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="Instalador APK generado automaticamente - Version ${{ steps.build_apk.outputs.version_name }} (codigo ${{ steps.build_apk.outputs.version_code }})."
+          NOTES="Instalador APK de OneStock generado automaticamente - Version ${{ steps.build_apk.outputs.version_name }} (codigo ${{ steps.build_apk.outputs.version_code }})."
           if gh release view apk-actual > /dev/null 2>&1; then
-            gh release delete-asset apk-actual Giulia-Modisteria.apk -y || true
             gh release delete-asset apk-actual RepuestoTrack.apk -y || true
-            gh release upload apk-actual "One Track.apk" --clobber
-            gh release edit apk-actual --title "One Track APK" --notes "$NOTES"
+            gh release delete-asset apk-actual "One Track.apk" -y || true
+            gh release upload apk-actual "OneStock.apk" --clobber
+            gh release edit apk-actual --title "OneStock APK" --notes "$NOTES"
           else
-            gh release create apk-actual "One Track.apk" --title "One Track APK" --notes "$NOTES"
+            gh release create apk-actual "OneStock.apk" --title "OneStock APK" --notes "$NOTES"
           fi
 

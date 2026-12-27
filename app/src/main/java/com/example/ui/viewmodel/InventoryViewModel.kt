@@ -299,14 +299,27 @@ class InventoryViewModel(
         )
 
     val catalogSummary: StateFlow<CatalogSummary> = productsState.map { state ->
-        val items = (state as? UiState.Success)?.data ?: emptyList()
+        val items = (state as? UiState.Success)?.data ?: return@map CatalogSummary()
+        var totalUnits = 0L
+        var totalCost = 0.0
+        var totalSale = 0.0
+        var lowCount = 0
+        var outCount = 0
+        for (item in items) {
+            val qty = item.stock.coerceAtLeast(0L)
+            totalUnits += qty
+            totalCost += item.costUsd * qty
+            totalSale += item.salePriceUsd * qty
+            if (item.isLowStock) lowCount++
+            if (item.isOutOfStock) outCount++
+        }
         CatalogSummary(
             totalProducts = items.size,
-            totalUnits = items.sumOf { it.stock.coerceAtLeast(0L) },
-            totalCostValueUsd = items.sumOf { it.costUsd * it.stock.coerceAtLeast(0L) },
-            totalSaleValueUsd = items.sumOf { it.salePriceUsd * it.stock.coerceAtLeast(0L) },
-            lowStockCount = items.count { it.isLowStock },
-            outOfStockCount = items.count { it.isOutOfStock }
+            totalUnits = totalUnits,
+            totalCostValueUsd = totalCost,
+            totalSaleValueUsd = totalSale,
+            lowStockCount = lowCount,
+            outOfStockCount = outCount
         )
     }
         .flowOn(Dispatchers.Default)

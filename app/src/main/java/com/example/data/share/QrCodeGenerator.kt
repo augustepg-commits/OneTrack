@@ -9,6 +9,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
+import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -450,22 +452,30 @@ object QrCodeGenerator {
             }
             canvas.drawRoundRect(RectF(24f, 24f, cardWidth - 24f, cardHeight - 24f), 40f, 40f, borderPaint)
 
+            val qrRegularTypeface = runCatching {
+                ResourcesCompat.getFont(context, R.font.instrument_sans)
+            }.getOrNull() ?: Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            val qrBoldTypeface = runCatching {
+                ResourcesCompat.getFont(context, R.font.instrument_sans_bold)
+            }.getOrNull() ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(18, 25, 38)
                 textSize = 54f
                 textAlign = Paint.Align.CENTER
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = qrBoldTypeface
             }
             val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(0, 91, 191)
                 textSize = 30f
                 textAlign = Paint.Align.CENTER
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = qrBoldTypeface
             }
             val urlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(90, 102, 127)
                 textSize = 24f
                 textAlign = Paint.Align.CENTER
+                typeface = qrRegularTypeface
             }
 
             val cleanTitle = storeName.trim().ifBlank { "Catálogo en vivo" }.take(28)
@@ -479,7 +489,7 @@ object QrCodeGenerator {
             canvas.drawText(urlLabel, cardWidth / 2f, 210f + qrBitmap.height + 76f, urlPaint)
 
             val dir = File(context.cacheDir, "shared_listings").apply { mkdirs() }
-            val outFile = File(dir, "onetrack_qr_${System.currentTimeMillis()}.png")
+            val outFile = File(dir, "onestock_qr_${System.currentTimeMillis()}.png")
             FileOutputStream(outFile).use { fos ->
                 card.compress(Bitmap.CompressFormat.PNG, 100, fos)
             }

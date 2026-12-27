@@ -28,7 +28,7 @@ object UrlShortenerHelper {
             .trim('_')
             .take(18)
             .ifBlank { "tienda" }
-        return "onetrack_$cleaned".take(30)
+        return "onestock_$cleaned".take(30)
     }
 
     fun sanitizeAlias(rawAlias: String): String {
@@ -49,7 +49,7 @@ object UrlShortenerHelper {
         customAlias: String = ""
     ): Result<ShortenedUrlResult> = withContext(Dispatchers.IO) {
         val cleanLong = longUrl.trim()
-        if (!cleanLong.startsWith("https://") && !cleanLong.startsWith("http://")) {
+        if (!cleanLong.startsWith("https://")) {
             return@withContext Result.failure(IllegalArgumentException("El enlace debe comenzar con https://"))
         }
 

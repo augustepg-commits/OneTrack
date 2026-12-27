@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "OneTrack"
+rootProject.name = "OneStock"
 
 include(":app")

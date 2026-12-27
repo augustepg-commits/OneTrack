@@ -176,7 +176,7 @@ val RepuestoShapes = Shapes(
 )
 
 @Composable
-fun RepuestoTrackTheme(
+fun OneStockTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {

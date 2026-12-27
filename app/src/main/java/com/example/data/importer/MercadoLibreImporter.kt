@@ -274,7 +274,7 @@ class MercadoLibreImporter {
         val itemReq = Request.Builder()
             .url("https://api.mercadolibre.com/items/$itemId")
             .header("Accept", "application/json")
-            .header("User-Agent", "RepuestoTrack-Android/1.0")
+            .header("User-Agent", "OneStock-Android/1.0")
             .build()
 
         val itemJson = client.newCall(itemReq).execute().use { resp ->
@@ -335,7 +335,7 @@ class MercadoLibreImporter {
             val descReq = Request.Builder()
                 .url("https://api.mercadolibre.com/items/$itemId/description")
                 .header("Accept", "application/json")
-                .header("User-Agent", "RepuestoTrack-Android/1.0")
+                .header("User-Agent", "OneStock-Android/1.0")
                 .build()
             client.newCall(descReq).execute().use { resp ->
                 if (resp.isSuccessful) {
@@ -365,7 +365,7 @@ class MercadoLibreImporter {
         val req = Request.Builder()
             .url("https://api.mercadolibre.com/products/$catalogId")
             .header("Accept", "application/json")
-            .header("User-Agent", "RepuestoTrack-Android/1.0")
+            .header("User-Agent", "OneStock-Android/1.0")
             .build()
 
         val json = client.newCall(req).execute().use { resp ->
@@ -618,7 +618,7 @@ class MercadoLibreImporter {
                 val req = Request.Builder()
                     .url("https://api.mercadolibre.com/sites/MLV/search?q=$encoded&limit=8")
                     .header("Accept", "application/json")
-                    .header("User-Agent", "RepuestoTrack-Android/1.0")
+                    .header("User-Agent", "OneStock-Android/1.0")
                     .build()
 
                 client.newCall(req).execute().use { resp ->

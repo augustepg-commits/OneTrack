@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -39,6 +40,7 @@ class CollaboratorsViewModel(
     private val savedOwnerKey = "active_ws_owner_$signedInUserId"
     private val savedLabelKey = "active_ws_label_$signedInUserId"
     private val savedEmailKey = "active_ws_email_$signedInUserId"
+    private val savedSyncedCollabKey = "last_synced_collab_uids_$signedInUserId"
 
     private val _activeWorkspace = MutableStateFlow(
         WorkspaceSelection(
@@ -49,13 +51,15 @@ class CollaboratorsViewModel(
     )
     val activeWorkspace: StateFlow<WorkspaceSelection> = _activeWorkspace.asStateFlow()
 
-    val myCollaborators: StateFlow<List<CollaboratorMember>> =
-        repository.observeMyCollaborators(signedInUserId)
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = emptyList()
-            )
+    private val _myCollaboratorsLoaded = MutableStateFlow<List<CollaboratorMember>?>(null)
+
+    val myCollaborators: StateFlow<List<CollaboratorMember>> = _myCollaboratorsLoaded
+        .map { it.orEmpty() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
 
     val sentInvites: StateFlow<List<WorkspaceInvite>> =
         repository.observeSentInvites(signedInUserId)
@@ -90,15 +94,35 @@ class CollaboratorsViewModel(
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
-    private var lastSyncedCollabUids: List<String>? = null
+    private var lastSyncedCollabUids: List<String>? = prefs.getString(savedSyncedCollabKey, null)?.let { raw ->
+        if (raw.isBlank()) emptyList() else raw.split(',').filter { it.isNotBlank() }.distinct().sorted()
+    }
+
+    private fun persistSyncedCollabUids(uids: List<String>) {
+        val sorted = uids.distinct().sorted().take(10)
+        lastSyncedCollabUids = sorted
+        prefs.edit().putString(savedSyncedCollabKey, sorted.joinToString(",")).apply()
+    }
 
     init {
+        // Only sync collaborator UIDs when a REAL Firestore snapshot differs from the last
+        // persisted set—never trigger a full inventory/photo scan on cold start initialValue!
         viewModelScope.launch {
-            myCollaborators.collect { members ->
+            repository.observeMyCollaborators(signedInUserId).collect { members ->
+                _myCollaboratorsLoaded.value = members
                 val uids = members.map { it.collaboratorUid }.distinct().sorted().take(10)
-                if (lastSyncedCollabUids != uids) {
-                    lastSyncedCollabUids = uids
-                    repository.syncCollaboratorUidsToOwnerInventory(signedInUserId, uids)
+                val prev = lastSyncedCollabUids
+                if (prev == null) {
+                    // First run on this device: only scan inventory if the owner actually has collaborators
+                    if (uids.isEmpty()) {
+                        persistSyncedCollabUids(emptyList())
+                    } else {
+                        val res = repository.syncCollaboratorUidsToOwnerInventory(signedInUserId, uids)
+                        if (res.isSuccess) persistSyncedCollabUids(uids)
+                    }
+                } else if (prev != uids) {
+                    val res = repository.syncCollaboratorUidsToOwnerInventory(signedInUserId, uids)
+                    if (res.isSuccess) persistSyncedCollabUids(uids)
                 }
             }
         }
@@ -121,7 +145,7 @@ class CollaboratorsViewModel(
             try {
                 val ownerLabel = userDisplayName?.takeIf { it.isNotBlank() }
                     ?: userEmail?.substringBefore("@")?.takeIf { it.isNotBlank() }
-                    ?: "Catálogo RepuestoTrack"
+                    ?: "Catálogo OneStock"
                 repository.createCollaboratorInvite(
                     ownerName = ownerLabel,
                     ownerEmail = userEmail.orEmpty(),
@@ -207,7 +231,7 @@ class CollaboratorsViewModel(
                     remainingCollabUids = remaining
                 ).fold(
                     onSuccess = {
-                        lastSyncedCollabUids = remaining.sorted()
+                        persistSyncedCollabUids(remaining)
                         _events.tryEmit("Acceso revocado para ${member.collaboratorEmail}.")
                     },
                     onFailure = { err ->
@@ -228,6 +252,7 @@ class CollaboratorsViewModel(
                 val uids = myCollaborators.value.map { it.collaboratorUid }.distinct().take(10)
                 repository.syncCollaboratorUidsToOwnerInventory(signedInUserId, uids).fold(
                     onSuccess = { count ->
+                        persistSyncedCollabUids(uids)
                         _events.tryEmit(
                             if (count > 0) "Catálogo sincronizado para tu equipo ($count elementos)."
                             else "Tu catálogo ya está sincronizado con tu equipo."

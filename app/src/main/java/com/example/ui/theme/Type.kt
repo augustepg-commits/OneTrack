@@ -10,9 +10,9 @@ import com.example.R
 
 val InstrumentSansFontFamily = FontFamily(
     Font(R.font.instrument_sans, FontWeight.Normal),
-    Font(R.font.instrument_sans, FontWeight.Medium),
-    Font(R.font.instrument_sans, FontWeight.SemiBold),
-    Font(R.font.instrument_sans, FontWeight.Bold)
+    Font(R.font.instrument_sans_medium, FontWeight.Medium),
+    Font(R.font.instrument_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.instrument_sans_bold, FontWeight.Bold)
 )
 
 // Unified aliases preserved for existing call sites

@@ -174,7 +174,8 @@ object CatalogFileImporter {
 
         val sharedStrings = sharedStringsXml?.let { parseSharedStringsXml(it) } ?: emptyList()
         val primarySheet = sheetEntries.firstOrNull { it.first == "xl/worksheets/sheet1.xml" }?.second
-            ?: sheetEntries.minByOrNull { it.first }!!.second
+            ?: sheetEntries.minByOrNull { it.first }?.second
+            ?: throw IllegalArgumentException("El archivo Excel (.xlsx) no contiene hojas válidas.")
 
         val table = parseWorksheetXml(primarySheet, sharedStrings)
         return rowsFromTable(table)

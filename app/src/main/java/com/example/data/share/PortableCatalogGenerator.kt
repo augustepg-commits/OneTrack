@@ -585,7 +585,7 @@ object PortableCatalogGenerator {
             val shareDir = File(context.cacheDir, "shared_listings").apply {
                 if (!exists()) mkdirs()
             }
-            val file = File(shareDir, "Catalogo_Disponible_RepuestoTrack.html")
+            val file = File(shareDir, "Catalogo_Disponible_OneStock.html")
             file.writeText(html, Charsets.UTF_8)
             val authority = "${context.packageName}.fileprovider"
             FileProvider.getUriForFile(context, authority, file)

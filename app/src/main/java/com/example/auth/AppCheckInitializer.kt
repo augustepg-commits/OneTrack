@@ -6,7 +6,6 @@ import android.util.Log
 import com.example.BuildConfig
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
@@ -31,20 +30,21 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         val debugTokenFromIntent = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
 
         if (BuildConfig.DEBUG && !debugTokenFromIntent.isNullOrEmpty()) {
-            val prefs = context.getSharedPreferences(
-                "$DEBUG_STORE_PREFIX$persistenceKey",
-                Context.MODE_PRIVATE
-            )
-            // Synchronous commit() is required before DebugAppCheckProviderFactory reads it.
-            prefs.edit()
-                .putString(DEBUG_SECRET_KEY, debugTokenFromIntent)
-                .commit()
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
-            isAppCheckInstalled.set(true)
-            Log.d(TAG, "DebugAppCheckProviderFactory installed with intent debug token.")
-            return
+            val debugFactory = debugAppCheckProviderFactoryOrNull()
+            if (debugFactory != null) {
+                val prefs = context.getSharedPreferences(
+                    "$DEBUG_STORE_PREFIX$persistenceKey",
+                    Context.MODE_PRIVATE
+                )
+                // Synchronous commit() is required before DebugAppCheckProviderFactory reads it.
+                prefs.edit()
+                    .putString(DEBUG_SECRET_KEY, debugTokenFromIntent)
+                    .commit()
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(debugFactory)
+                isAppCheckInstalled.set(true)
+                Log.d(TAG, "DebugAppCheckProviderFactory installed with intent debug token.")
+                return
+            }
         }
 
         if (!isAppCheckInstalled.compareAndSet(false, true)) {
@@ -66,10 +66,13 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             )
             Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
         } else if (BuildConfig.DEBUG) {
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
-            Log.w(TAG, "recaptcha_site_key missing; falling back to DebugAppCheckProviderFactory.")
+            val debugFactory = debugAppCheckProviderFactoryOrNull()
+            if (debugFactory != null) {
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(debugFactory)
+                Log.w(TAG, "recaptcha_site_key missing; falling back to DebugAppCheckProviderFactory.")
+            } else {
+                isAppCheckInstalled.set(false)
+            }
         } else {
             isAppCheckInstalled.set(false)
             Log.e(TAG, "recaptcha_site_key string resource not found or blank.")

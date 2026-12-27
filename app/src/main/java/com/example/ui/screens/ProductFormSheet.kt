@@ -363,7 +363,7 @@ fun ProductFormSheet(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            items(remotePhotoUrls) { url ->
+                            items(remotePhotoUrls, key = { "remote_$it" }) { url ->
                                 RemovableThumbBox(
                                     onRemove = { remotePhotoUrls.remove(url) },
                                     onOpenStudio = {
@@ -402,7 +402,7 @@ fun ProductFormSheet(
                                     )
                                 }
                             }
-                            items(newPickedUris) { uri ->
+                            items(newPickedUris, key = { "uri_$it" }) { uri ->
                                 RemovableThumbBox(
                                     onRemove = { newPickedUris.remove(uri) },
                                     onOpenStudio = {
@@ -826,9 +826,9 @@ fun ProductFormSheet(
                 }
             }
 
-            if (validationError != null) {
+            validationError?.let { errorText ->
                 Text(
-                    text = validationError!!,
+                    text = errorText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )

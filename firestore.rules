@@ -531,8 +531,8 @@ service cloud.firestore {
              data.vehicleCompatibility is string && data.vehicleCompatibility.size() <= 200 &&
              data.salePriceUsd is number && data.salePriceUsd >= 0.0 && data.salePriceUsd <= 1000000.0 &&
              data.stock is int && data.stock >= 0 && data.stock <= 1000000 &&
-             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 2000 && (data.photoUrl == '' || data.photoUrl.matches('^https?://.*')))) &&
-             (!('mlUrl' in data) || (data.mlUrl is string && data.mlUrl.size() <= 600 && (data.mlUrl == '' || data.mlUrl.matches('^https?://.*')))) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 2000 && (data.photoUrl == '' || data.photoUrl.matches('^https://.*')))) &&
+             (!('mlUrl' in data) || (data.mlUrl is string && data.mlUrl.size() <= 600 && (data.mlUrl == '' || data.mlUrl.matches('^https://.*')))) &&
              (!('thumbBase64' in data) || (data.thumbBase64 is string && data.thumbBase64.size() <= 250000)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }

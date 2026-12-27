@@ -916,7 +916,7 @@ fun SaleCompletedShareDialog(
     var isLoadingRates by remember { mutableStateOf(false) }
 
     LaunchedEffect(includeBsAmount) {
-        if (includeBsAmount && (ratesSnapshot == null || !ratesSnapshot!!.hasAnyRate)) {
+        if (includeBsAmount && ratesSnapshot?.hasAnyRate != true) {
             isLoadingRates = true
             ratesSnapshot = VenezuelaExchangeRateService.fetchRates()
             isLoadingRates = false

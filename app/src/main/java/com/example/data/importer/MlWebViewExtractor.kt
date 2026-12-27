@@ -310,10 +310,11 @@ object MlWebViewExtractor {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
             loadsImagesAutomatically = true
             userAgentString = CHROME_MOBILE_UA
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             useWideViewPort = true
             loadWithOverviewMode = true
         }

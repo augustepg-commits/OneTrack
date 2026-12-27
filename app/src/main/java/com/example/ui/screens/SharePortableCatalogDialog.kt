@@ -464,7 +464,7 @@ fun SharePortableCatalogDialog(
                                                 value = aliasInput,
                                                 onValueChange = { aliasInput = it.take(30) },
                                                 label = { Text("Nombre corto (alias)") },
-                                                placeholder = { Text("onetrack_mi_tienda") },
+                                                placeholder = { Text("onestock_mi_tienda") },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(10.dp),
                                                 colors = studioOutlinedFieldColors(),
@@ -520,7 +520,7 @@ fun SharePortableCatalogDialog(
                                             }
                                         }
                                         Text(
-                                            text = "Genera un enlace corto real (is.gd/onetrack_... o TinyURL). Para usar un dominio propio como OneTrack.com debes comprarlo y vincularlo en GitHub Pages.",
+                                            text = "Genera un enlace corto real (is.gd/onestock_... o TinyURL). Para usar un dominio propio como OneStock.com debes comprarlo y vincularlo en GitHub Pages.",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

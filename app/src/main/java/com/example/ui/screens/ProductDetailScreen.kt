@@ -627,7 +627,15 @@ fun ProductDetailScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                itemsIndexed(allPhotos) { index, item ->
+                                itemsIndexed(
+                                    items = allPhotos,
+                                    key = { index, item ->
+                                        when (item) {
+                                            is DetailPhotoItem.Remote -> "remote_${item.url}_$index"
+                                            is DetailPhotoItem.Local -> "local_${item.photo.id}"
+                                        }
+                                    }
+                                ) { index, item ->
                                     val isSelected = when (item) {
                                         is DetailPhotoItem.Remote -> item.url in selectedRemoteUrls
                                         is DetailPhotoItem.Local -> item.photo.id in selectedLocalIds

@@ -24,6 +24,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -75,13 +76,22 @@ class RepuestoRepository(
                 .whereArrayContains("collaboratorUids", signedInUid)
         }
 
+        // Emit local SQLite cache immediately so 1,000+ products render fast on cold start
+        val cachedSnap = runCatching { query.get(Source.CACHE).await() }.getOrNull()
+        if (cachedSnap != null && !cachedSnap.isEmpty) {
+            val cachedList = withContext(Dispatchers.Default) {
+                val parsed = cachedSnap.documents.mapNotNull { it.toProductFast() }
+                if (isOwner) parsed else parsed.sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+            }
+            if (cachedList.isNotEmpty()) {
+                emit(cachedList)
+            }
+        }
+
         emitAll(
             query.snapshots()
                 .map { snapshot ->
-                    val list = snapshot.toObjects(
-                        Product::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+                    val list = snapshot.documents.mapNotNull { it.toProductFast() }
                     if (isOwner) list else list.sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
                 }
                 .flowOn(Dispatchers.Default)
@@ -96,6 +106,188 @@ class RepuestoRepository(
                     }
                     throw error
                 }
+        )
+    }
+
+    private fun DocumentSnapshot.toProductFast(): Product? {
+        if (!exists()) return null
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return Product(
+            id = id,
+            userId = getString("userId").orEmpty(),
+            title = getString("title").orEmpty(),
+            description = getString("description").orEmpty(),
+            sku = getString("sku").orEmpty(),
+            vehicleCompatibility = getString("vehicleCompatibility").orEmpty(),
+            warehouseLocation = getString("warehouseLocation").orEmpty(),
+            costUsd = (get("costUsd") as? Number)?.toDouble() ?: 0.0,
+            salePriceUsd = (get("salePriceUsd") as? Number)?.toDouble() ?: 0.0,
+            stock = (get("stock") as? Number)?.toLong() ?: 0L,
+            lowStockThreshold = (get("lowStockThreshold") as? Number)?.toLong() ?: 2L,
+            channels = (get("channels") as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+            photoUrls = (get("photoUrls") as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+            localPhotoIds = (get("localPhotoIds") as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+            collaboratorUids = (get("collaboratorUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+            createdByUid = getString("createdByUid"),
+            updatedByUid = getString("updatedByUid"),
+            mlUrl = getString("mlUrl"),
+            fbUrl = getString("fbUrl"),
+            mlItemId = getString("mlItemId"),
+            createdAt = getTimestamp("createdAt", est),
+            updatedAt = getTimestamp("updatedAt", est)
+        )
+    }
+
+    private fun DocumentSnapshot.toSaleRecordFast(): SaleRecord? {
+        if (!exists()) return null
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return SaleRecord(
+            id = id,
+            userId = getString("userId").orEmpty(),
+            productId = getString("productId").orEmpty(),
+            productTitle = getString("productTitle").orEmpty(),
+            productThumbUrl = getString("productThumbUrl"),
+            quantity = (get("quantity") as? Number)?.toLong() ?: 1L,
+            unitCostUsd = (get("unitCostUsd") as? Number)?.toDouble() ?: 0.0,
+            unitSalePriceUsd = (get("unitSalePriceUsd") as? Number)?.toDouble() ?: 0.0,
+            totalRevenueUsd = (get("totalRevenueUsd") as? Number)?.toDouble() ?: 0.0,
+            totalProfitUsd = (get("totalProfitUsd") as? Number)?.toDouble() ?: 0.0,
+            channel = getString("channel") ?: SaleChannel.ML.code,
+            dayKey = getString("dayKey").orEmpty(),
+            customerNote = getString("customerNote"),
+            customerName = getString("customerName"),
+            customerPhone = getString("customerPhone"),
+            orderGroupId = getString("orderGroupId"),
+            isPendingShipment = getBoolean("isPendingShipment") ?: false,
+            wasShipped = getBoolean("wasShipped") ?: false,
+            isPaid = getBoolean("isPaid") ?: false,
+            shippingCarrier = getString("shippingCarrier"),
+            trackingNumber = getString("trackingNumber"),
+            dispatchProofBase64 = getString("dispatchProofBase64"),
+            paymentMethod = getString("paymentMethod"),
+            paidAmountUsd = (get("paidAmountUsd") as? Number)?.toDouble(),
+            commissionRate = (get("commissionRate") as? Number)?.toDouble(),
+            bsRateType = getString("bsRateType"),
+            bsRateValue = (get("bsRateValue") as? Number)?.toDouble(),
+            soldAt = getTimestamp("soldAt", est)
+        )
+    }
+
+    private fun DocumentSnapshot.toProductPhotoFast(): ProductPhoto? {
+        if (!exists()) return null
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return ProductPhoto(
+            id = id,
+            userId = getString("userId").orEmpty(),
+            productId = getString("productId").orEmpty(),
+            imageBase64 = getString("imageBase64").orEmpty(),
+            orderIndex = (get("orderIndex") as? Number)?.toLong() ?: 0L,
+            collaboratorUids = (get("collaboratorUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+            createdAt = getTimestamp("createdAt", est)
+        )
+    }
+
+    private fun DocumentSnapshot.toBusinessDocumentRecordFast(): BusinessDocumentRecord? {
+        if (!exists()) return null
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return BusinessDocumentRecord(
+            id = id,
+            userId = getString("userId").orEmpty(),
+            type = getString("type") ?: BusinessDocumentRecord.TYPE_QUOTATION,
+            sequenceNumber = (get("sequenceNumber") as? Number)?.toLong() ?: 1L,
+            docNumber = getString("docNumber").orEmpty(),
+            dateText = getString("dateText").orEmpty(),
+            customerName = getString("customerName").orEmpty(),
+            customerAddress = getString("customerAddress").orEmpty(),
+            customerPhone = getString("customerPhone").orEmpty(),
+            customerTaxId = getString("customerTaxId").orEmpty(),
+            itemsEncoded = getString("itemsEncoded").orEmpty(),
+            discountUsd = (get("discountUsd") as? Number)?.toDouble() ?: 0.0,
+            totalUsd = (get("totalUsd") as? Number)?.toDouble() ?: 0.0,
+            note = getString("note").orEmpty(),
+            status = getString("status") ?: BusinessDocumentRecord.STATUS_ACTIVE,
+            createdAt = getTimestamp("createdAt", est)
+        )
+    }
+
+    private fun DocumentSnapshot.toExpenseRecordFast(): ExpenseRecord? {
+        if (!exists()) return null
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return ExpenseRecord(
+            id = id,
+            userId = getString("userId").orEmpty(),
+            title = getString("title").orEmpty(),
+            category = getString("category") ?: "Otro",
+            amountUsd = (get("amountUsd") as? Number)?.toDouble() ?: 0.0,
+            dayKey = getString("dayKey").orEmpty(),
+            note = getString("note"),
+            createdAt = getTimestamp("createdAt", est)
+        )
+    }
+
+    private fun DocumentSnapshot.toBusinessProfileFast(): BusinessProfile {
+        if (!exists()) return BusinessProfile.DEFAULT
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return BusinessProfile(
+            userId = getString("userId").orEmpty(),
+            companyName = getString("companyName") ?: BusinessProfile.DEFAULT_COMPANY_NAME,
+            taxId = getString("taxId") ?: BusinessProfile.DEFAULT_TAX_ID,
+            phone = getString("phone") ?: BusinessProfile.DEFAULT_PHONE,
+            email = getString("email") ?: BusinessProfile.DEFAULT_EMAIL,
+            socialHandle = getString("socialHandle") ?: BusinessProfile.DEFAULT_SOCIAL_HANDLE,
+            city = getString("city") ?: BusinessProfile.DEFAULT_CITY,
+            defaultQuotationNote = getString("defaultQuotationNote") ?: BusinessProfile.DEFAULT_QUOTATION_NOTE,
+            defaultDeliveryNote = getString("defaultDeliveryNote") ?: BusinessProfile.DEFAULT_DELIVERY_NOTE,
+            logoBase64 = getString("logoBase64"),
+            mlCommissionPercent = (get("mlCommissionPercent") as? Number)?.toDouble()
+                ?: BusinessProfile.DEFAULT_ML_COMMISSION_PERCENT,
+            pagoMovilInfo = getString("pagoMovilInfo") ?: BusinessProfile.DEFAULT_PAGO_MOVIL,
+            bankAccountInfo = getString("bankAccountInfo") ?: BusinessProfile.DEFAULT_BANK_ACCOUNT,
+            binanceInfo = getString("binanceInfo") ?: BusinessProfile.DEFAULT_BINANCE,
+            updatedAt = getTimestamp("updatedAt", est)
+        )
+    }
+
+    private fun DocumentSnapshot.toCollaboratorMemberFast(): CollaboratorMember? {
+        if (!exists()) return null
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return CollaboratorMember(
+            id = id,
+            ownerUid = getString("ownerUid").orEmpty(),
+            collaboratorUid = getString("collaboratorUid").orEmpty(),
+            collaboratorEmail = getString("collaboratorEmail").orEmpty(),
+            collaboratorName = getString("collaboratorName").orEmpty(),
+            role = getString("role") ?: "EDITOR",
+            inviteCode = getString("inviteCode").orEmpty(),
+            joinedAt = getTimestamp("joinedAt", est)
+        )
+    }
+
+    private fun DocumentSnapshot.toWorkspaceInviteFast(): WorkspaceInvite? {
+        if (!exists()) return null
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return WorkspaceInvite(
+            code = id,
+            ownerUid = getString("ownerUid").orEmpty(),
+            ownerName = getString("ownerName").orEmpty(),
+            ownerEmail = getString("ownerEmail").orEmpty(),
+            collaboratorEmail = getString("collaboratorEmail").orEmpty(),
+            status = getString("status") ?: "PENDING",
+            acceptedByUid = getString("acceptedByUid"),
+            createdAt = getTimestamp("createdAt", est)
+        )
+    }
+
+    private fun DocumentSnapshot.toJoinedWorkspaceFast(): JoinedWorkspace? {
+        if (!exists()) return null
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return JoinedWorkspace(
+            id = id,
+            ownerUid = getString("ownerUid").orEmpty(),
+            ownerName = getString("ownerName").orEmpty(),
+            ownerEmail = getString("ownerEmail").orEmpty(),
+            inviteCode = getString("inviteCode").orEmpty(),
+            joinedAt = getTimestamp("joinedAt", est)
         )
     }
 
@@ -116,10 +308,7 @@ class RepuestoRepository(
                 photosRef.whereArrayContains("collaboratorUids", signedInUid).get().await()
             }
             val photos = withContext(Dispatchers.Default) {
-                snap.toObjects(
-                    ProductPhoto::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                ).let { list ->
+                snap.documents.mapNotNull { it.toProductPhotoFast() }.let { list ->
                     if (isOwner) list else list.sortedBy { it.orderIndex }
                 }
             }
@@ -149,10 +338,7 @@ class RepuestoRepository(
                 val docSnap = photosRef.document(cleanPreferred).get().await()
                 if (docSnap.exists()) {
                     val photo = withContext(Dispatchers.Default) {
-                        docSnap.toObject(
-                            ProductPhoto::class.java,
-                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                        )
+                        docSnap.toProductPhotoFast()
                     }
                     if (photo != null) return Result.success(photo)
                 }
@@ -163,10 +349,7 @@ class RepuestoRepository(
                 photosRef.whereArrayContains("collaboratorUids", signedInUid).limit(1).get().await()
             }
             val photo = withContext(Dispatchers.Default) {
-                snap.documents.firstOrNull()?.toObject(
-                    ProductPhoto::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                )
+                snap.documents.firstOrNull()?.toProductPhotoFast()
             }
             Result.success(photo)
         } catch (e: CancellationException) {
@@ -185,16 +368,7 @@ class RepuestoRepository(
                 .orderBy("soldAt", Query.Direction.DESCENDING)
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.documents.mapNotNull { doc ->
-                        doc.toObject(
-                            SaleRecord::class.java,
-                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                        )?.copy(
-                            isPendingShipment = doc.getBoolean("isPendingShipment") ?: false,
-                            wasShipped = doc.getBoolean("wasShipped") ?: false,
-                            isPaid = doc.getBoolean("isPaid") ?: false
-                        )
-                    }
+                    snapshot.documents.mapNotNull { doc -> doc.toSaleRecordFast() }
                 }
                 .flowOn(Dispatchers.Default)
                 .catch { error ->
@@ -220,10 +394,7 @@ class RepuestoRepository(
                 .snapshots()
                 .map { snapshot ->
                     snapshot.documents.mapNotNull { doc ->
-                        doc.toObject(
-                            BusinessDocumentRecord::class.java,
-                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                        )
+                        doc.toBusinessDocumentRecordFast()
                     }
                 }
                 .flowOn(Dispatchers.Default)
@@ -369,10 +540,7 @@ class RepuestoRepository(
                 .snapshots()
                 .map { snapshot ->
                     snapshot.documents.mapNotNull { doc ->
-                        doc.toObject(
-                            ExpenseRecord::class.java,
-                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                        )
+                        doc.toExpenseRecordFast()
                     }.sortedByDescending { it.dayKey }
                 }
                 .flowOn(Dispatchers.Default)
@@ -460,10 +628,7 @@ class RepuestoRepository(
                     if (!snapshot.exists()) {
                         BusinessProfile.DEFAULT
                     } else {
-                        snapshot.toObject(
-                            BusinessProfile::class.java,
-                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                        ) ?: BusinessProfile.DEFAULT
+                        snapshot.toBusinessProfileFast()
                     }
                 }
                 .flowOn(Dispatchers.Default)
@@ -1293,10 +1458,8 @@ class RepuestoRepository(
             db.collection("users").document(uid).collection("collaborators")
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        CollaboratorMember::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.joinedAt?.toDate()?.time ?: 0L }
+                    snapshot.documents.mapNotNull { it.toCollaboratorMemberFast() }
+                        .sortedByDescending { it.joinedAt?.toDate()?.time ?: 0L }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -1319,10 +1482,8 @@ class RepuestoRepository(
                 .whereEqualTo("ownerUid", uid)
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        WorkspaceInvite::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).filter { it.status == "PENDING" }
+                    snapshot.documents.mapNotNull { it.toWorkspaceInviteFast() }
+                        .filter { it.status == "PENDING" }
                         .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
                 }
                 .catch { error ->
@@ -1351,10 +1512,8 @@ class RepuestoRepository(
                 .whereEqualTo("collaboratorEmail", emailLower)
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        WorkspaceInvite::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).filter { it.status == "PENDING" && it.ownerUid != signedInUid }
+                    snapshot.documents.mapNotNull { it.toWorkspaceInviteFast() }
+                        .filter { it.status == "PENDING" && it.ownerUid != signedInUid }
                         .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
                 }
                 .catch { error ->
@@ -1377,10 +1536,8 @@ class RepuestoRepository(
             db.collection("users").document(uid).collection("joined_workspaces")
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        JoinedWorkspace::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.joinedAt?.toDate()?.time ?: 0L }
+                    snapshot.documents.mapNotNull { it.toJoinedWorkspaceFast() }
+                        .sortedByDescending { it.joinedAt?.toDate()?.time ?: 0L }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -1407,12 +1564,12 @@ class RepuestoRepository(
             require(cleanCollabEmail.contains("@") && cleanCollabEmail.contains(".") && cleanCollabEmail.length in 5..160) {
                 "Ingresa un correo de Google válido para tu colaborador."
             }
-            val cleanOwnerEmail = ownerEmail.trim().lowercase(Locale.US).ifBlank { "propietario@repuestotrack.app" }.take(160)
+            val cleanOwnerEmail = ownerEmail.trim().lowercase(Locale.US).ifBlank { "propietario@onestock.app" }.take(160)
             require(cleanCollabEmail != cleanOwnerEmail) {
                 "No puedes invitarte a ti mismo."
             }
             val cleanOwnerName = ownerName.trim().ifBlank {
-                cleanOwnerEmail.substringBefore("@").ifBlank { "Catálogo RepuestoTrack" }
+                cleanOwnerEmail.substringBefore("@").ifBlank { "Catálogo OneStock" }
             }.take(120)
 
             val code = generateInviteCode()
@@ -1480,7 +1637,7 @@ class RepuestoRepository(
             if (!inviteSnap.exists()) {
                 throw IllegalStateException("No se encontró la invitación o no está asignada a tu correo ($cleanMyEmail).")
             }
-            val invite = inviteSnap.toObject(WorkspaceInvite::class.java)
+            val invite = inviteSnap.toWorkspaceInviteFast()
                 ?: throw IllegalStateException("Invitación inválida.")
             require(invite.status == "PENDING") { "Esta invitación ya fue utilizada o expiró." }
             require(invite.ownerUid != myUid) { "Ya eres el propietario de este inventario." }
@@ -1605,8 +1762,11 @@ class RepuestoRepository(
             val pendingUpdates = mutableListOf<Pair<DocumentReference, Map<String, Any>>>()
 
             for (doc in productsSnap.documents) {
-                val product = doc.toObject(Product::class.java) ?: continue
-                if (product.collaboratorUids.toSet() != targetSet) {
+                val currentCollabs = (doc.get("collaboratorUids") as? List<*>)
+                    ?.mapNotNull { it as? String }?.toSet() ?: emptySet()
+                val localPhotoIds = (doc.get("localPhotoIds") as? List<*>)
+                    ?.mapNotNull { it as? String } ?: emptyList()
+                if (currentCollabs != targetSet) {
                     pendingUpdates.add(
                         doc.reference to mapOf(
                             "collaboratorUids" to targetUids,
@@ -1614,11 +1774,12 @@ class RepuestoRepository(
                         )
                     )
                 }
-                if (product.localPhotoIds.isNotEmpty()) {
+                if (localPhotoIds.isNotEmpty()) {
                     val photosSnap = doc.reference.collection("photos").get().await()
                     for (photoDoc in photosSnap.documents) {
-                        val photo = photoDoc.toObject(ProductPhoto::class.java) ?: continue
-                        if (photo.collaboratorUids.toSet() != targetSet) {
+                        val photoCollabs = (photoDoc.get("collaboratorUids") as? List<*>)
+                            ?.mapNotNull { it as? String }?.toSet() ?: emptySet()
+                        if (photoCollabs != targetSet) {
                             pendingUpdates.add(
                                 photoDoc.reference to mapOf("collaboratorUids" to targetUids)
                             )

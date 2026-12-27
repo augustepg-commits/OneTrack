@@ -337,12 +337,7 @@ fun MlBrowserDialog(
                                         hasCompleted = true
                                         onExtracted(extracted.toImportedMlProduct())
                                     } else if (view.width > 40 && view.height > 40) {
-                                        val bmp = Bitmap.createBitmap(
-                                            view.width,
-                                            view.height,
-                                            Bitmap.Config.ARGB_8888
-                                        )
-                                        view.draw(Canvas(bmp))
+                                        val bmp = captureWebViewBitmap(view)
                                         hasCompleted = true
                                         onCaptureBitmapWithAi(bmp)
                                     } else {
@@ -370,12 +365,7 @@ fun MlBrowserDialog(
                                 val view = webViewRef ?: return@OutlinedButton
                                 if (view.width > 40 && view.height > 40 && !hasCompleted) {
                                     runCatching { CookieManager.getInstance().flush() }
-                                    val bmp = Bitmap.createBitmap(
-                                        view.width,
-                                        view.height,
-                                        Bitmap.Config.ARGB_8888
-                                    )
-                                    view.draw(Canvas(bmp))
+                                    val bmp = captureWebViewBitmap(view)
                                     hasCompleted = true
                                     onCaptureBitmapWithAi(bmp)
                                 }
@@ -400,4 +390,20 @@ fun MlBrowserDialog(
             }
         }
     }
+}
+
+private fun captureWebViewBitmap(view: WebView, maxDimensionPx: Int = 1280): Bitmap {
+    val srcW = view.width.coerceAtLeast(1)
+    val srcH = view.height.coerceAtLeast(1)
+    val largest = maxOf(srcW, srcH)
+    val scale = if (largest > maxDimensionPx) maxDimensionPx.toFloat() / largest.toFloat() else 1f
+    val dstW = (srcW * scale).toInt().coerceAtLeast(1)
+    val dstH = (srcH * scale).toInt().coerceAtLeast(1)
+    val bmp = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    if (scale < 1f) {
+        canvas.scale(scale, scale)
+    }
+    view.draw(canvas)
+    return bmp
 }

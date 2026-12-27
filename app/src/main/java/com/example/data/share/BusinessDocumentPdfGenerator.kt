@@ -22,6 +22,7 @@ import android.text.TextPaint
 import android.text.style.StyleSpan
 import android.util.Base64
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.data.model.BusinessProfile
 import kotlinx.coroutines.Dispatchers
@@ -196,7 +197,7 @@ object BusinessDocumentPdfGenerator {
         val pdfDocument = PdfDocument()
         val logoBitmap = decodeLogoBitmap(context, profile)
         try {
-            renderDraftToDocument(pdfDocument, draft, logoBitmap, profile)
+            renderDraftToDocument(context, pdfDocument, draft, logoBitmap, profile)
             val outDir = File(context.cacheDir, "shared_listings").apply {
                 if (!exists()) mkdirs()
             }
@@ -329,13 +330,18 @@ object BusinessDocumentPdfGenerator {
     )
 
     private fun renderDraftToDocument(
+        context: Context,
         pdfDocument: PdfDocument,
         draft: BusinessDocumentDraft,
         logoBitmap: Bitmap?,
         profile: BusinessProfile
     ) {
-        val regularTypeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        val boldTypeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        val regularTypeface = runCatching {
+            ResourcesCompat.getFont(context, R.font.instrument_sans)
+        }.getOrNull() ?: Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val boldTypeface = runCatching {
+            ResourcesCompat.getFont(context, R.font.instrument_sans_bold)
+        }.getOrNull() ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
 
         val cellTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_INK

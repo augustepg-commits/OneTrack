@@ -108,7 +108,7 @@ class LiveWebStoreRepository(
         return try {
             val col = itemsCollection(storeSlug)
             val existingSnap = col.whereEqualTo("ownerUid", ownerUid).get().await()
-            val existingIds = existingSnap.documents.map { it.id }.toSet()
+            val existingById = existingSnap.documents.associateBy { it.id }
 
             val activeProducts = products
                 .asSequence()
@@ -116,7 +116,7 @@ class LiveWebStoreRepository(
                 .filter { Regex("^[A-Za-z0-9_-]{1,128}$").matches(it.id) }
                 .toList()
             val activeIds = activeProducts.map { it.id }.toSet()
-            val staleIds = existingIds - activeIds
+            val staleIds = existingById.keys - activeIds
 
             val ops = mutableListOf<BatchOp>()
 
@@ -125,27 +125,49 @@ class LiveWebStoreRepository(
                     .asSequence()
                     .map { it.trim() }
                     .firstOrNull {
-                        it.length <= 2000 && (it.startsWith("https://") || it.startsWith("http://"))
+                        it.length <= 2000 && it.startsWith("https://")
                     }
                 val thumb = localThumbnails[product.id]
                     ?.trim()
                     ?.takeIf { it.isNotEmpty() && it.length <= MAX_THUMB_BASE64_CHARS }
-
-                val data = hashMapOf<String, Any>(
-                    "ownerUid" to ownerUid,
-                    "title" to product.title.trim().take(160),
-                    "description" to product.description.trim().take(2000),
-                    "sku" to product.sku.trim().take(60),
-                    "vehicleCompatibility" to product.vehicleCompatibility.trim().take(200),
-                    "salePriceUsd" to product.salePriceUsd.coerceIn(0.0, 1_000_000.0),
-                    "stock" to product.stock.coerceIn(0L, 1_000_000L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
                 val remoteMlUrl = product.mlUrl
                     ?.trim()
                     ?.takeIf {
-                        it.length <= 600 && (it.startsWith("https://") || it.startsWith("http://"))
+                        it.length <= 600 && it.startsWith("https://")
                     }
+
+                val cleanTitle = product.title.trim().take(160)
+                val cleanDescription = product.description.trim().take(2000)
+                val cleanSku = product.sku.trim().take(60)
+                val cleanVehicle = product.vehicleCompatibility.trim().take(200)
+                val cleanPrice = product.salePriceUsd.coerceIn(0.0, 1_000_000.0)
+                val cleanStock = product.stock.coerceIn(0L, 1_000_000L)
+
+                val existingDoc = existingById[product.id]
+                val unchanged = existingDoc != null &&
+                    existingDoc.getString("ownerUid") == ownerUid &&
+                    existingDoc.getString("title") == cleanTitle &&
+                    existingDoc.getString("description") == cleanDescription &&
+                    existingDoc.getString("sku") == cleanSku &&
+                    existingDoc.getString("vehicleCompatibility") == cleanVehicle &&
+                    (existingDoc.getDouble("salePriceUsd") ?: existingDoc.getLong("salePriceUsd")?.toDouble()) == cleanPrice &&
+                    existingDoc.getLong("stock") == cleanStock &&
+                    existingDoc.getString("photoUrl") == remotePhotoUrl &&
+                    existingDoc.getString("mlUrl") == remoteMlUrl &&
+                    existingDoc.getString("thumbBase64") == thumb
+
+                if (unchanged) continue
+
+                val data = hashMapOf<String, Any>(
+                    "ownerUid" to ownerUid,
+                    "title" to cleanTitle,
+                    "description" to cleanDescription,
+                    "sku" to cleanSku,
+                    "vehicleCompatibility" to cleanVehicle,
+                    "salePriceUsd" to cleanPrice,
+                    "stock" to cleanStock,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
                 if (remotePhotoUrl != null) {
                     data["photoUrl"] = remotePhotoUrl
                 }
@@ -200,13 +222,41 @@ class LiveWebStoreRepository(
                     return@addSnapshotListener
                 }
                 val orders = snapshot?.documents
-                    ?.mapNotNull { doc -> doc.toObject(WebOrderRecord::class.java) }
+                    ?.mapNotNull { doc -> doc.toWebOrderRecordFast() }
                     ?.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
                     .orEmpty()
                 trySend(orders)
             }
 
         awaitClose { registration.remove() }
+    }
+
+    private fun com.google.firebase.firestore.DocumentSnapshot.toWebOrderRecordFast(): WebOrderRecord? {
+        if (!exists()) return null
+        val rawItems = get("items") as? List<*> ?: emptyList<Any>()
+        val items = rawItems.mapNotNull { entry ->
+            val map = entry as? Map<*, *> ?: return@mapNotNull null
+            com.example.data.model.WebOrderItem(
+                productId = map["productId"] as? String ?: "",
+                title = map["title"] as? String ?: "",
+                quantity = (map["quantity"] as? Number)?.toLong() ?: 1L,
+                unitPriceUsd = (map["unitPriceUsd"] as? Number)?.toDouble() ?: 0.0
+            )
+        }
+        return WebOrderRecord(
+            id = id,
+            ownerUid = getString("ownerUid") ?: "",
+            storeSlug = getString("storeSlug") ?: "",
+            customerName = getString("customerName") ?: "",
+            customerPhone = getString("customerPhone") ?: "",
+            customerNote = getString("customerNote") ?: "",
+            items = items,
+            itemsSummary = getString("itemsSummary") ?: "",
+            estimatedTotalUsd = (get("estimatedTotalUsd") as? Number)?.toDouble() ?: 0.0,
+            status = getString("status") ?: WebOrderRecord.STATUS_NEW,
+            createdAt = getTimestamp("createdAt"),
+            updatedAt = getTimestamp("updatedAt")
+        )
     }
 
     suspend fun updateWebOrderStatus(

@@ -12,7 +12,7 @@ class QrCodeGeneratorTest {
 
     @Test
     fun encodeShortUrlProducesValidVersion1Or2MatrixWithFinders() {
-        val matrix = QrCodeGenerator.encodeMatrix("https://is.gd/onetrack")
+        val matrix = QrCodeGenerator.encodeMatrix("https://is.gd/onestock")
         assertNotNull(matrix)
         val m = matrix!!
         assertEquals(m.size, m[0].size)
@@ -34,7 +34,7 @@ class QrCodeGeneratorTest {
 
     @Test
     fun encodeGitHubPagesUrlProducesValidLargerMatrix() {
-        val url = "https://augustepg.github.io/OneTrack/?store=repuestos-caracas-ab12cd"
+        val url = "https://augustepg.github.io/OneStock/?store=repuestos-caracas-ab12cd"
         val matrix = QrCodeGenerator.encodeMatrix(url)
         assertNotNull(matrix)
         val m = matrix!!

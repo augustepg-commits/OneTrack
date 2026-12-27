@@ -245,7 +245,7 @@ fun AuthScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                if (errorMessage != null) {
+                errorMessage?.let { msg ->
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -255,7 +255,7 @@ fun AuthScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
                     ) {
                         Text(
-                            text = errorMessage!!,
+                            text = msg,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(12.dp)
@@ -363,12 +363,13 @@ fun AuthScreen(
         }
     }
 
-    if (showErrorDialog && errorMessage != null) {
+    val currentDialogError = errorMessage
+    if (showErrorDialog && currentDialogError != null) {
         AlertDialog(
             onDismissRequest = { showErrorDialog = false },
             containerColor = ext.topBarSurface,
             title = { Text("Error al iniciar con Google") },
-            text = { Text(errorMessage!!) },
+            text = { Text(currentDialogError) },
             confirmButton = {
                 Button(onClick = { showErrorDialog = false }) {
                     Text("Entendido")

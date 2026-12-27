@@ -21,6 +21,8 @@ import android.text.TextPaint
 import android.text.style.StyleSpan
 import android.util.Base64
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
+import com.example.R
 import com.example.data.model.BusinessProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -214,7 +216,7 @@ object ShipmentReceiptGenerator {
         val logoBitmap = BusinessDocumentPdfGenerator.decodeLogoBitmap(context, profile)
         var outputBitmap: Bitmap? = null
         try {
-            outputBitmap = renderReceiptBitmap(input, logoBitmap, profile)
+            outputBitmap = renderReceiptBitmap(context, input, logoBitmap, profile)
             val outDir = prepareShareDir(context)
             val safeName = buildSafeReceiptFileName(input.customerName)
             val outFile = File(outDir, safeName)
@@ -455,12 +457,17 @@ object ShipmentReceiptGenerator {
     )
 
     private fun renderReceiptBitmap(
+        context: Context,
         input: ShipmentReceiptInput,
         logoBitmap: Bitmap?,
         profile: BusinessProfile
     ): Bitmap {
-        val regular = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        val bold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        val regular = runCatching {
+            ResourcesCompat.getFont(context, R.font.instrument_sans)
+        }.getOrNull() ?: Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val bold = runCatching {
+            ResourcesCompat.getFont(context, R.font.instrument_sans_bold)
+        }.getOrNull() ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
 
         val detailPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_INK

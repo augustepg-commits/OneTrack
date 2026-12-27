@@ -142,7 +142,7 @@ import com.example.ui.screens.WebOrdersDialog
 import com.example.ui.screens.toDraft
 import com.example.ui.theme.LocalOneStockColors
 import com.example.ui.theme.OneStockThemeMode
-import com.example.ui.theme.RepuestoTrackTheme
+import com.example.ui.theme.OneStockTheme
 import com.example.ui.viewmodel.CatalogFilterState
 import com.example.ui.viewmodel.CatalogSortOrder
 import com.example.ui.viewmodel.CollaboratorsViewModel
@@ -210,7 +210,6 @@ class MainActivity : ComponentActivity() {
         val appCtx = applicationContext
         ensureCoilInitialized(appCtx)
         VenezuelaExchangeRateService.init(appCtx)
-        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             val prefs = remember(appCtx) {
@@ -229,8 +228,8 @@ class MainActivity : ComponentActivity() {
                 OneStockThemeMode.DARK -> true
             }
 
-            RepuestoTrackTheme(darkTheme = darkTheme) {
-                RepuestoTrackRoot(
+            OneStockTheme(darkTheme = darkTheme) {
+                OneStockRoot(
                     darkTheme = darkTheme,
                     themeMode = themeMode,
                     onThemeModeChange = { next ->
@@ -240,11 +239,14 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        window.decorView.post {
+            configureAppCheck(appCtx, intent)
+        }
     }
 }
 
 @Composable
-fun RepuestoTrackRoot(
+fun OneStockRoot(
     auth: FirebaseAuth = Firebase.auth,
     darkTheme: Boolean = isSystemInDarkTheme(),
     themeMode: OneStockThemeMode = OneStockThemeMode.SYSTEM,
@@ -443,7 +445,11 @@ private fun AuthenticatedRepuestoApp(
     val todaySummary by salesViewModel.todaySummary.collectAsStateWithLifecycle()
     val pendingShipmentsCount by salesViewModel.pendingShipmentsCount.collectAsStateWithLifecycle()
     val businessProfile by salesViewModel.businessProfile.collectAsStateWithLifecycle()
-    val customers by salesViewModel.customers.collectAsStateWithLifecycle()
+    val customers by if (isCollaboratorMode) {
+        remember { mutableStateOf(emptyList<com.example.data.model.CustomerSummary>()) }
+    } else {
+        salesViewModel.customers.collectAsStateWithLifecycle()
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -668,11 +674,7 @@ private fun AuthenticatedRepuestoApp(
         lastNotifiedWebOrderIds = currentNewIds
     }
 
-    val thumbnailsFingerprint = remember(inventoryViewModel.localThumbnails.size, inventoryViewModel.localThumbnails.entries.hashCode()) {
-        inventoryViewModel.localThumbnails.entries
-            .sortedBy { it.key }
-            .joinToString("|") { "${it.key}:${it.value.length}:${it.value.hashCode()}" }
-    }
+    val thumbnailsCount = inventoryViewModel.localThumbnails.size
     LaunchedEffect(
         isCloudOwner,
         livePortalEnabled,
@@ -680,12 +682,12 @@ private fun AuthenticatedRepuestoApp(
         productsState,
         allProducts,
         businessProfile,
-        thumbnailsFingerprint
+        thumbnailsCount
     ) {
         if (!isCloudOwner || !livePortalEnabled || liveWebStoreRepo == null || productsState !is UiState.Success) {
             return@LaunchedEffect
         }
-        delay(1200L)
+        delay(4000L)
         val configResult = liveWebStoreRepo.upsertStoreConfig(
             storeSlug = effectiveLiveSlug,
             ownerUid = currentUserId,
@@ -697,7 +699,7 @@ private fun AuthenticatedRepuestoApp(
                 storeSlug = effectiveLiveSlug,
                 ownerUid = currentUserId,
                 products = allProducts,
-                localThumbnails = inventoryViewModel.localThumbnails
+                localThumbnails = inventoryViewModel.localThumbnails.toMap()
             )
             syncResult.onSuccess { count ->
                 val fmt = SimpleDateFormat("HH:mm", Locale.US)
