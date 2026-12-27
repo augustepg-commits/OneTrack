@@ -1,21 +1,57 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Keep generic/annotation metadata required by Firebase, Coroutines, and Compose.
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Explicit @Keep models and classes (Firestore, DTOs, etc.).
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep *;
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Preserve OneStock data models & Firestore field names.
+-keep class com.example.data.model.** { *; }
+-keepclassmembers class com.example.data.local.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Firebase Firestore / Auth / App Check / reCAPTCHA Enterprise.
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**
+-dontwarn com.google.android.recaptcha.**
+-keepclassmembers class com.google.firebase.firestore.** { *; }
+
+# Credential Manager & Google Identity Services.
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+-dontwarn androidx.credentials.**
+
+# OkHttp / Okio optional platform classes.
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+
+# Coil image loader.
+-dontwarn coil.**
+-keep class coil.util.** { *; }
+
+# Kotlin coroutines & metadata.
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-dontwarn kotlinx.coroutines.**
+
+# WebView / JS extraction safety.
+-keepclassmembers class android.webkit.** { *; }
+
+# Room generated implementations & optional annotations referenced by Firebase/gRPC/OkHttp.
+-keep class com.example.data.local.** { *; }
+-dontwarn com.google.errorprone.**
+-dontwarn com.google.j2objc.**
+-dontwarn org.jspecify.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+-dontwarn io.grpc.**
+-dontwarn javax.inject.**
+-dontwarn javax.servlet.**
+-dontwarn java.lang.invoke.**
+

@@ -134,10 +134,10 @@ jobs:
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "pages_url=$PAGES_URL" >> "$GITHUB_OUTPUT"
           echo "Compilando versionName=$VERSION_NAME (versionCode=$VERSION_CODE) con portal=$PAGES_URL"
-          gradle assembleDebug --no-daemon --no-build-cache -PappVersionCode="$VERSION_CODE" -PappVersionName="$VERSION_NAME" -PgithubPagesUrl="$PAGES_URL"
+          gradle assembleFast --no-daemon --no-build-cache -PappVersionCode="$VERSION_CODE" -PappVersionName="$VERSION_NAME" -PgithubPagesUrl="$PAGES_URL"
 
       - name: Preparar archivo OneStock.apk
-        run: cp app/build/outputs/apk/debug/app-debug.apk "OneStock.apk"
+        run: cp app/build/outputs/apk/fast/app-fast.apk "OneStock.apk"
 
       - name: Subir APK como artefacto
         uses: actions/upload-artifact@v4

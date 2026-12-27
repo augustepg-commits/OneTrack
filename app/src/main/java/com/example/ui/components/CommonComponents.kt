@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -321,11 +322,21 @@ private val MlFullSizeImageRegex = Regex(
     RegexOption.IGNORE_CASE
 )
 
+private val FailedMlFastThumbs: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+private fun markFastThumbFailed(url: String) {
+    if (FailedMlFastThumbs.size > 2048) {
+        FailedMlFastThumbs.clear()
+    }
+    FailedMlFastThumbs.add(url)
+}
+
 private fun toFastGridThumbnailUrl(rawUrl: String, targetSizePx: Int): String {
     if (targetSizePx <= 0 || targetSizePx > 480) return rawUrl
-    return MlFullSizeImageRegex.replace(rawUrl) { match ->
+    val candidate = MlFullSizeImageRegex.replace(rawUrl) { match ->
         "${match.groupValues[1]}-I.${match.groupValues[2]}"
     }
+    return if (candidate != rawUrl && FailedMlFastThumbs.contains(candidate)) rawUrl else candidate
 }
 
 @Composable
@@ -389,6 +400,7 @@ fun ProductThumbnailImage(
                         },
                         onError = {
                             if (hasSeparateFallback && !useFallbackUrl) {
+                                markFastThumbFailed(fastThumbUrl)
                                 useFallbackUrl = true
                             } else {
                                 remoteError = true
@@ -549,11 +561,7 @@ fun StockBadge(
         Text(
             text = palette.label,
             color = palette.fg,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = InstrumentSansFontFamily,
-                fontFeatureSettings = "tnum",
-                fontWeight = FontWeight.Medium
-            ),
+            style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             softWrap = false
         )

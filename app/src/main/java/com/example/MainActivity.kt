@@ -65,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -155,6 +156,10 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -197,8 +202,8 @@ class MainActivity : ComponentActivity() {
                                 .maxSizeBytes(150L * 1024L * 1024L)
                                 .build()
                         }
-                        .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(4))
-                        .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(2))
+                        .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(6))
+                        .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(3))
                         .allowHardware(true)
                         .allowRgb565(true)
                         .respectCacheHeaders(false)
@@ -678,39 +683,19 @@ private fun AuthenticatedRepuestoApp(
         lastNotifiedWebOrderIds = currentNewIds
     }
 
-    val thumbnailsCount = inventoryViewModel.localThumbnails.size
-    LaunchedEffect(
-        isCloudOwner,
-        livePortalEnabled,
-        effectiveLiveSlug,
-        productsState,
-        allProducts,
-        businessProfile,
-        thumbnailsCount
-    ) {
-        if (!isCloudOwner || !livePortalEnabled || liveWebStoreRepo == null || productsState !is UiState.Success) {
-            return@LaunchedEffect
-        }
-        delay(4000L)
-        val configResult = liveWebStoreRepo.upsertStoreConfig(
-            storeSlug = effectiveLiveSlug,
-            ownerUid = currentUserId,
-            profile = businessProfile,
-            enabled = true
-        )
-        if (configResult.isSuccess) {
-            val syncResult = liveWebStoreRepo.syncCatalogItems(
-                storeSlug = effectiveLiveSlug,
-                ownerUid = currentUserId,
-                products = allProducts,
-                localThumbnails = inventoryViewModel.localThumbnails.toMap()
-            )
-            syncResult.onSuccess { count ->
-                val fmt = SimpleDateFormat("HH:mm", Locale.US)
-                lastLiveSyncLabel = "Sincronizado ${fmt.format(Date())} · $count disp."
-            }
-        }
-    }
+    LivePortalAutoSyncEffect(
+        isCloudOwner = isCloudOwner,
+        livePortalEnabled = livePortalEnabled,
+        liveWebStoreRepo = liveWebStoreRepo,
+        effectiveLiveSlug = effectiveLiveSlug,
+        currentUserId = currentUserId,
+        productsState = productsState,
+        allProducts = allProducts,
+        businessProfile = businessProfile,
+        localThumbnails = inventoryViewModel.localThumbnails,
+        gridState = catalogGridState,
+        onSynced = { label -> lastLiveSyncLabel = label }
+    )
 
     if (selectedProduct != null) {
         val localPhotosByProduct by inventoryViewModel.localPhotosByProduct.collectAsStateWithLifecycle()
@@ -1027,14 +1012,16 @@ private fun AuthenticatedRepuestoApp(
                                 onOpenAddManual = openManualAction,
                                 onOpenSalesTab = remember { { currentTab = MainTab.SALES } },
                                 onExportInventoryCsv = if (!isCollaboratorMode) {
-                                    {
-                                        scope.launch {
-                                            CsvExportHelper.exportInventoryCsv(context, allProducts).onFailure { err ->
-                                                Toast.makeText(
-                                                    context,
-                                                    err.message ?: "No se pudo exportar el inventario.",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
+                                    remember(scope, context, allProducts) {
+                                        {
+                                            scope.launch {
+                                                CsvExportHelper.exportInventoryCsv(context, allProducts).onFailure { err ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        err.message ?: "No se pudo exportar el inventario.",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
                                             }
                                         }
                                     }
@@ -2011,5 +1998,68 @@ private fun AuthenticatedRepuestoApp(
             },
             onDismiss = { showCollaboratorsDialog = false }
         )
+    }
+}
+
+@OptIn(kotlinx.coroutines.FlowPreview::class)
+@Composable
+private fun LivePortalAutoSyncEffect(
+    isCloudOwner: Boolean,
+    livePortalEnabled: Boolean,
+    liveWebStoreRepo: LiveWebStoreRepository?,
+    effectiveLiveSlug: String,
+    currentUserId: String,
+    productsState: UiState<List<Product>>,
+    allProducts: List<Product>,
+    businessProfile: com.example.data.model.BusinessProfile,
+    localThumbnails: Map<String, String>,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    onSynced: (String) -> Unit
+) {
+    LaunchedEffect(
+        isCloudOwner,
+        livePortalEnabled,
+        liveWebStoreRepo,
+        effectiveLiveSlug,
+        currentUserId,
+        productsState,
+        allProducts,
+        businessProfile
+    ) {
+        if (!isCloudOwner || !livePortalEnabled || liveWebStoreRepo == null || productsState !is UiState.Success) {
+            return@LaunchedEffect
+        }
+        var lastSyncedThumbCount = -1
+        combine(
+            snapshotFlow { localThumbnails.size }.distinctUntilChanged(),
+            snapshotFlow { gridState.isScrollInProgress }.distinctUntilChanged()
+        ) { thumbCount, scrolling ->
+            thumbCount to scrolling
+        }
+            .debounce { (_, scrolling) -> if (scrolling) 0L else 6_000L }
+            .collectLatest { (thumbCount, scrolling) ->
+                if (scrolling || thumbCount == lastSyncedThumbCount) return@collectLatest
+                delay(2_000L)
+                if (gridState.isScrollInProgress) return@collectLatest
+                val configResult = liveWebStoreRepo.upsertStoreConfig(
+                    storeSlug = effectiveLiveSlug,
+                    ownerUid = currentUserId,
+                    profile = businessProfile,
+                    enabled = true
+                )
+                if (configResult.isSuccess) {
+                    val syncResult = liveWebStoreRepo.syncCatalogItems(
+                        storeSlug = effectiveLiveSlug,
+                        ownerUid = currentUserId,
+                        products = allProducts,
+                        localThumbnails = localThumbnails.toMap()
+                    )
+                    syncResult.onSuccess { count ->
+                        lastSyncedThumbCount = thumbCount
+                        val fmt = SimpleDateFormat("HH:mm", Locale.US)
+                        onSynced("Sincronizado ${fmt.format(Date())} · $count disp.")
+                    }
+                }
+            }
     }
 }
