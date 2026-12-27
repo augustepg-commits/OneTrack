@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Base64
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.model.Product
@@ -22,7 +23,8 @@ data class PortableCatalogItem(
     val id: String,
     val title: String,
     val salePriceUsd: Double,
-    val imageSources: List<String>
+    val imageSources: List<String>,
+    val mlUrl: String? = null
 )
 
 object PortableCatalogGenerator {
@@ -47,11 +49,15 @@ object PortableCatalogGenerator {
                         val b64 = photo.imageBase64.trim()
                         if (b64.isNotEmpty()) "data:image/jpeg;base64,$b64" else null
                     }
+                val cleanMlUrl = product.mlUrl
+                    ?.trim()
+                    ?.takeIf { it.length <= 600 && (it.startsWith("https://") || it.startsWith("http://")) }
                 PortableCatalogItem(
                     id = product.id,
                     title = product.title.trim(),
                     salePriceUsd = product.salePriceUsd.coerceAtLeast(0.0),
-                    imageSources = (remoteUrls + localDataUrls).distinct()
+                    imageSources = (remoteUrls + localDataUrls).distinct(),
+                    mlUrl = cleanMlUrl
                 )
             }
             .toList()
@@ -60,10 +66,12 @@ object PortableCatalogGenerator {
     fun buildMiniWebHtml(
         catalogTitle: String,
         items: List<PortableCatalogItem>,
-        updatedDateLabel: String = currentVenezuelaDateTimeLabel()
+        updatedDateLabel: String = currentVenezuelaDateTimeLabel(),
+        mlLogoDataUrl: String? = null
     ): String {
         val safeTitleHtml = escapeHtml(catalogTitle.ifBlank { "Catálogo de Repuestos" })
         val safeDateHtml = escapeHtml(updatedDateLabel)
+        val safeMlLogoJs = toJsJsonString(mlLogoDataUrl.orEmpty())
 
         val itemsJson = buildString {
             append('[')
@@ -72,6 +80,7 @@ object PortableCatalogGenerator {
                 append('{')
                 append("\"t\":").append(toJsJsonString(item.title)).append(',')
                 append("\"p\":").append(toJsJsonString(ShareListingHelper.formatUsd(item.salePriceUsd))).append(',')
+                append("\"ml\":").append(toJsJsonString(item.mlUrl.orEmpty())).append(',')
                 append("\"imgs\":[")
                 item.imageSources.forEachIndexed { imgIdx, src ->
                     if (imgIdx > 0) append(',')
@@ -103,7 +112,7 @@ object PortableCatalogGenerator {
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: "Google Sans", "Product Sans", Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
       -webkit-font-smoothing: antialiased;
@@ -143,7 +152,7 @@ object PortableCatalogGenerator {
       background: var(--emerald-soft);
       color: var(--emerald);
       border: 1px solid rgba(109, 213, 140, 0.35);
-      font-family: "Google Sans", "Product Sans", Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-variant-numeric: tabular-nums;
       font-size: 0.75rem;
       font-weight: 700;
@@ -209,12 +218,32 @@ object PortableCatalogGenerator {
       bottom: 8px;
       background: rgba(15, 23, 42, 0.72);
       color: #fff;
-      font-family: "Google Sans", "Product Sans", Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-variant-numeric: tabular-nums;
       font-size: 0.7rem;
       font-weight: 600;
       padding: 3px 7px;
       border-radius: 8px;
+    }
+    .ml-badge {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid rgba(45, 50, 119, 0.25);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+      text-decoration: none;
+    }
+    .ml-badge img {
+      width: 22px;
+      height: 15px;
+      object-fit: contain;
+      display: block;
     }
     .no-img {
       color: var(--muted);
@@ -241,7 +270,7 @@ object PortableCatalogGenerator {
       overflow: hidden;
     }
     .item-price {
-      font-family: "Google Sans", "Product Sans", Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 1.08rem;
       font-weight: 800;
       color: var(--cobalt);
@@ -313,7 +342,7 @@ object PortableCatalogGenerator {
       margin-bottom: 8px;
     }
     .modal-price {
-      font-family: "Google Sans", "Product Sans", Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 1.25rem;
       font-weight: 800;
       color: var(--cobalt);
@@ -496,6 +525,23 @@ object PortableCatalogGenerator {
           thumbWrap.appendChild(noImg);
         }
 
+        const mlRaw = typeof item.ml === 'string' ? item.ml.trim() : '';
+        const mlSafe = (mlRaw.startsWith('https://') || mlRaw.startsWith('http://')) ? mlRaw : '';
+        const mlLogo = $safeMlLogoJs;
+        if (mlSafe && mlLogo) {
+          const mlLink = document.createElement('a');
+          mlLink.className = 'ml-badge';
+          mlLink.href = mlSafe;
+          mlLink.target = '_blank';
+          mlLink.rel = 'noopener noreferrer';
+          mlLink.title = 'Disponible en Mercado Libre';
+          const mlImg = document.createElement('img');
+          mlImg.src = mlLogo;
+          mlImg.alt = 'Mercado Libre';
+          mlLink.appendChild(mlImg);
+          thumbWrap.appendChild(mlLink);
+        }
+
         const body = document.createElement('div');
         body.className = 'card-body';
 
@@ -530,7 +576,12 @@ object PortableCatalogGenerator {
         items: List<PortableCatalogItem>
     ): Uri? = withContext(Dispatchers.IO) {
         try {
-            val html = buildMiniWebHtml(catalogTitle, items)
+            val mlLogoDataUrl = runCatching {
+                context.resources.openRawResource(R.drawable.ic_mercadolibre_logo).use { input ->
+                    "data:image/png;base64," + Base64.encodeToString(input.readBytes(), Base64.NO_WRAP)
+                }
+            }.getOrNull()
+            val html = buildMiniWebHtml(catalogTitle, items, mlLogoDataUrl = mlLogoDataUrl)
             val shareDir = File(context.cacheDir, "shared_listings").apply {
                 if (!exists()) mkdirs()
             }

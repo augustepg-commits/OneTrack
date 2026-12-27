@@ -8,6 +8,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -56,11 +57,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.importer.MercadoLibreImporter
 import com.example.data.model.ImportedMlProduct
 import com.example.data.share.ShareListingHelper
@@ -147,15 +151,17 @@ fun ImportMlSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = ext.warningContainer,
-                    border = BorderStroke(1.dp, ext.warning.copy(alpha = 0.4f))
+                    border = BorderStroke(1.dp, ext.warning.copy(alpha = 0.45f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Link,
-                        contentDescription = null,
-                        tint = ext.onWarningContainer,
-                        modifier = Modifier.padding(8.dp)
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_mercadolibre_logo),
+                        contentDescription = "Mercado Libre",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                            .size(width = 34.dp, height = 24.dp)
                     )
                 }
                 Column {

@@ -21,7 +21,6 @@ val PAYMENT_METHODS = listOf(
     "Pago Móvil",
     "Transferencia",
     "Binance",
-    "Zelle",
     "Efectivo",
     "Otro"
 )

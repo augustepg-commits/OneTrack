@@ -6,7 +6,7 @@
   <title>Catálogo en vivo • OneTrack</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg: #0c1018;
@@ -32,7 +32,7 @@
       --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.28);
       --radius: 18px;
       --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --font-mono: var(--font-sans);
     }
     @media (prefers-color-scheme: light) {
       :root:not([data-theme="dark"]) {
@@ -413,6 +413,62 @@
       border: 1px solid rgba(109, 213, 140, 0.32);
     }
     .stock-badge.low { color: #ffd479; border-color: rgba(246, 195, 88, 0.42); }
+    .ml-logo-img {
+      width: 22px;
+      height: 16px;
+      object-fit: contain;
+      display: block;
+      flex-shrink: 0;
+    }
+    .ml-badge {
+      position: absolute;
+      top: 9px;
+      right: 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 5px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid rgba(45, 50, 119, 0.24);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+      text-decoration: none;
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    .ml-badge:hover { transform: scale(1.06); box-shadow: 0 5px 14px rgba(0, 0, 0, 0.3); }
+    .ml-badge .ml-logo-img { width: 22px; height: 15px; }
+    .chip-ml {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .chip-ml.active {
+      background: #FFE600;
+      color: #2D3277;
+      border-color: #2D3277;
+    }
+    .btn-ml {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex: 1;
+      min-width: 170px;
+      min-height: 46px;
+      padding: 0 16px;
+      border-radius: 999px;
+      background: #FFE600;
+      color: #2D3277;
+      border: 1.5px solid #2D3277;
+      font-family: inherit;
+      font-weight: 700;
+      font-size: 0.86rem;
+      text-decoration: none;
+      box-shadow: 0 4px 12px rgba(255, 230, 0, 0.2);
+      transition: transform 0.14s ease, filter 0.16s ease;
+    }
+    .btn-ml:active { transform: scale(0.97); }
+    .btn-ml:hover { filter: brightness(0.97); }
     .card-body {
       padding: 12px;
       display: flex;
@@ -945,6 +1001,10 @@
       <button class="chip" type="button" data-filter="low">Últimas unidades</button>
       <button class="chip" type="button" data-filter="price_asc">Menor precio</button>
       <button class="chip" type="button" data-filter="price_desc">Mayor precio</button>
+      <button id="mlFilterChip" class="chip chip-ml" type="button" data-filter="ml" style="display:none">
+        <img id="mlFilterLogo" class="ml-logo-img" alt="Mercado Libre" />
+        <span>Mercado Libre</span>
+      </button>
     </div>
   </div>
 
@@ -1274,6 +1334,23 @@
       return `$${n.toFixed(2)}`;
     }
 
+    const ML_LOGO_SRC = "data:image/png;base64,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";
+
+    function safeHttpUrl(raw) {
+      const s = String(raw || "").trim();
+      if (!s || s.length > 600) return "";
+      if (s.startsWith("https://") || s.startsWith("http://")) return s;
+      return "";
+    }
+
+    function createMlLogoImg(extraClass = "") {
+      const img = document.createElement("img");
+      img.src = ML_LOGO_SRC;
+      img.alt = "Mercado Libre";
+      img.className = extraClass ? `ml-logo-img ${extraClass}` : "ml-logo-img";
+      return img;
+    }
+
     function isSafeImageDataUrl(str) {
       return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$/.test(str);
     }
@@ -1489,6 +1566,8 @@
 
       if (state.activeFilter === "low") {
         list = list.filter((p) => Number(p.stock) <= 3);
+      } else if (state.activeFilter === "ml") {
+        list = list.filter((p) => Boolean(safeHttpUrl(p.mlUrl)));
       } else if (state.activeFilter === "price_asc") {
         list = [...list].sort((a, b) => Number(a.salePriceUsd) - Number(b.salePriceUsd));
       } else if (state.activeFilter === "price_desc") {
@@ -1524,6 +1603,17 @@
       grid.replaceChildren();
 
       const totalAvailable = state.products.filter((p) => p.stock > 0).length;
+      const hasAnyMl = state.products.some((p) => p.stock > 0 && Boolean(safeHttpUrl(p.mlUrl)));
+      const mlChip = $("mlFilterChip");
+      if (mlChip) {
+        mlChip.style.display = hasAnyMl ? "inline-flex" : "none";
+      }
+      if (!hasAnyMl && state.activeFilter === "ml") {
+        state.activeFilter = "all";
+        $("filterChips").querySelectorAll(".chip").forEach((c) => {
+          c.classList.toggle("active", c.dataset.filter === "all");
+        });
+      }
       const visible = getFilteredProducts();
       const hasActiveFilter = state.search.trim().length > 0 || state.activeFilter !== "all";
 
@@ -1574,6 +1664,19 @@
         badge.className = product.stock <= 2 ? "stock-badge low" : "stock-badge";
         badge.textContent = product.stock === 1 ? "Última ud." : `${product.stock} disp.`;
         media.appendChild(badge);
+        const mlHref = safeHttpUrl(product.mlUrl);
+        if (mlHref) {
+          const mlBadge = document.createElement("a");
+          mlBadge.className = "ml-badge";
+          mlBadge.href = mlHref;
+          mlBadge.target = "_blank";
+          mlBadge.rel = "noopener noreferrer";
+          mlBadge.title = "Disponible en Mercado Libre";
+          mlBadge.setAttribute("aria-label", `Ver ${product.title} en Mercado Libre`);
+          mlBadge.addEventListener("click", (e) => e.stopPropagation());
+          mlBadge.appendChild(createMlLogoImg());
+          media.appendChild(mlBadge);
+        }
         card.appendChild(media);
 
         const body = document.createElement("div");
@@ -1753,6 +1856,20 @@
         }
       });
       secondaryRow.appendChild(copyLinkBtn);
+
+      const detailMlHref = safeHttpUrl(product.mlUrl);
+      if (detailMlHref) {
+        const mlBtn = document.createElement("a");
+        mlBtn.className = "btn-ml";
+        mlBtn.href = detailMlHref;
+        mlBtn.target = "_blank";
+        mlBtn.rel = "noopener noreferrer";
+        mlBtn.appendChild(createMlLogoImg());
+        const mlSpan = document.createElement("span");
+        mlSpan.textContent = "Ver en Mercado Libre";
+        mlBtn.appendChild(mlSpan);
+        secondaryRow.appendChild(mlBtn);
+      }
 
       const waNum = normalizeWaPhone(state.store?.phone);
       if (waNum) {
@@ -2072,6 +2189,8 @@
       });
       $("clearFiltersBtn").addEventListener("click", resetAllFilters);
       $("emptyResetBtn").addEventListener("click", resetAllFilters);
+      const mlFilterLogo = $("mlFilterLogo");
+      if (mlFilterLogo) mlFilterLogo.src = ML_LOGO_SRC;
       $("filterChips").querySelectorAll(".chip").forEach((chip) => {
         chip.addEventListener("click", () => {
           $("filterChips").querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));

@@ -3,8 +3,10 @@ package com.example.ui.components
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -13,16 +15,33 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -48,6 +67,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
+import com.example.R
 import com.example.data.model.SaleChannel
 import com.example.data.share.ShareListingHelper
 import com.example.ui.theme.InstrumentSansFontFamily
@@ -440,15 +461,28 @@ fun ChannelBadge(channelCode: String, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(999.dp),
         border = BorderStroke(0.75.dp, border)
     ) {
-        Text(
-            text = channel.shortLabel,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = InstrumentSansFontFamily,
-                fontFeatureSettings = "tnum",
-                fontWeight = FontWeight.SemiBold
-            ),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (channel == SaleChannel.ML) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_mercadolibre_logo),
+                    contentDescription = "Mercado Libre",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(width = 16.dp, height = 12.dp)
+                )
+            }
+            Text(
+                text = channel.shortLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = InstrumentSansFontFamily,
+                    fontFeatureSettings = "tnum",
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+        }
     }
 }
 
@@ -530,3 +564,144 @@ fun rememberSkeletonPulseAlpha(label: String = "skeleton_pulse"): Float {
     return alpha
 }
 
+/**
+ * Animated two-position sliding toggle for sale delivery mode:
+ * - Left (`isPendingShipment = false`): "Entrega" (in-person / direct delivery)
+ * - Right (`isPendingShipment = true`): "Enviar" (queued in Pedidos por enviar)
+ */
+@Composable
+fun DeliveryModeToggle(
+    isPendingShipment: Boolean,
+    onModeChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    helperText: String? = null
+) {
+    val ext = LocalOneStockColors.current
+    val thumbBg by animateColorAsState(
+        targetValue = if (isPendingShipment) ext.warningContainer else ext.successContainer,
+        animationSpec = tween(durationMillis = 200),
+        label = "delivery_mode_thumb_bg"
+    )
+    val thumbBorder by animateColorAsState(
+        targetValue = if (isPendingShipment) ext.warning else ext.success,
+        animationSpec = tween(durationMillis = 200),
+        label = "delivery_mode_thumb_border"
+    )
+    val entregaTint by animateColorAsState(
+        targetValue = if (!isPendingShipment) ext.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 180),
+        label = "delivery_mode_entrega_tint"
+    )
+    val enviarTint by animateColorAsState(
+        targetValue = if (isPendingShipment) ext.onWarningContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 180),
+        label = "delivery_mode_enviar_tint"
+    )
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = ext.surfaceInput,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(4.dp)
+            ) {
+                val segmentWidth = maxWidth / 2f
+                val thumbOffset by animateDpAsState(
+                    targetValue = if (isPendingShipment) segmentWidth else 0.dp,
+                    animationSpec = tween(durationMillis = 220),
+                    label = "delivery_mode_thumb_offset"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .offset(x = thumbOffset)
+                        .width(segmentWidth)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(thumbBg)
+                        .border(1.25.dp, thumbBorder.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                )
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = enabled) { onModeChange(false) }
+                            .semantics {
+                                role = Role.RadioButton
+                                selected = !isPendingShipment
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Storefront,
+                            contentDescription = null,
+                            tint = if (enabled) entregaTint else entregaTint.copy(alpha = 0.5f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Entrega",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (!isPendingShipment) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (enabled) entregaTint else entregaTint.copy(alpha = 0.5f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = enabled) { onModeChange(true) }
+                            .semantics {
+                                role = Role.RadioButton
+                                selected = isPendingShipment
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocalShipping,
+                            contentDescription = null,
+                            tint = if (enabled) enviarTint else enviarTint.copy(alpha = 0.5f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Enviar",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (isPendingShipment) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (enabled) enviarTint else enviarTint.copy(alpha = 0.5f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        if (!helperText.isNullOrBlank()) {
+            Text(
+                text = helperText,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isPendingShipment) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+    }
+}

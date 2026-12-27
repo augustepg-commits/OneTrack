@@ -141,8 +141,16 @@ class LiveWebStoreRepository(
                     "stock" to product.stock.coerceIn(0L, 1_000_000L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
+                val remoteMlUrl = product.mlUrl
+                    ?.trim()
+                    ?.takeIf {
+                        it.length <= 600 && (it.startsWith("https://") || it.startsWith("http://"))
+                    }
                 if (remotePhotoUrl != null) {
                     data["photoUrl"] = remotePhotoUrl
+                }
+                if (remoteMlUrl != null) {
+                    data["mlUrl"] = remoteMlUrl
                 }
                 if (thumb != null) {
                     data["thumbBase64"] = thumb

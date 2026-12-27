@@ -273,7 +273,7 @@ fun PendingShipmentsDialog(
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = "No tienes pedidos pendientes por enviar. Cuando registres una venta, activa el botón \"Por enviar\" y aparecerá aquí.",
+                                text = "No tienes pedidos pendientes por enviar. Cuando registres una venta, selecciona \"Enviar\" y aparecerá aquí.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center

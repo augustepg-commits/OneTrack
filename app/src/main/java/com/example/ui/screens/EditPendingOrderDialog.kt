@@ -96,6 +96,7 @@ import com.example.data.model.ProductPhoto
 import com.example.data.model.SaleChannel
 import com.example.data.model.SaleRecord
 import com.example.data.share.ShareListingHelper
+import com.example.ui.components.DeliveryModeToggle
 import com.example.ui.components.ProductThumbnailImage
 import com.example.ui.components.studioOutlinedFieldColors
 import com.example.ui.theme.InstrumentSansFontFamily
@@ -599,77 +600,26 @@ internal fun EditPendingOrderDialog(
                         )
                     }
 
-                    // Pending shipment status toggle (allows returning shipped sales to Pedidos por enviar)
-                    Surface(
-                        onClick = { if (!isSaving) isPendingShipment = !isPendingShipment },
-                        enabled = !isSaving,
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isPendingShipment) ext.warningContainer else ext.cardSurface,
-                        border = BorderStroke(
-                            width = if (isPendingShipment) 1.5.dp else 1.dp,
-                            color = if (isPendingShipment) ext.warning else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .semantics { role = Role.Switch }
-                            .testTag("edit_order_pending_shipment_toggle")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.LocalShipping,
-                                contentDescription = null,
-                                tint = if (isPendingShipment) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(1.dp)
-                            ) {
-                                Text(
-                                    text = "Por enviar",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (isPendingShipment) ext.onWarningContainer else MaterialTheme.colorScheme.onSurface
-                                )
-                                val shipmentHint = when {
-                                    isPendingShipment && !order.isPendingShipment ->
-                                        "Se devolverá a Pedidos por enviar al guardar"
-                                    isPendingShipment ->
-                                        "Activo en Pedidos por enviar"
-                                    order.isPendingShipment ->
-                                        "Se moverá a Ventas concretadas al guardar"
-                                    order.wasShipped ->
-                                        "Pedido enviado · activa para devolverlo a por enviar"
-                                    else ->
-                                        "Venta concretada · activa para pasarlo a por enviar"
-                                }
-                                Text(
-                                    text = shipmentHint,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isPendingShipment) {
-                                        ext.onWarningContainer.copy(alpha = 0.85f)
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                            Switch(
-                                checked = isPendingShipment,
-                                onCheckedChange = null,
-                                enabled = !isSaving,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = ext.onWarning,
-                                    checkedTrackColor = ext.warning
-                                )
-                            )
-                        }
+                    // Delivery mode toggle ("Entrega" left / "Enviar" right)
+                    val shipmentHint = when {
+                        isPendingShipment && !order.isPendingShipment ->
+                            "Se devolverá a Pedidos por enviar al guardar"
+                        isPendingShipment ->
+                            "Activo en Pedidos por enviar"
+                        order.isPendingShipment ->
+                            "Se moverá a Ventas concretadas al guardar"
+                        order.wasShipped ->
+                            "Pedido enviado · cambia a Enviar para devolverlo"
+                        else ->
+                            "Entrega directa · cambia a Enviar si requiere envío"
                     }
+                    DeliveryModeToggle(
+                        isPendingShipment = isPendingShipment,
+                        onModeChange = { if (!isSaving) isPendingShipment = it },
+                        enabled = !isSaving,
+                        helperText = shipmentHint,
+                        modifier = Modifier.testTag("edit_order_pending_shipment_toggle")
+                    )
 
                     // Shipping carrier & tracking
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

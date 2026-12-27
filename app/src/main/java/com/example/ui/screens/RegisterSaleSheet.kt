@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,13 +16,18 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -41,14 +47,16 @@ import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -57,7 +65,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -77,8 +84,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -87,6 +96,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.currency.BsExchangeRateType
 import com.example.data.currency.VenezuelaExchangeRateService
 import com.example.data.model.BusinessProfile
@@ -97,6 +108,7 @@ import com.example.data.model.ProductPhoto
 import com.example.data.model.SHIPPING_CARRIERS
 import com.example.data.model.SaleChannel
 import com.example.data.share.ShareListingHelper
+import com.example.ui.components.DeliveryModeToggle
 import com.example.ui.components.ProductThumbnailImage
 import com.example.ui.components.studioOutlinedFieldColors
 import com.example.ui.theme.BrandFacebookBlue
@@ -147,7 +159,7 @@ fun RegisterSaleSheet(
 ) {
     val context = LocalContext.current
     val ext = LocalOneStockColors.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showDiscardConfirm by remember { mutableStateOf(false) }
 
     var lines by remember {
         mutableStateOf(
@@ -264,60 +276,138 @@ fun RegisterSaleSheet(
         line.quantity in 1..line.product.stock.toInt()
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = ext.topBarSurface
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Registrar venta",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (lines.size == 1) {
-                            "${lines.first().product.title}"
-                        } else {
-                            "${lines.size} artículos · $totalUnits unidades"
-                        },
-                        style = OneStockMonoSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = ext.successContainer,
-                    border = BorderStroke(1.dp, ext.success.copy(alpha = 0.35f))
-                ) {
-                    Text(
-                        text = ShareListingHelper.formatUsd(grandTotalRevenue),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = InstrumentSansFontFamily,
-                            fontFeatureSettings = "tnum",
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = ext.onSuccessContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
+    val initialPriceSnapshot = remember(initialItems) {
+        initialItems.associate { (product, qty) ->
+            product.id to (qty to if (product.salePriceUsd > 0.0) {
+                String.format(Locale.US, "%.2f", product.salePriceUsd)
+            } else {
+                "0.00"
+            })
+        }
+    }
+    val hasUnsavedChanges =
+        customerName != initialCustomerName ||
+            customerPhone != initialCustomerPhone ||
+            customerIdNumber != initialParsedNote.customerIdNumber ||
+            destinationAgency != initialParsedNote.destinationAgency ||
+            extraNote != initialParsedNote.plainNote ||
+            selectedChannel != SaleChannel.DIRECT ||
+            isPendingShipment ||
+            isPaid ||
+            paymentMethod != null ||
+            partialPaidText.isNotBlank() ||
+            shippingCarrier != null ||
+            trackingNumber.isNotBlank() ||
+            lines.size != initialItems.size ||
+            lines.any { line ->
+                val init = initialPriceSnapshot[line.product.id]
+                init == null || init.first != line.quantity || init.second != line.unitPriceText
             }
+
+    val requestClose: () -> Unit = {
+        if (!isSaving) {
+            if (hasUnsavedChanges || lines.size > 1) {
+                showDiscardConfirm = true
+            } else {
+                onDismiss()
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = requestClose,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnClickOutside = false,
+            dismissOnBackPress = true
+        )
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+            ) {
+                // Sticky top header bar (cannot be accidentally swiped away)
+                Surface(
+                    color = ext.topBarSurface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            IconButton(
+                                onClick = requestClose,
+                                enabled = !isSaving,
+                                modifier = Modifier.testTag("register_sale_close_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Cerrar venta"
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Registrar venta",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (lines.size == 1) {
+                                        lines.first().product.title
+                                    } else {
+                                        "${lines.size} artículos · $totalUnits unidades"
+                                    },
+                                    style = OneStockMonoSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = ext.successContainer,
+                                border = BorderStroke(1.dp, ext.success.copy(alpha = 0.35f)),
+                                modifier = Modifier.padding(end = 8.dp)
+                            ) {
+                                Text(
+                                    text = ShareListingHelper.formatUsd(grandTotalRevenue),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = InstrumentSansFontFamily,
+                                        fontFeatureSettings = "tnum",
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = ext.onSuccessContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+
+                // Scrollable form body
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
 
             // Items list
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -679,66 +769,16 @@ fun RegisterSaleSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Surface(
-                    onClick = { isPendingShipment = !isPendingShipment },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isPendingShipment) ext.warningContainer else ext.surfaceInput,
-                    border = BorderStroke(
-                        width = if (isPendingShipment) 1.5.dp else 1.dp,
-                        color = if (isPendingShipment) ext.warning else MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .semantics { role = Role.Switch }
-                        .testTag("sale_pending_shipment_toggle")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.LocalShipping,
-                            contentDescription = null,
-                            tint = if (isPendingShipment) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
-                        ) {
-                            Text(
-                                text = "Por enviar",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = if (isPendingShipment) ext.onWarningContainer else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (isPendingShipment) {
-                                    "Se guardará en Pedidos por enviar"
-                                } else {
-                                    "Activar si esta venta requiere envío"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isPendingShipment) {
-                                    ext.onWarningContainer.copy(alpha = 0.85f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                        Switch(
-                            checked = isPendingShipment,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = ext.onWarning,
-                                checkedTrackColor = ext.warning
-                            )
-                        )
-                    }
-                }
+                DeliveryModeToggle(
+                    isPendingShipment = isPendingShipment,
+                    onModeChange = { isPendingShipment = it },
+                    helperText = if (isPendingShipment) {
+                        "Se guardará en Pedidos por enviar"
+                    } else {
+                        "Entrega directa sin envío"
+                    },
+                    modifier = Modifier.testTag("sale_pending_shipment_toggle")
+                )
 
                 AnimatedVisibility(visible = isPendingShipment) {
                     Surface(
@@ -1190,84 +1230,130 @@ fun RegisterSaleSheet(
                 }
             }
 
-            if (hasInvalidPrice) {
-                Text(
-                    text = "Revisa el precio USD de los artículos para poder confirmar la venta.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
+                Spacer(modifier = Modifier.height(8.dp))
+                }
 
-            Button(
-                onClick = {
-                    val inputs = parsedLines.map { (line, unitPrice, _) ->
-                        InventoryViewModel.MultiSaleItemInput(
-                            product = line.product,
-                            quantity = line.quantity,
-                            finalUnitPriceUsd = unitPrice
-                        )
+                // Sticky bottom confirm bar
+                Surface(
+                    color = ext.topBarSurface,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (hasInvalidPrice) {
+                            Text(
+                                text = "Revisa el precio USD de los artículos para poder confirmar la venta.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val inputs = parsedLines.map { (line, unitPrice, _) ->
+                                    InventoryViewModel.MultiSaleItemInput(
+                                        product = line.product,
+                                        quantity = line.quantity,
+                                        finalUnitPriceUsd = unitPrice
+                                    )
+                                }
+                                val composedShippingNote = ShippingNoteCodec.compose(
+                                    customerIdNumber = customerIdNumber,
+                                    destinationAgency = destinationAgency,
+                                    shippingCarrier = shippingCarrier,
+                                    plainNote = extraNote
+                                )
+
+                                val cleanName = customerName.trim().take(120).takeIf { it.isNotEmpty() }
+                                val cleanPhone = customerPhone.trim().take(40).takeIf { it.isNotEmpty() }
+                                val enteredPartial = partialPaidText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                                val effectiveIsPaid = isPaid || (enteredPartial > 0.005 && enteredPartial >= grandTotalRevenue - 0.005)
+                                val effectivePartial = if (!effectiveIsPaid && enteredPartial > 0.005) enteredPartial else null
+                                onConfirmSale(
+                                    inputs,
+                                    selectedChannel,
+                                    composedShippingNote,
+                                    cleanName,
+                                    cleanPhone,
+                                    isPendingShipment,
+                                    effectiveIsPaid,
+                                    SaleOrderExtras(
+                                        paymentMethod = paymentMethod,
+                                        paidAmountUsd = effectivePartial,
+                                        commissionRate = mlCommissionRateOverride,
+                                        shippingCarrier = shippingCarrier,
+                                        trackingNumber = trackingNumber.trim().takeIf { it.isNotEmpty() },
+                                        bsRateType = if (isBolivaresPayment && activeBsRate != null) selectedBsRateType else null,
+                                        bsRateValue = if (isBolivaresPayment) activeBsRate else null
+                                    )
+                                )
+                            },
+                            enabled = !isSaving && allValid,
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ext.success,
+                                contentColor = ext.onSuccess
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("confirm_sale_button")
+                        ) {
+                            if (isSaving) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = ext.onSuccess,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Registrando...")
+                            } else {
+                                Icon(Icons.Rounded.PointOfSale, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                val prefix = if (lines.size > 1) "Confirmar ${lines.size} art." else "Confirmar venta"
+                                Text("$prefix (${ShareListingHelper.formatSignedUsd(grandTotalProfit)})")
+                            }
+                        }
                     }
-                    val composedShippingNote = ShippingNoteCodec.compose(
-                        customerIdNumber = customerIdNumber,
-                        destinationAgency = destinationAgency,
-                        shippingCarrier = shippingCarrier,
-                        plainNote = extraNote
-                    )
-
-                    val cleanName = customerName.trim().take(120).takeIf { it.isNotEmpty() }
-                    val cleanPhone = customerPhone.trim().take(40).takeIf { it.isNotEmpty() }
-                    val enteredPartial = partialPaidText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-                    val effectiveIsPaid = isPaid || (enteredPartial > 0.005 && enteredPartial >= grandTotalRevenue - 0.005)
-                    val effectivePartial = if (!effectiveIsPaid && enteredPartial > 0.005) enteredPartial else null
-                    onConfirmSale(
-                        inputs,
-                        selectedChannel,
-                        composedShippingNote,
-                        cleanName,
-                        cleanPhone,
-                        isPendingShipment,
-                        effectiveIsPaid,
-                        SaleOrderExtras(
-                            paymentMethod = paymentMethod,
-                            paidAmountUsd = effectivePartial,
-                            commissionRate = mlCommissionRateOverride,
-                            shippingCarrier = shippingCarrier,
-                            trackingNumber = trackingNumber.trim().takeIf { it.isNotEmpty() },
-                            bsRateType = if (isBolivaresPayment && activeBsRate != null) selectedBsRateType else null,
-                            bsRateValue = if (isBolivaresPayment) activeBsRate else null
-                        )
-                    )
-                },
-                enabled = !isSaving && allValid,
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ext.success,
-                    contentColor = ext.onSuccess
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("confirm_sale_button")
-            ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = ext.onSuccess,
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Registrando...")
-                } else {
-                    Icon(Icons.Rounded.PointOfSale, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    val prefix = if (lines.size > 1) "Confirmar ${lines.size} art." else "Confirmar"
-                    Text("$prefix (${ShareListingHelper.formatSignedUsd(grandTotalProfit)})")
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            containerColor = ext.topBarSurface,
+            title = { Text("¿Descartar esta venta?") },
+            text = { Text("Si sales ahora se perderán los datos que llevas cargados en esta venta.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDiscardConfirm = false
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("discard_sale_confirm_button")
+                ) {
+                    Text("Descartar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirm = false }) {
+                    Text("Seguir editando")
+                }
+            }
+        )
     }
 
     if (showAddProductDialog) {
@@ -1348,7 +1434,14 @@ internal fun SaleChannelBrandButton(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                ChannelBrandBadgeIcon(channel = channel, modifier = Modifier.size(18.dp))
+                ChannelBrandBadgeIcon(
+                    channel = channel,
+                    modifier = if (channel == SaleChannel.ML) {
+                        Modifier.size(width = 22.dp, height = 16.dp)
+                    } else {
+                        Modifier.size(18.dp)
+                    }
+                )
                 Text(
                     text = when (channel) {
                         SaleChannel.ML -> "MercadoL"
@@ -1380,35 +1473,20 @@ fun ChannelBrandBadgeIcon(
     channel: SaleChannel,
     modifier: Modifier = Modifier
 ) {
+    if (channel == SaleChannel.ML) {
+        Image(
+            painter = painterResource(id = R.drawable.ic_mercadolibre_logo),
+            contentDescription = "Mercado Libre",
+            contentScale = ContentScale.Fit,
+            modifier = modifier
+        )
+        return
+    }
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         when (channel) {
-            SaleChannel.ML -> {
-                // Yellow rounded badge with navy Mercado Libre handshake/parcel stroke
-                drawRoundRect(
-                    color = BrandMercadoYellow,
-                    cornerRadius = CornerRadius(w * 0.28f, h * 0.28f),
-                    size = Size(w, h)
-                )
-                drawRoundRect(
-                    color = BrandMercadoNavy,
-                    cornerRadius = CornerRadius(w * 0.28f, h * 0.28f),
-                    size = Size(w, h),
-                    style = Stroke(width = w * 0.08f)
-                )
-                val handshake = Path().apply {
-                    moveTo(w * 0.22f, h * 0.56f)
-                    lineTo(w * 0.42f, h * 0.40f)
-                    lineTo(w * 0.56f, h * 0.54f)
-                    lineTo(w * 0.78f, h * 0.36f)
-                }
-                drawPath(
-                    handshake,
-                    color = BrandMercadoNavy,
-                    style = Stroke(width = w * 0.12f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-            }
+            SaleChannel.ML -> Unit
             SaleChannel.FB -> {
                 // Classic Facebook blue circle with crisp white 'f'
                 drawCircle(color = BrandFacebookBlue)
