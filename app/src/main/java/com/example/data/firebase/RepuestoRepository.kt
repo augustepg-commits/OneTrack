@@ -244,6 +244,8 @@ class RepuestoRepository(
             pagoMovilInfo = getString("pagoMovilInfo") ?: BusinessProfile.DEFAULT_PAGO_MOVIL,
             bankAccountInfo = getString("bankAccountInfo") ?: BusinessProfile.DEFAULT_BANK_ACCOUNT,
             binanceInfo = getString("binanceInfo") ?: BusinessProfile.DEFAULT_BINANCE,
+            savedMapsUrl = getString("savedMapsUrl") ?: BusinessProfile.DEFAULT_SAVED_MAPS_URL,
+            savedLocationLabel = getString("savedLocationLabel") ?: BusinessProfile.DEFAULT_SAVED_LOCATION_LABEL,
             updatedAt = getTimestamp("updatedAt", est)
         )
     }
@@ -669,6 +671,8 @@ class RepuestoRepository(
                 "pagoMovilInfo" to profile.pagoMovilInfo.trim().take(300),
                 "bankAccountInfo" to profile.bankAccountInfo.trim().take(300),
                 "binanceInfo" to profile.binanceInfo.trim().take(300),
+                "savedMapsUrl" to profile.savedMapsUrl.trim().take(500),
+                "savedLocationLabel" to profile.savedLocationLabel.trim().take(80),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
             db.collection("users").document(uid)

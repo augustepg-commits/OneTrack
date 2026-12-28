@@ -161,6 +161,8 @@ service cloud.firestore {
              (!('pagoMovilInfo' in data) || (data.pagoMovilInfo is string && data.pagoMovilInfo.size() <= 300)) &&
              (!('bankAccountInfo' in data) || (data.bankAccountInfo is string && data.bankAccountInfo.size() <= 300)) &&
              (!('binanceInfo' in data) || (data.binanceInfo is string && data.binanceInfo.size() <= 300)) &&
+             (!('savedMapsUrl' in data) || (data.savedMapsUrl is string && (data.savedMapsUrl == '' || data.savedMapsUrl.matches('^https?://.*')) && data.savedMapsUrl.size() <= 500)) &&
+             (!('savedLocationLabel' in data) || (data.savedLocationLabel is string && data.savedLocationLabel.size() <= 80)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -424,7 +426,8 @@ service cloud.firestore {
                                  'userId', 'companyName', 'taxId', 'phone', 'email',
                                  'socialHandle', 'city', 'defaultQuotationNote',
                                  'defaultDeliveryNote', 'logoBase64', 'mlCommissionPercent',
-                                 'pagoMovilInfo', 'bankAccountInfo', 'binanceInfo', 'updatedAt'
+                                 'pagoMovilInfo', 'bankAccountInfo', 'binanceInfo',
+                                 'savedMapsUrl', 'savedLocationLabel', 'updatedAt'
                                ]) &&
                                isValidBusinessProfile(incoming(), userId);
 

@@ -128,6 +128,7 @@ import com.example.ui.screens.DocumentCreatorDialog
 import com.example.ui.screens.DocumentsHistoryDialog
 import com.example.ui.screens.GeminiAccountKeyDialog
 import com.example.ui.screens.ImportMlSheet
+import com.example.ui.screens.LocationShareDialog
 import com.example.ui.screens.PendingShipmentsDialog
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProductFormSheet
@@ -509,6 +510,7 @@ private fun AuthenticatedRepuestoApp(
     var showCustomersDialog by remember { mutableStateOf(false) }
     var showPendingShipmentsDialog by remember { mutableStateOf(false) }
     var showWebOrdersDialog by rememberSaveable { mutableStateOf(false) }
+    var showLocationDialog by rememberSaveable { mutableStateOf(false) }
 
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var prefilledFromMl by remember { mutableStateOf<ImportedMlProduct?>(null) }
@@ -592,6 +594,7 @@ private fun AuthenticatedRepuestoApp(
         showCustomersDialog = false
         showPendingShipmentsDialog = false
         showWebOrdersDialog = false
+        showLocationDialog = false
         completedSaleShareData = null
     }
 
@@ -1117,10 +1120,21 @@ private fun AuthenticatedRepuestoApp(
                 pendingShipmentsCount = if (isCollaboratorMode) 0 else pendingShipmentsCount,
                 newWebOrdersCount = if (isCollaboratorMode) 0 else newWebOrdersCount,
                 livePortalEnabled = isCloudOwner && livePortalEnabled,
+                hasSavedLocation = if (isCollaboratorMode) {
+                    remember(context, currentUserId, showLocationDialog) {
+                        context.getSharedPreferences("onestock_location_prefs", Context.MODE_PRIVATE)
+                            .getString("saved_maps_url_$currentUserId", "")
+                            .orEmpty()
+                            .isNotBlank()
+                    }
+                } else {
+                    businessProfile.savedMapsUrl.isNotBlank()
+                },
                 onDismiss = { showMenuDrawer = false },
                 onOpenStatsTab = { currentTab = MainTab.SALES },
                 onOpenSalesHistory = { currentTab = MainTab.SALES_HISTORY },
                 onOpenPortableCatalog = { showPortableCatalogDialog = true },
+                onOpenLocationShare = { showLocationDialog = true },
                 onOpenCollaborators = { showCollaboratorsDialog = true },
                 onSwitchToOwnCatalog = { collaboratorsViewModel?.switchToOwnWorkspace() },
                 onCreateQuotation = {
@@ -1179,6 +1193,49 @@ private fun AuthenticatedRepuestoApp(
                 salesViewModel.saveBusinessProfile(updated, onDone)
             },
             onDismiss = { showBusinessProfileDialog = false }
+        )
+    }
+
+    if (showLocationDialog) {
+        val locationPrefs = remember(context) {
+            context.getSharedPreferences("onestock_location_prefs", Context.MODE_PRIVATE)
+        }
+        val initialUrl = if (isCollaboratorMode) {
+            remember(currentUserId, showLocationDialog) {
+                locationPrefs.getString("saved_maps_url_$currentUserId", "").orEmpty()
+            }
+        } else {
+            businessProfile.savedMapsUrl
+        }
+        val initialLabel = if (isCollaboratorMode) {
+            remember(currentUserId, showLocationDialog) {
+                locationPrefs.getString("saved_maps_label_$currentUserId", "").orEmpty()
+            }
+        } else {
+            businessProfile.savedLocationLabel
+        }
+        LocationShareDialog(
+            companyName = if (isCollaboratorMode) activeWorkspace.ownerLabel else businessProfile.displayCompanyName,
+            initialSavedUrl = initialUrl,
+            initialSavedLabel = initialLabel,
+            onSaveLocation = { url, label, onDone ->
+                if (isCollaboratorMode) {
+                    locationPrefs.edit()
+                        .putString("saved_maps_url_$currentUserId", url)
+                        .putString("saved_maps_label_$currentUserId", label)
+                        .apply()
+                    onDone(Result.success(Unit))
+                } else {
+                    salesViewModel.saveBusinessProfile(
+                        businessProfile.copy(
+                            savedMapsUrl = url,
+                            savedLocationLabel = label
+                        ),
+                        onDone
+                    )
+                }
+            },
+            onDismiss = { showLocationDialog = false }
         )
     }
 

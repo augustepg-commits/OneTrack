@@ -51,6 +51,8 @@ data class BusinessProfile(
     val pagoMovilInfo: String = DEFAULT_PAGO_MOVIL,
     val bankAccountInfo: String = DEFAULT_BANK_ACCOUNT,
     val binanceInfo: String = DEFAULT_BINANCE,
+    val savedMapsUrl: String = DEFAULT_SAVED_MAPS_URL,
+    val savedLocationLabel: String = DEFAULT_SAVED_LOCATION_LABEL,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     @get:Exclude
@@ -115,6 +117,8 @@ data class BusinessProfile(
         const val DEFAULT_PAGO_MOVIL = ""
         const val DEFAULT_BANK_ACCOUNT = ""
         const val DEFAULT_BINANCE = ""
+        const val DEFAULT_SAVED_MAPS_URL = ""
+        const val DEFAULT_SAVED_LOCATION_LABEL = ""
 
         val DEFAULT = BusinessProfile()
     }

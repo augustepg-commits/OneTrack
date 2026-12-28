@@ -170,6 +170,8 @@ class LocalRoomRepuestoRepository(
                 pagoMovilInfo = profile.pagoMovilInfo.trim().take(300),
                 bankAccountInfo = profile.bankAccountInfo.trim().take(300),
                 binanceInfo = profile.binanceInfo.trim().take(300),
+                savedMapsUrl = profile.savedMapsUrl.trim().take(500),
+                savedLocationLabel = profile.savedLocationLabel.trim().take(80),
                 updatedAtMillis = System.currentTimeMillis()
             )
         )

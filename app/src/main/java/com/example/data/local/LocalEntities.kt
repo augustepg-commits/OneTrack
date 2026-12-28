@@ -214,6 +214,8 @@ data class LocalBusinessProfileEntity(
     val pagoMovilInfo: String = "",
     val bankAccountInfo: String = "",
     val binanceInfo: String = "",
+    val savedMapsUrl: String = "",
+    val savedLocationLabel: String = "",
     val updatedAtMillis: Long
 ) {
     fun toDomain(): com.example.data.model.BusinessProfile =
@@ -232,6 +234,8 @@ data class LocalBusinessProfileEntity(
             pagoMovilInfo = pagoMovilInfo,
             bankAccountInfo = bankAccountInfo,
             binanceInfo = binanceInfo,
+            savedMapsUrl = savedMapsUrl,
+            savedLocationLabel = savedLocationLabel,
             updatedAt = Timestamp(Date(updatedAtMillis))
         )
 }

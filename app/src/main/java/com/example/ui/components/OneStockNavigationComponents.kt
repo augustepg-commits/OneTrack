@@ -59,6 +59,7 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.Receipt
@@ -483,10 +484,12 @@ fun OneStockMenuDrawerOverlay(
     pendingShipmentsCount: Int = 0,
     newWebOrdersCount: Int = 0,
     livePortalEnabled: Boolean = false,
+    hasSavedLocation: Boolean = false,
     onDismiss: () -> Unit,
     onOpenStatsTab: () -> Unit,
     onOpenSalesHistory: () -> Unit,
     onOpenPortableCatalog: () -> Unit,
+    onOpenLocationShare: () -> Unit = {},
     onOpenCollaborators: () -> Unit,
     onSwitchToOwnCatalog: () -> Unit,
     onCreateQuotation: () -> Unit,
@@ -883,6 +886,20 @@ fun OneStockMenuDrawerOverlay(
                                 onOpenPortableCatalog()
                             },
                             modifier = Modifier.testTag("portable_catalog_menu_item")
+                        )
+
+                        DrawerNavItem(
+                            icon = Icons.Outlined.LocationOn,
+                            iconTint = if (hasSavedLocation) ext.success else MaterialTheme.colorScheme.primary,
+                            label = "Ubicación GPS",
+                            badgeText = if (hasSavedLocation) "Guardada" else null,
+                            badgeContainerColor = ext.successContainer,
+                            badgeContentColor = ext.onSuccessContainer,
+                            onClick = {
+                                onDismiss()
+                                onOpenLocationShare()
+                            },
+                            modifier = Modifier.testTag("menu_location_item")
                         )
 
                         DrawerNavItem(
