@@ -579,7 +579,6 @@ fun CatalogScreen(
                                 } else {
                                     currentOnProductClick(product)
                                 }
-                                Unit
                             }
                         }
                         val handleCardLongClick = remember<(Product) -> Unit> {
@@ -597,7 +596,6 @@ fun CatalogScreen(
                                     if (selectedIds.containsKey(product.id)) selectedIds.remove(product.id)
                                     else selectedIds[product.id] = true
                                 }
-                                Unit
                             }
                         }
                         val handleCardShareClick = remember<(Product) -> Unit> {

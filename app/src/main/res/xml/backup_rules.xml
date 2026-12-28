@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
+    <!-- Allow-list only non-sensitive prefs; Gemini API key prefs, databases, and external storage are excluded by omission. -->
     <include domain="sharedpref" path="repuestotrack_prefs.xml" />
     <include domain="sharedpref" path="onestock_exchange_rates_prefs.xml" />
-    <exclude domain="sharedpref" path="repuestotrack_user_gemini_prefs.xml" />
-    <exclude domain="database" path="cache" />
 </full-backup-content>

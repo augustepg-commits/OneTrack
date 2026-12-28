@@ -1,5 +1,6 @@
 package com.example.data.share
 
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -570,6 +571,7 @@ object PortableCatalogGenerator {
         """.trimIndent()
     }
 
+    @SuppressLint("ResourceType")
     suspend fun exportMiniWebToFileUri(
         context: Context,
         catalogTitle: String,
