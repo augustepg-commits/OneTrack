@@ -1,9 +1,7 @@
 package com.example.ui.components
 
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
-import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -282,7 +280,7 @@ private fun base64Fingerprint(base64: String, maxSidePx: Int): String {
 private object Base64BitmapMemoryCache {
     private val maxKb = (Runtime.getRuntime().maxMemory() / 1024L / 8L)
         .toInt()
-        .coerceIn(8 * 1024, 32 * 1024)
+        .coerceIn(12 * 1024, 48 * 1024)
 
     private val cache = object : LruCache<String, ImageBitmap>(maxKb) {
         override fun sizeOf(key: String, value: ImageBitmap): Int {
@@ -305,7 +303,7 @@ private fun decodeSampledBase64Bitmap(base64: String, maxSidePx: Int): ImageBitm
         options.inJustDecodeBounds = true
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         var sampleSize = 1
-        while ((options.outWidth / (sampleSize * 2)) >= maxSidePx ||
+        while ((options.outWidth / (sampleSize * 2)) >= maxSidePx &&
             (options.outHeight / (sampleSize * 2)) >= maxSidePx
         ) {
             sampleSize *= 2
@@ -313,30 +311,7 @@ private fun decodeSampledBase64Bitmap(base64: String, maxSidePx: Int): ImageBitm
         options.inJustDecodeBounds = false
         options.inSampleSize = sampleSize
     }
-    options.inPreferredConfig = Bitmap.Config.RGB_565
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
-}
-
-private val MlFullSizeImageRegex = Regex(
-    "(https?://[^/]*mlstatic\\.com/[^?#]+?)-[OF]\\.(jpg|jpeg|webp)(?=\\?|$)",
-    RegexOption.IGNORE_CASE
-)
-
-private val FailedMlFastThumbs: MutableSet<String> = ConcurrentHashMap.newKeySet()
-
-private fun markFastThumbFailed(url: String) {
-    if (FailedMlFastThumbs.size > 2048) {
-        FailedMlFastThumbs.clear()
-    }
-    FailedMlFastThumbs.add(url)
-}
-
-private fun toFastGridThumbnailUrl(rawUrl: String, targetSizePx: Int): String {
-    if (targetSizePx <= 0 || targetSizePx > 480) return rawUrl
-    val candidate = MlFullSizeImageRegex.replace(rawUrl) { match ->
-        "${match.groupValues[1]}-I.${match.groupValues[2]}"
-    }
-    return if (candidate != rawUrl && FailedMlFastThumbs.contains(candidate)) rawUrl else candidate
 }
 
 @Composable
@@ -346,26 +321,20 @@ fun ProductThumbnailImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    targetSizePx: Int = 360
+    targetSizePx: Int = 560
 ) {
     val ext = LocalOneStockColors.current
     val bgColor = ext.mediaSurface
     val context = LocalContext.current
     when {
         !remoteUrl.isNullOrBlank() -> {
-            val fastThumbUrl = remember(remoteUrl, targetSizePx) {
-                toFastGridThumbnailUrl(remoteUrl, targetSizePx)
-            }
-            val hasSeparateFallback = fastThumbUrl != remoteUrl
-            var useFallbackUrl by remember(remoteUrl, targetSizePx) { mutableStateOf(false) }
             var remoteError by remember(remoteUrl, targetSizePx) { mutableStateOf(false) }
-            val activeUrl = if (useFallbackUrl || !hasSeparateFallback) remoteUrl else fastThumbUrl
 
-            val request = remember(activeUrl, targetSizePx, context) {
+            val request = remember(remoteUrl, targetSizePx, context) {
                 ImageRequest.Builder(context)
-                    .data(activeUrl)
-                    .memoryCacheKey("${targetSizePx}_$activeUrl")
-                    .diskCacheKey(activeUrl)
+                    .data(remoteUrl)
+                    .memoryCacheKey("${targetSizePx}_$remoteUrl")
+                    .diskCacheKey(remoteUrl)
                     .crossfade(false)
                     .apply {
                         if (targetSizePx > 0) {
@@ -399,12 +368,7 @@ fun ProductThumbnailImage(
                             if (remoteError) remoteError = false
                         },
                         onError = {
-                            if (hasSeparateFallback && !useFallbackUrl) {
-                                markFastThumbFailed(fastThumbUrl)
-                                useFallbackUrl = true
-                            } else {
-                                remoteError = true
-                            }
+                            remoteError = true
                         }
                     )
                 }
@@ -431,7 +395,7 @@ fun Base64Image(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    maxSidePx: Int = 360
+    maxSidePx: Int = 560
 ) {
     val cacheKey = remember(base64, maxSidePx) { base64Fingerprint(base64, maxSidePx) }
     val cachedBitmap = remember(cacheKey) { Base64BitmapMemoryCache.get(cacheKey) }

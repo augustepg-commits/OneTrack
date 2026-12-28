@@ -1298,6 +1298,7 @@ private fun ProductCardThumbnail(
         remoteUrl = remoteUrl,
         localBase64 = localThumb,
         contentDescription = product.title,
+        targetSizePx = 560,
         modifier = modifier
     )
 }

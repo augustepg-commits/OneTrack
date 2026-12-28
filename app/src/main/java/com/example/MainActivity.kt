@@ -205,7 +205,7 @@ class MainActivity : ComponentActivity() {
                         .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(6))
                         .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(3))
                         .allowHardware(true)
-                        .allowRgb565(true)
+                        .allowRgb565(false)
                         .respectCacheHeaders(false)
                         .build()
                 )
